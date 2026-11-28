@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,7 +137,14 @@ func logWarnings(ctx context.Context, model string, warnings []llmwire.Warning) 
 		case "tool_calls", "max_tokens":
 			level = slog.LevelWarn
 		case "cost":
-			if _, seen := warnedUnpriced.LoadOrStore(model, struct{}{}); !seen {
+			// The cache overflow warning shares the feature but is a priced
+			// call: on the unpriced key it would silence the real hole. llmwire
+			// gives it no kind of its own, only its text.
+			key := model
+			if strings.Contains(w.Details, "clamped") {
+				key = model + "\x00clamped"
+			}
+			if _, seen := warnedUnpriced.LoadOrStore(key, struct{}{}); !seen {
 				level = slog.LevelWarn
 			}
 		}
