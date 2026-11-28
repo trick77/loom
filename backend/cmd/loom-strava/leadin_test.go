@@ -38,8 +38,33 @@ func TestAnalysis_leadInAcrossSports(t *testing.T) {
 	if strings.Contains(r.Text, "Older ride") {
 		t.Error("more than the last 2")
 	}
+	if strings.Contains(r.Text, "this vs the recent same-sport") {
+		t.Error("a side-by-side without a run in the lead-in")
+	}
 	if len(r.Sources) != 3 || r.Sources[1]["url"] != "https://www.strava.com/activities/2" {
 		t.Errorf("sources = %v", r.Sources)
+	}
+}
+
+// The side-by-side keeps indoor apart (as the baseline does) and leaves out
+// a same-sport session over a week back.
+func TestAnalysis_leadInSideBySideScope(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Today", "Ride", local(2026, 11, 3, 9), nil, nil)
+	f.addActivity(1, 2, "Zwift", "VirtualRide", local(2026, 11, 2, 18), nil, map[string]any{"trainer": true})
+	f.addActivity(1, 3, "Old ride", "Ride", local(2026, 10, 10, 9), nil, nil)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	if !strings.Contains(r.Text, "· Zwift · VirtualRide") || !strings.Contains(r.Text, "· Old ride · Ride") {
+		t.Fatalf("lead-in rows missing:\n%s", r.Text)
+	}
+	if strings.Contains(r.Text, "this vs the recent same-sport") {
+		t.Errorf("a side-by-side with an indoor or an old ride:\n%s", r.Text)
+	}
+	if r := callTool(t, h, userA, "activity_analysis", `{"id":1,"mix_indoor":true}`); !strings.Contains(r.Text, "metric | this | [2]\n") {
+		t.Errorf("mix_indoor sets the Zwift ride beside it:\n%s", r.Text)
 	}
 }
 
@@ -50,7 +75,8 @@ func TestAnalysis_leadInBackToBack(t *testing.T) {
 	f.addAthlete(1, "Anna", "code-a", 250)
 	run := map[string]any{"average_speed": 3.0, "device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0}
 	f.addActivity(1, 1, "Today", "Run", local(2026, 11, 3, 8), nil, run)
-	f.addActivity(1, 2, "Yesterday", "Run", local(2026, 11, 2, 8), nil, run)
+	f.addActivity(1, 2, "Yesterday", "Run", local(2026, 11, 2, 8), nil, map[string]any{"average_speed": 3.3,
+		"device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0, "average_heartrate": 150.0})
 	f.addActivity(1, 3, "Before", "Run", local(2026, 10, 29, 8), nil, run)
 	f.addActivity(1, 4, "Earlier", "Run", local(2026, 10, 25, 8), nil, run)
 	_, h, _ := newTestService(t, f)
@@ -65,6 +91,11 @@ func TestAnalysis_leadInBackToBack(t *testing.T) {
 		"[3] Thu 2026-10-29 08:00 · Before · Run",
 		// The habit before today: yesterday after a 4-day gap, never back to back.
 		"rest in the window before it (any sport): median 4 d between active days; 0 of 2 the day after another",
+		// Today against yesterday and the one before, figure by figure.
+		"this vs the recent same-sport ones above (each cell: theirs, then this one's change against it):\n  metric | this | [2] | [3]\n",
+		// Pace changes as pace: slower is more, and worse.
+		"Avg pace | 5:33 /km | 5:03 /km (this +10 %, worse) | 5:33 /km (this ±0 %)",
+		"Avg HR | 140 bpm | 150 bpm (this -7 %) | 140 bpm (this ±0 %)",
 	} {
 		if !strings.Contains(r.Text, want) {
 			t.Errorf("lacks %q:\n%s", want, r.Text)

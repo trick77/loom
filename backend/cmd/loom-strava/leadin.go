@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +22,8 @@ const (
 // them ended within leadInDays: a hard session yesterday explains a slower
 // one today, whatever the sport. The window's rest pattern before d says
 // whether back to back is the user's habit.
-func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, lc loadCtx, u units, sources []mcpserver.Source) []mcpserver.Source {
+func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, whole rideMetrics, lc loadCtx, u units, sources []mcpserver.Source) []mcpserver.Source {
+	this := baseEntry{act: d.summaryActivity, sm: storedFrom(whole, d.localStart()), known: true}
 	start := d.utcStart()
 	end := func(x summaryActivity) time.Time { return x.utcStart().Add(time.Duration(x.ElapsedTime) * time.Second) }
 	// By end, not start: rest runs from the end, and a long event started
@@ -40,6 +42,8 @@ func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, lc loadC
 	}
 	prev = prev[:min(leadInN, len(prev))]
 	fmt.Fprintf(b, "\nbefore this one (the last %d, any sport):\n", len(prev))
+	var same []baseEntry
+	var marks []string
 	for _, x := range prev {
 		n := slices.IndexFunc(sources, func(s mcpserver.Source) bool { return s.URL == activityURL(x.ID) })
 		if n < 0 {
@@ -68,12 +72,86 @@ func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, lc loadC
 			line += " · avg " + num(x.AverageHeartrate, 0) + " bpm"
 		}
 		b.WriteString(line + " · ended " + span(start.Sub(end(x))) + " before this start\n")
+		// Only a recent one of the baseline's sport: an old one is no
+		// reference for tired legs, and indoor apart unless mixed.
+		if sameFamily(x.SportType, d.SportType, c.mixIndoor) && start.Sub(end(x)) <= leadInDays*24*time.Hour {
+			same = append(same, baseEntry{act: x, sm: sm, known: ok})
+			mark := marker(n)
+			if mark == "-" {
+				mark = x.localStart().Format("2006-01-02")
+			}
+			marks = append(marks, mark)
+		}
 	}
+	b.WriteString(sideBySide(this, same, marks, d.SportType, lc, u))
 	// A truncated window would make a habit of its last days.
 	if !c.listPartial {
 		b.WriteString(restText(c.all))
 	}
 	return sources
+}
+
+// sideBySide sets this activity against the lead-in's recent ones of its
+// sport, metric by metric: the lead-in's rows alone carry load and rest, no
+// figure to set against this one's. Each cell says how this one changed
+// against it, as shown (a pace row in pace, not speed) and, where a metric
+// has a better side, whether that is better or worse.
+func sideBySide(this baseEntry, same []baseEntry, marks []string, sport string, lc loadCtx, u units) string {
+	if len(same) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "  this vs the recent same-sport ones above (each cell: theirs, then this one's change against it):\n  metric | this | %s\n",
+		strings.Join(marks, " | "))
+	for _, r := range metricRows(u, sport) {
+		v := this.val(r.key, lc)
+		if !finite(v) {
+			continue
+		}
+		cells, has := make([]string, 0, len(same)), false
+		for _, e := range same {
+			o := e.val(r.key, lc)
+			if !finite(o) {
+				cells = append(cells, "n/a")
+				continue
+			}
+			has = true
+			cells = append(cells, r.format(o)+change(r, v, o, sport))
+		}
+		if has {
+			fmt.Fprintf(&b, "  %s | %s | %s\n", r.label, r.format(v), strings.Join(cells, " | "))
+		}
+	}
+	for i, e := range same {
+		if !e.known && !e.act.Manual {
+			fmt.Fprintf(&b, "  %s: streams not read yet (rate budget), its stream metrics n/a until a later call\n", marks[i])
+		}
+	}
+	return b.String()
+}
+
+// change is this one's value v against o: the shown figure's change, and
+// better or worse where the metric has a better side.
+func change(r metricRow, v, o float64, sport string) string {
+	if o == 0 {
+		return ""
+	}
+	d := (v - o) / o
+	if r.key == "speed" && paceSport(sport) {
+		d = o/v - 1 // pace is time per distance: slower is more
+	}
+	pct := math.Round(d * 100)
+	if pct == 0 {
+		return " (this ±0 %)"
+	}
+	word := ""
+	switch r.kind {
+	case kindPerf:
+		word = map[bool]string{true: ", better", false: ", worse"}[v > o]
+	case kindLower:
+		word = map[bool]string{true: ", worse", false: ", better"}[v > o]
+	}
+	return fmt.Sprintf(" (this %+.0f %%%s)", pct, word)
 }
 
 // restText is the habit before the analysed activity: the gaps between the
