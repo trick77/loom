@@ -69,6 +69,12 @@ func (c *Client) StreamChatWithTools(ctx context.Context, messages []Message, to
 		// narrow window. See toolCallIdleTimeout.
 		ToolCallIdleTimeout: toolCallIdleTimeout(tools),
 	}
+	// A call with tools is a tool round: the next one resends it extended. A
+	// tool-free call (forced final, image final, plain answer) rebuilds or
+	// ends the history, so a mark there is paid for and never read.
+	if len(tools) > 0 {
+		req.Cache = llmwire.CacheConversation
+	}
 	// Turns favour a fast answer over the deepest one the model can give:
 	// llmwire resolves "balanced" to the level the model's profile names. A
 	// retry of a turn that spent its budget reasoning asks for the least.

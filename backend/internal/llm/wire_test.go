@@ -276,3 +276,24 @@ func TestLogWarnings_CapAndCostAreWarnings(t *testing.T) {
 		}
 	}
 }
+
+// A priced call whose cache lanes overflowed must not use up the model's
+// unpriced WARN: the later real hole still shows.
+func TestLogWarnings_CacheOverflowKeepsUnpricedWarning(t *testing.T) {
+	capture := &recordCapture{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(capture))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	model := "cache-overflow-test-model"
+	logWarnings(context.Background(), model, []llmwire.Warning{
+		{Kind: llmwire.WarnOther, Feature: "cost", Details: "the full-rate lane was clamped to 0, so the price may under-report"},
+	})
+	logWarnings(context.Background(), model, []llmwire.Warning{
+		{Kind: llmwire.WarnOther, Feature: "cost", Details: "no rate"},
+	})
+	levels := capture.levels("llm: wire warning")
+	if len(levels) != 2 || levels[0] != slog.LevelWarn || levels[1] != slog.LevelWarn {
+		t.Fatalf("levels = %v, want [WARN WARN]", levels)
+	}
+}
