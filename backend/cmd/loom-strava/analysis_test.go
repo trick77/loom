@@ -89,6 +89,10 @@ func TestAnalysis_comparison(t *testing.T) {
 		"heart-rate recovery (drop in the minute after", "after the hardest 5 min (km",
 		`charts on request only (offer them, draw when asked, same L): loomcharts.wbal("in/strava_1001_wbal.csv", "out/wbal_1001.png", cp=`,
 		"weeks: W38",
+		// The last two of any sport: the loop ride (its marker reused) and
+		// the run.
+		"before this one (the last 2, any sport):\n  [2] Wed 2026-10-28 09:00 · Albis loop · Ride",
+		"[4] Fri 2026-10-23 12:00 · Lunch run · Run",
 		"per km (km | time | speed | W | bpm | rpm | alt | grade), time recorded only",
 		"attached for run_python: strava_1001_streams.csv",
 	} {
@@ -96,12 +100,16 @@ func TestAnalysis_comparison(t *testing.T) {
 			t.Errorf("analysis lacks %q:\n%s", want, text)
 		}
 	}
-	for _, not := range []string{"Zwift", "Lunch run", "Old ride", "Later ride", "Greifensee"} {
+	// The run only in the lead-in, never in the ride baseline.
+	if strings.Count(text, "Lunch run") != 1 || strings.Index(text, "Lunch run") < strings.Index(text, "before this one (") {
+		t.Errorf("the run outside the lead-in:\n%s", text)
+	}
+	for _, not := range []string{"Zwift", "Old ride", "Later ride", "Greifensee"} {
 		if strings.Contains(text, not) {
 			t.Errorf("analysis mentions %q", not)
 		}
 	}
-	if len(r.Sources) != 3 || r.Sources[0]["url"] != "https://www.strava.com/activities/1001" || r.Sources[1]["url"] != "https://www.strava.com/activities/1002" {
+	if len(r.Sources) != 4 || r.Sources[0]["url"] != "https://www.strava.com/activities/1001" || r.Sources[1]["url"] != "https://www.strava.com/activities/1002" {
 		t.Errorf("sources = %v", r.Sources)
 	}
 

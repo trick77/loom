@@ -1,0 +1,145 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// A run the day after a swim: the swim is the run's context although no
+// earlier run is in the window; the second-last activity, two weeks back,
+// still shows (one of the two is within 7 days).
+func TestAnalysis_leadInAcrossSports(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	noPower := map[string]any{"average_speed": 3.0, "device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0}
+	f.addActivity(1, 1, "Morning run", "Run", local(2026, 11, 3, 8), nil, noPower)
+	f.addActivity(1, 2, "Pool", "Swim", local(2026, 11, 2, 18), nil, map[string]any{"average_speed": 0.9, "distance": 2000.0,
+		"moving_time": 2400, "elapsed_time": 3000, "suffer_score": 35.0, "device_watts": false, "weighted_average_watts": 0.0})
+	f.addActivity(1, 3, "Long ride", "Ride", local(2026, 10, 20, 9), nil, nil)
+	f.addActivity(1, 4, "Older ride", "Ride", local(2026, 10, 18, 9), nil, nil)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	if r.IsError {
+		t.Fatal(r.Text)
+	}
+	for _, want := range []string{
+		"no earlier runs in the window",
+		"before this one (the last 2, any sport):",
+		"[2] Mon 2026-11-02 18:00 · Pool · Swim · 2.0 km · moving 40:00 · relative effort 35 · ended 13 h before this start",
+		"[3] Tue 2026-10-20 09:00 · Long ride · Ride · 10.0 km · moving 25:00 · TSS",
+		"ended 13 d before this start",
+		"rest in the window before it (any sport): median",
+	} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("lacks %q:\n%s", want, r.Text)
+		}
+	}
+	if strings.Contains(r.Text, "Older ride") {
+		t.Error("more than the last 2")
+	}
+	if len(r.Sources) != 3 || r.Sources[1]["url"] != "https://www.strava.com/activities/2" {
+		t.Errorf("sources = %v", r.Sources)
+	}
+}
+
+// Back to back on consecutive days, unusual for this user: the gap and how
+// often it happens in the window.
+func TestAnalysis_leadInBackToBack(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	run := map[string]any{"average_speed": 3.0, "device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0}
+	f.addActivity(1, 1, "Today", "Run", local(2026, 11, 3, 8), nil, run)
+	f.addActivity(1, 2, "Yesterday", "Run", local(2026, 11, 2, 8), nil, run)
+	f.addActivity(1, 3, "Before", "Run", local(2026, 10, 29, 8), nil, run)
+	f.addActivity(1, 4, "Earlier", "Run", local(2026, 10, 25, 8), nil, run)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	if r.IsError {
+		t.Fatal(r.Text)
+	}
+	for _, want := range []string{
+		"[2] Mon 2026-11-02 08:00 · Yesterday · Run",
+		"ended 23 h before this start",
+		"[3] Thu 2026-10-29 08:00 · Before · Run",
+		// The habit before today: yesterday after a 4-day gap, never back to back.
+		"rest in the window before it (any sport): median 4 d between active days; 0 of 2 the day after another",
+	} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("lacks %q:\n%s", want, r.Text)
+		}
+	}
+}
+
+// One earlier activity: the header counts it. A long event started first but
+// ended last sets the rest. Two sessions on one day are no back to back.
+func TestAnalysis_leadInOneAndLongEvent(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Today", "Ride", local(2026, 11, 3, 18), nil, nil)
+	f.addActivity(1, 2, "Only", "Ride", local(2026, 11, 2, 9), nil, nil)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	if !strings.Contains(r.Text, "before this one (the last 1, any sport):\n  [2] Mon 2026-11-02 09:00 · Only") {
+		t.Errorf("one earlier activity:\n%s", r.Text)
+	}
+
+	f = newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Today", "Run", local(2026, 11, 5, 9), nil, nil)
+	// Starts 11-01 06:00, 90 h long: ends 11-05 00:00, after the commute pair.
+	f.addActivity(1, 2, "Ultra", "Run", local(2026, 11, 1, 6), nil, map[string]any{"elapsed_time": 90 * 3600, "moving_time": 80 * 3600})
+	f.addActivity(1, 3, "Commute out", "Ride", local(2026, 11, 3, 7), nil, nil)
+	f.addActivity(1, 4, "Commute home", "Ride", local(2026, 11, 3, 17), nil, nil)
+	f.addActivity(1, 5, "Before", "Ride", local(2026, 10, 25, 9), nil, nil)
+	_, h, _ = newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r = callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	for _, want := range []string{
+		"[2] Sun 2026-11-01 06:00 · Ultra · Run",
+		"ended 9 h before this start",
+		"Commute home",
+		// Active days 10-25, 11-01, 11-03: gaps 7 and 2.
+		"median 4 d between active days; 0 of 2 the day after another",
+	} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("lacks %q:\n%s", want, r.Text)
+		}
+	}
+}
+
+// Nothing before in the whole window: rested, not silence.
+func TestAnalysis_leadInEmptyWindow(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Comeback", "Ride", local(2026, 11, 20, 9), nil, nil)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1,"weeks":2}`)
+	if !strings.Contains(r.Text, "nothing in the window before: rested since 2026-11-02 at least") {
+		t.Errorf("lacks the rest note:\n%s", r.Text)
+	}
+}
+
+// Both last activities more than a week back: no lead-in block.
+func TestAnalysis_leadInStale(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Comeback", "Ride", local(2026, 11, 20, 9), nil, nil)
+	f.addActivity(1, 2, "Last", "Ride", local(2026, 11, 10, 9), nil, nil)
+	f.addActivity(1, 3, "Before", "Run", local(2026, 11, 8, 9), nil, nil)
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	if r.IsError {
+		t.Fatal(r.Text)
+	}
+	if strings.Contains(r.Text, "before this one (the last 2") {
+		t.Errorf("a lead-in for activities over a week old:\n%s", r.Text)
+	}
+	if !strings.Contains(r.Text, "nothing in the 7 days before: rested (last activity 9 d before)") {
+		t.Errorf("lacks the rest note:\n%s", r.Text)
+	}
+}

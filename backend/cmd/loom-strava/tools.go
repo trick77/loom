@@ -35,7 +35,10 @@ const (
 const instructions = "The user's own Strava data: profile, totals, activities, laps, streams, gear, routes and " +
 	"starred segments. Read the numbers with these tools instead of estimating or guessing. Cite every activity " +
 	"you mention with its [n]. For one ride or run use activity_analysis: it compares the activity with the " +
-	"user's recent ones of the same sport. For heart-rate zones, max or threshold heart rate use hr_zones; " +
+	"user's recent ones of the same sport. For the last or latest activity too: read it against the two sessions " +
+	"before it of any sport when one is within the past week (a swim the day before a run counts). After a hard or " +
+	"recent session a slower, weaker one is expected, all the more when back to back is unusual for the user (the " +
+	"rest line); say so before calling it a bad day. Sessions over a week back weigh little. For heart-rate zones, max or threshold heart rate use hr_zones; " +
 	"a tested value the user stated beats its estimate. Give numbers with their units, as returned. activity_analysis " +
 	"ends with chart code (load profile, heart-rate profile, split variation; fitness and fatigue when asked or " +
 	"relevant) to run before answering: only the charts the question needs that this conversation does not show yet. " +
@@ -161,7 +164,7 @@ func toolServer(svc *service, version string) mcpserver.Server {
 				Description: "Analyse one activity from its streams: power (NP, IF, TSS, VI, mean-max curve, zones), " +
 					"heart rate (zones, EF, decoupling), climbs, intervals, per-km rows, always compared with the user's " +
 					"activities of the same sport in the weeks before (median, rank, best/worst in window, same route, " +
-					"weekly load), with fitness and fatigue (CTL, ATL, form) around it to use when relevant; for a run its speed, pace, power " +
+					"weekly load), the last 2 activities of any sport before it with their rest when one is within 7 days, with fitness and fatigue (CTL, ATL, form) around it to use when relevant; for a run its speed, pace, power " +
 					"and running dynamics, for a swim its strokes and SWOLF (estimated) and intervals. Attaches CSV files " +
 					"and the chart code for run_python.",
 				Schema: mcpserver.ObjectSchema(map[string]any{

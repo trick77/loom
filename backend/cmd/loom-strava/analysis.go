@@ -1023,6 +1023,7 @@ func (t *tools) activityAnalysis(ctx context.Context, raw json.RawMessage) mcpse
 		b.WriteString("\ncomparison with earlier activities unavailable: " + failure(cmpErr).Text + "\n")
 	} else {
 		sources = t.writeComparison(ctx, &b, user, cmp, d, whole, lc, u, sources, s)
+		sources = writeLeadIn(&b, cmp, d, lc, u, sources)
 	}
 	if txt := loadText(lr); txt != "" {
 		b.WriteString("\n" + txt)
