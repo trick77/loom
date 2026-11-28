@@ -136,7 +136,9 @@ weighs the whole 120 days.
 
 `activity_analysis` lists the last 2 activities of any sport before this one (from the window it lists anyway, no
 read), the latest by end, with their load and the rest from their end to this start, once one ended within 7 days;
-else one line "rested". A swim yesterday explains a slower run today as much as a run does: the same-sport baseline
+else one line "rested". A recent one (within 7 days) of the baseline's sport (indoor apart unless `mix_indoor`) gets a
+side-by-side table, every metric row with this one's change against it, pace as pace, "better/worse" where a metric
+has a better side: the rows alone carry load and rest, no figure to set this one against. A swim yesterday explains a slower run today as much as a run does: the same-sport baseline
 alone hid it. The rest line tells whether back to back is the user's habit: gaps between the window's active local
 days before this one (this one left out, or every back to back counts itself; two sessions on one day count once, or a
 commuter is always back to back), none when the list is partial.
