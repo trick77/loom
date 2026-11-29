@@ -213,6 +213,12 @@ func (s *Engine) relabelWebToolOutput(toolName string, arguments map[string]any,
 		return relabel(arguments, output, sources, reg)
 	}
 	if len(sources) > 0 {
+		if server, _, ok := mcp.SplitExposedToolName(toolName); ok && s.mcp != nil && s.mcp.EntryLinks(server) {
+			// Entry links stay on the entry's title: register the sources for
+			// the drawer, but number nothing and prepend no header.
+			registerStructuredSources(sources, reg)
+			return output
+		}
 		return relabelStructuredSources(output, sources, reg)
 	}
 	return output

@@ -35,6 +35,16 @@ func relabelStructuredSources(output string, sources []mcp.Source, reg *webSourc
 	return header.String() + "\n" + output
 }
 
+// registerStructuredSources registers a result's sources without numbering
+// them for the model: an entry-link server's entries carry their link on
+// the title, and a "Source [n]" line beside them would ask for the marker
+// entryLinkRule says not to give.
+func registerStructuredSources(sources []mcp.Source, reg *webSourceRegistry) {
+	for _, src := range sources {
+		reg.addSource(src)
+	}
+}
+
 // addSource registers a structured source. The server's label, when given,
 // replaces the host-derived one: it names the source better than a domain
 // can (a channel on a self-hosted library rather than the library's host).
