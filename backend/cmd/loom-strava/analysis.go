@@ -92,6 +92,8 @@ func (e baseEntry) val(key string, lc loadCtx) float64 {
 		return positive(x.AverageHeartrate)
 	case "kj":
 		return positive(x.Kilojoules)
+	case "suffer":
+		return positive(x.SufferScore)
 	case "if":
 		return intensity(sv("np"), ftpFor(x.SportType, lc.ftp))
 	case "tss":

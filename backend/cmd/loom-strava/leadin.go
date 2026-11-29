@@ -42,8 +42,7 @@ func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, whole ri
 	}
 	prev = prev[:min(leadInN, len(prev))]
 	fmt.Fprintf(b, "\nbefore this one (the last %d, any sport):\n", len(prev))
-	var same []baseEntry
-	var marks []string
+	var cols []leadCol
 	for _, x := range prev {
 		n := slices.IndexFunc(sources, func(s mcpserver.Source) bool { return s.URL == activityURL(x.ID) })
 		if n < 0 {
@@ -72,18 +71,18 @@ func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, whole ri
 			line += " · avg " + num(x.AverageHeartrate, 0) + " bpm"
 		}
 		b.WriteString(line + " · ended " + span(start.Sub(end(x))) + " before this start\n")
-		// Only a recent one of the baseline's sport: an old one is no
-		// reference for tired legs, and indoor apart unless mixed.
-		if sameFamily(x.SportType, d.SportType, c.mixIndoor) && start.Sub(end(x)) <= leadInDays*24*time.Hour {
-			same = append(same, baseEntry{act: x, sm: sm, known: ok})
+		// Every recent one, any sport: a swim tires the legs for a run as
+		// a run does. An old one weighs little and gets no column.
+		if start.Sub(end(x)) <= leadInDays*24*time.Hour {
 			mark := marker(n)
 			if mark == "-" {
 				mark = x.localStart().Format("2006-01-02")
 			}
-			marks = append(marks, mark)
+			cols = append(cols, leadCol{e: baseEntry{act: x, sm: sm, known: ok}, mark: mark + " " + x.SportType,
+				same: sameFamily(x.SportType, d.SportType, c.mixIndoor)})
 		}
 	}
-	b.WriteString(sideBySide(this, same, marks, d.SportType, lc, u))
+	b.WriteString(sideBySide(this, cols, d.SportType, lc, u))
 	// A truncated window would make a habit of its last days.
 	if !c.listPartial {
 		b.WriteString(restText(c.all))
@@ -91,40 +90,81 @@ func writeLeadIn(b *strings.Builder, c *comparison, d detailedActivity, whole ri
 	return sources
 }
 
-// sideBySide sets this activity against the lead-in's recent ones of its
-// sport, metric by metric: the lead-in's rows alone carry load and rest, no
-// figure to set against this one's. Each cell says how this one changed
-// against it, as shown (a pace row in pace, not speed) and, where a metric
-// has a better side, whether that is better or worse.
-func sideBySide(this baseEntry, same []baseEntry, marks []string, sport string, lc loadCtx, u units) string {
-	if len(same) == 0 {
+// leadCol is one column of the side-by-side: a lead-in activity of the last
+// 7 days; same: of this one's sport (indoor apart unless mixed).
+type leadCol struct {
+	e    baseEntry
+	mark string
+	same bool
+}
+
+// sharedKeys are the figures not tied to one sport: another sport's column
+// shows only these (a run's pace set against a swim's says nothing). Its
+// heart rate shows without a change: a swim's runs lower for the same effort.
+var sharedKeys = []string{"moving", "tss", "suffer", "avg_hr"}
+
+// leadRows are the baseline's metric rows plus Strava's relative effort
+// after the load: the one effort figure a swim mostly has.
+func leadRows(u units, sport string) []metricRow {
+	rows := metricRows(u, sport)
+	i := slices.IndexFunc(rows, func(r metricRow) bool { return r.key == "tss" }) + 1
+	return slices.Insert(rows, i, metricRow{"suffer", "Relative effort", kindVolume, func(v float64) string { return num(v, 0) }})
+}
+
+// sideBySide sets this activity against every lead-in one of the last 7
+// days, any sport, metric by metric: the lead-in's rows alone carry load and
+// rest, no figure to set against this one's. Each cell says how this one
+// changed against it, as shown (a pace row in pace, not speed) and, where a
+// metric has a better side, whether that is better or worse.
+func sideBySide(this baseEntry, cols []leadCol, sport string, lc loadCtx, u units) string {
+	if len(cols) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  this vs the recent same-sport ones above (each cell: theirs, then this one's change against it):\n  metric | this | %s\n",
-		strings.Join(marks, " | "))
-	for _, r := range metricRows(u, sport) {
+	marks := make([]string, len(cols))
+	other := false
+	for i, c := range cols {
+		marks[i] = c.mark
+		other = other || !c.same
+	}
+	note := ""
+	if other {
+		note = "; another sport: time, load and relative effort, its heart rate without a change"
+	}
+	fmt.Fprintf(&b, "  this vs the ones above within %d days (each cell: theirs, then this one's change against it%s):\n  metric | this | %s\n",
+		leadInDays, note, strings.Join(marks, " | "))
+	for _, r := range leadRows(u, sport) {
 		v := this.val(r.key, lc)
 		if !finite(v) {
 			continue
 		}
-		cells, has := make([]string, 0, len(same)), false
-		for _, e := range same {
-			o := e.val(r.key, lc)
+		cells, has := make([]string, 0, len(cols)), false
+		for _, c := range cols {
+			if !c.same && !slices.Contains(sharedKeys, r.key) {
+				cells = append(cells, "other sport")
+				continue
+			}
+			o := c.e.val(r.key, lc)
 			if !finite(o) {
 				cells = append(cells, "n/a")
 				continue
 			}
 			has = true
+			if !c.same && r.key == "avg_hr" {
+				cells = append(cells, r.format(o))
+				continue
+			}
 			cells = append(cells, r.format(o)+change(r, v, o, sport))
 		}
 		if has {
 			fmt.Fprintf(&b, "  %s | %s | %s\n", r.label, r.format(v), strings.Join(cells, " | "))
 		}
 	}
-	for i, e := range same {
-		if !e.known && !e.act.Manual {
-			fmt.Fprintf(&b, "  %s: streams not read yet (rate budget), its stream metrics n/a until a later call\n", marks[i])
+	// Another sport's TSS too comes from the streams' NP where read: its
+	// column gets the note when it has power.
+	for _, c := range cols {
+		if !c.e.known && !c.e.act.Manual && (c.same || c.e.act.DeviceWatts) {
+			fmt.Fprintf(&b, "  %s: streams not read yet (rate budget), its stream metrics n/a until a later call\n", c.mark)
 		}
 	}
 	return b.String()
