@@ -77,6 +77,18 @@ func TestClassifyImageIntent_multilingualEval(t *testing.T) {
 		// --- the same place, asked for as a picture, stays an image ---
 		{msg: "mal mir Bay Harbor bei Sonnenuntergang", wantAction: ImageIntentCreate},
 		{msg: "draw the waterfront of Bay Harbor at dusk", wantAction: ImageIntentCreate},
+		// --- the doubt rule spares an edit of a present picture and a prompt-style request ---
+		{msg: "now in winter", threadHasImg: true, wantAction: ImageIntentEdit},
+		{msg: "etwas wärmer", threadHasImg: true, wantAction: ImageIntentEdit},
+		{msg: "wie würde das in Blau aussehen?", threadHasImg: true, wantAction: ImageIntentEdit},
+		{msg: "an old lighthouse in a storm, oil painting, dramatic light", wantAction: ImageIntentCreate},
+		{msg: "show me what Bern would look like as a cyberpunk city", wantAction: ImageIntentCreate},
+		// --- a making verb without a picture is not an image ---
+		{msg: "design a REST API for the shop", wantAction: ImageIntentNone},
+		{msg: "generate a list of test names for this function", wantAction: ImageIntentNone},
+		{msg: "illustrate the difference with an example", wantAction: ImageIntentNone},
+		// --- a question about a place, with a picture in the thread: not an edit ---
+		{msg: "where exactly is that harbour?", threadHasImg: true, wantAction: ImageIntentNone},
 	}
 
 	for _, tc := range cases {
