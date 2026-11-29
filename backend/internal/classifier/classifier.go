@@ -152,7 +152,7 @@ var catalog = []struct {
 	}},
 	{Music, entry{
 		gloss: "songs, artists, albums, playlists, lyrics, or the user's own listening (what they played, saved, or what is new for them)",
-		block: "When music tools are available, use them instead of memory: look up every song, album, or artist you name and give it as a link, never a bare name; one search per item, several at once. For the user's own playlists, listening, and new releases, read them with the tools. Keep track lists compact, one line per track, and cite the links the tools return.",
+		block: "When music tools are available, use them instead of memory: look up every song, album, or artist you name and give it as a link, never a bare name; one search per item, several at once. For the user's own playlists, listening, and new releases, read them with the tools. Keep track lists compact, one line per track, each title with the link its result gives.",
 	}},
 	{LocalInfo, entry{
 		gloss: "places, restaurants, businesses, or services in a specific area",
