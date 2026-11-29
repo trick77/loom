@@ -569,6 +569,10 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 		out.FileServers.Servers[mcp.DocgenServer] = mcp.DocgenServerConfig(cfg.DocgenURL, cfg.DocgenToken)
 	}
 	for name, server := range fileServers {
+		// entryLinksFromBuiltIn is set when the override inherited the flag
+		// from the built-in it replaces, so the generic warning below stays
+		// quiet for a server that never set it itself.
+		entryLinksFromBuiltIn := false
 		if _, exists := required.Servers[name]; exists {
 			slog.Warn("MCP servers file overrides built-in server", "server", name)
 			delete(required.Servers, name)
@@ -599,6 +603,11 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 			// endpoint the file names: an override keeps its entry links.
 			if existing.EntryLinks {
 				server.EntryLinks = true
+				if !server.TrustInstructions {
+					entryLinksFromBuiltIn = true
+					slog.Warn("MCP servers file overrides "+name+" without trustInstructions: its results link every entry, but the rule that keeps those links reaches the prompt only for a trusted server; add \"trustInstructions\": true",
+						"server", name)
+				}
 			}
 			// Nor when its tools are offered: an override that names no
 			// categories keeps the built-in's; "categories": [] offers it on
@@ -609,8 +618,10 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 					"server", name, "categories", existing.Categories)
 			}
 		}
-		// The rule reaches the prompt only for a trusted server.
-		if server.EntryLinks && !server.TrustInstructions {
+		// The generic wording is for a file server that set entryLinks itself;
+		// one inherited from the overridden built-in got its own, actionable
+		// warning above.
+		if server.EntryLinks && !server.TrustInstructions && !entryLinksFromBuiltIn {
 			slog.Warn("MCP server sets entryLinks without trustInstructions: entryLinks has no effect, since only a trusted server's guidance and links reach the prompt",
 				"server", name)
 		}

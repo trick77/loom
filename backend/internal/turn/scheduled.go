@@ -141,9 +141,20 @@ func (t *Run) searchCapped(name string) bool {
 // capScheduledOutput bounds a scheduled run's raw tool output before its
 // sources are numbered, so no [n] points into a cut-off tail. It cuts on a
 // nearby line end so a markdown link [title](url) is never cut in half.
-func (t *Run) capScheduledOutput(output string) string {
+//
+// An entry-link server's result is left unchanged: the sidecar already bounds
+// its text (mcpserver caps a result at 24 KB) and writes its own closing note
+// and a header for the range it shows; a cut here drops entries, leaves the
+// header claiming lines the model never saw and removes the note that says how
+// to read on.
+func (t *Run) capScheduledOutput(name, output string) string {
 	if t.scheduled == nil || len(output) <= scheduledToolResultBytes {
 		return output
+	}
+	if t.e != nil && t.e.mcp != nil {
+		if server, _, ok := mcp.SplitExposedToolName(name); ok && t.e.mcp.EntryLinks(server) {
+			return output
+		}
 	}
 	// Room for the "\n…" the cut adds back.
 	budget := scheduledToolResultBytes - len("\n"+truncationEllipsis)

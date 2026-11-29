@@ -247,6 +247,19 @@ const (
 
 var citedMarker = regexp.MustCompile(`\[(\d+)\]`)
 
+// markerStartsLink reports whether the "[n]" ending just before end is a
+// markdown link's title rather than a citation: its "]" is directly followed
+// by "(http://", "(https://" or "(<". It is the UI's marker regex
+// /\[(\d+)\](?!\((?:https?:\/\/|<))/ in Go, which has no lookahead; a bare
+// "[3](2024 reissue)" is still a citation marker.
+func markerStartsLink(content string, end int) bool {
+	if end >= len(content) || content[end] != '(' {
+		return false
+	}
+	rest := content[end+1:]
+	return strings.HasPrefix(rest, "http://") || strings.HasPrefix(rest, "https://") || strings.HasPrefix(rest, "<")
+}
+
 // earlierSourcesNote names the links behind the thread's earlier answers on
 // the new message. Tool rows are not replayed, so a later turn saw only "[1]"
 // and, needing the id in that source's URL, had nothing to go on. It sits on
@@ -279,9 +292,7 @@ func earlierSourcesNote(messages []chat.Message) string {
 		}
 		marked := map[int]bool{}
 		for _, g := range citedMarker.FindAllStringSubmatchIndex(m.Content, -1) {
-			// A markdown link's title "[21](https://…)" is a link, not a
-			// citation: skip a marker directly followed by "(".
-			if end := g[1]; end < len(m.Content) && m.Content[end] == '(' {
+			if markerStartsLink(m.Content, g[1]) {
 				continue
 			}
 			if n, err := strconv.Atoi(m.Content[g[2]:g[3]]); err == nil {

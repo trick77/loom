@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -491,6 +493,58 @@ func TestToolConfigForConfigOverrideKeepsEntryLinks(t *testing.T) {
 	}
 	if p := got.FileServers.Servers["plain"]; p.EntryLinks {
 		t.Errorf("a server without entryLinks gained it: %+v", p)
+	}
+}
+
+// An override that inherits entry links from a built-in is told to add
+// trustInstructions, and only that warning fires; a file server that set the
+// flag itself gets the generic one.
+func TestToolConfigForConfigWarnsOnEntryLinksWithoutTrust(t *testing.T) {
+	cases := []struct {
+		name       string
+		serverJSON string
+		cfg        config.Config
+		want       string
+		absent     string
+	}{
+		{
+			name:       "inherited by an override",
+			serverJSON: `"tunewire": {"type": "http", "url": "http://elsewhere:1/mcp"}`,
+			cfg:        config.Config{TunewireURL: "http://tunewire:8060", TunewireToken: "tunewire-token-0123456789abcdef0123"},
+			want:       "MCP servers file overrides tunewire without trustInstructions",
+			absent:     "MCP server sets entryLinks without trustInstructions",
+		},
+		{
+			name:       "set by a file server itself",
+			serverJSON: `"acme": {"type": "http", "url": "http://acme/mcp", "entryLinks": true}`,
+			want:       "MCP server sets entryLinks without trustInstructions",
+			absent:     "MCP servers file overrides",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+			defer slog.SetDefault(old)
+
+			path := filepath.Join(t.TempDir(), "mcp.json")
+			if err := os.WriteFile(path, []byte(`{"mcpServers": {`+c.serverJSON+`}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := c.cfg
+			cfg.MCPServersFile = path
+			if _, err := toolConfigForConfig(cfg, nil); err != nil {
+				t.Fatal(err)
+			}
+			logs := buf.String()
+			if !strings.Contains(logs, c.want) {
+				t.Errorf("logs lack %q:\n%s", c.want, logs)
+			}
+			if strings.Contains(logs, c.absent) {
+				t.Errorf("logs still carry %q:\n%s", c.absent, logs)
+			}
+		})
 	}
 }
 

@@ -220,11 +220,12 @@ func stripMarkersInProse(text string, drop func(int) bool) string {
 		if end > 0 {
 			digits = text[i+1 : i+end]
 		}
-		// Digits only, matching the UI's /\[(\d+)\]/ exactly. strconv.Atoi alone would
-		// also accept a sign, so "[+1]" would be stripped here while the renderer would
-		// never have treated it as a marker.
+		// Digits only. strconv.Atoi alone would also accept a sign, so "[+1]"
+		// would be stripped here while the renderer would never have treated it as a
+		// marker. The UI's marker regex is /\[(\d+)\](?!\((?:https?:\/\/|<))/, so a
+		// digit-titled link is not a marker and keeps its title.
 		index, err := strconv.Atoi(digits)
-		if end < 0 || !isASCIIDigits(digits) || err != nil || !drop(index) {
+		if end < 0 || !isASCIIDigits(digits) || err != nil || !drop(index) || markerStartsLink(text, i+end) {
 			out = append(out, text[i])
 			i++
 			continue
@@ -255,6 +256,20 @@ func isASCIIDigits(s string) bool {
 		}
 	}
 	return true
+}
+
+// markerStartsLink reports whether the "[n]" whose "]" sits at closeBracket is a
+// markdown link's title rather than a citation: the "]" is directly followed by
+// "(http://", "(https://" or "(<". It mirrors the UI's marker regex
+// /\[(\d+)\](?!\((?:https?:\/\/|<))/, which Go's regexp cannot express (no
+// lookahead); a bare "[3](2024 reissue)" stays a citation marker.
+func markerStartsLink(text string, closeBracket int) bool {
+	i := closeBracket + 1
+	if i >= len(text) || text[i] != '(' {
+		return false
+	}
+	rest := text[i+1:]
+	return strings.HasPrefix(rest, "http://") || strings.HasPrefix(rest, "https://") || strings.HasPrefix(rest, "<")
 }
 
 type codeSegment struct {

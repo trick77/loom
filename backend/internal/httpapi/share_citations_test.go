@@ -104,6 +104,24 @@ func TestStripDroppedMarkers(t *testing.T) {
 			want:    "Offset [+1] and [-1] stay.",
 		},
 		{
+			// A digit-titled link is a link, not a citation: stripping its "[1]"
+			// would leave the bare "(https://…)".
+			name:    "leaves a digit-titled http link alone",
+			content: "See [1](https://x.example/a) here [2].",
+			want:    "See [1](https://x.example/a) here [2].",
+		},
+		{
+			name:    "leaves a digit-titled angle link alone",
+			content: "See [1](<https://x.example/a>) here [2].",
+			want:    "See [1](<https://x.example/a>) here [2].",
+		},
+		{
+			// A bare bracketed year is not a link target: "[1]" is still a marker.
+			name:    "drops a bracketed year that is a marker",
+			content: "[1](2024 reissue) stays [2].",
+			want:    "(2024 reissue) stays [2].",
+		},
+		{
 			name:    "leaves an index expression inside a fence",
 			content: "Text [1].\n\n```go\nfmt.Println(arr[1])\n```\n",
 			want:    "Text.\n\n```go\nfmt.Println(arr[1])\n```\n",

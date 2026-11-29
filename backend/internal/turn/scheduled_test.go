@@ -121,8 +121,8 @@ func TestCapScheduledOutputKeepsWholeLines(t *testing.T) {
 		t.Fatalf("test output (%d bytes) does not exceed the cap %d", len(output), scheduledToolResultBytes)
 	}
 
-	run := &Run{scheduled: &ScheduledRun{}}
-	got := run.capScheduledOutput(output)
+	run := &Run{e: &Engine{mcp: fakeMCPService{}}, scheduled: &ScheduledRun{}}
+	got := run.capScheduledOutput("search__web", output)
 
 	if len(got) > scheduledToolResultBytes {
 		t.Fatalf("len(capped) = %d, over the cap %d", len(got), scheduledToolResultBytes)
@@ -142,5 +142,20 @@ func TestCapScheduledOutputKeepsWholeLines(t *testing.T) {
 		if !inputLines[l] {
 			t.Errorf("kept line %d is not a whole input line: %q", i, l)
 		}
+	}
+}
+
+// An entry-link server's result is never cut: its sidecar bounds the text
+// itself and its header and closing note describe the whole range.
+func TestCapScheduledOutputLeavesEntryLinkServerWhole(t *testing.T) {
+	line := "- [Title n — Artist](https://music.apple.com/ch/album/some-long-slug/1234567890?i=1234567890) · Album · 3:21"
+	output := strings.Repeat(line+"\n", 200)
+	if len(output) < 20<<10 || len(output) <= scheduledToolResultBytes {
+		t.Fatalf("test output (%d bytes) is not over the cap %d", len(output), scheduledToolResultBytes)
+	}
+
+	run := &Run{e: &Engine{mcp: fakeMCPService{EntryLinksByServer: map[string]bool{"tunewire": true}}}, scheduled: &ScheduledRun{}}
+	if got := run.capScheduledOutput("tunewire__search", output); got != output {
+		t.Fatalf("entry-link result was cut: %d bytes, want the %d unchanged", len(got), len(output))
 	}
 }
