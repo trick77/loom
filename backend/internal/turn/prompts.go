@@ -5,7 +5,10 @@ import "github.com/trick77/loom/internal/mcp"
 // sourceURLRule keeps source links out of the answer: the interface links every
 // cited source from its marker. A tool server's own guidance once said "cite
 // the links given", and the model wrote "[https://…]" where the marker belongs.
-const sourceURLRule = "Unless the user asks for links, never write a source's URL in your answer, bare or in brackets: cite a source only by its bracketed number, and name it by its title when you mention it."
+// It is about a URL written out and a link standing in for a marker; a link an
+// entry-link server puts on an entry's title is part of that entry
+// (entryLinkRule), not a citation.
+const sourceURLRule = "Unless the user asks for links, never write a source's URL as text in your answer, bare or in brackets, and never use a link as a citation: cite a source only by its bracketed number, and name it by its title when you mention it."
 
 // citationMarkerRule is how an answer cites a numbered source, in the system
 // prompt and again in the final synthesis instruction (final_synthesis.go).
