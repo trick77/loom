@@ -133,6 +133,23 @@ func (cfg ServerConfig) userAllowed(p Principal) bool {
 	return !cfg.RestrictUsers || UsersAllow(cfg.Users, p)
 }
 
+// entryLinks reports whether the server's entry links are effective: only
+// with TrustInstructions, since a third-party server's links are outside text.
+// The one definition, shared with Service.EntryLinks and sourceLimit.
+func (cfg ServerConfig) entryLinks() bool {
+	return cfg.TrustInstructions && cfg.EntryLinks
+}
+
+// sourceLimit is how many sources one of the server's tool results may
+// contribute: an entry-link server's list carries one link per entry, so a
+// long list keeps every entry's source; any other server keeps the small cap.
+func (cfg ServerConfig) sourceLimit() int {
+	if cfg.entryLinks() {
+		return maxEntrySources
+	}
+	return maxStructuredSources
+}
+
 // ExposedToolName constructs the exposed tool name by joining server and tool names with "__".
 func ExposedToolName(serverName, toolName string) string {
 	return serverName + "__" + toolName

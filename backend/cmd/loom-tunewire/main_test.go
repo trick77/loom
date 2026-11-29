@@ -559,10 +559,10 @@ func TestLibraryTools(t *testing.T) {
 	}
 }
 
-func TestLibraryTools_manyPlaylistsCiteOnlyTheFirst20(t *testing.T) {
+func TestLibraryTools_manyPlaylistsCiteOnlyTheFirstCap(t *testing.T) {
 	svc, api, _ := newTestService(t)
 	api.playlists = nil
-	for i := range 25 {
+	for i := range maxSources + 5 {
 		api.playlists = append(api.playlists, applemusic.Playlist{ID: fmt.Sprintf("p.%d", i), Name: fmt.Sprintf("List %d", i)})
 	}
 	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
@@ -574,7 +574,7 @@ func TestLibraryTools_manyPlaylistsCiteOnlyTheFirst20(t *testing.T) {
 	if len(sc["sources"].([]any)) != maxSources ||
 		!strings.Contains(text, "- [List 19](https://music.apple.com/library/playlist/p.19)") ||
 		!strings.Contains(text, "- [List 20](https://music.apple.com/library/playlist/p.20)") ||
-		!strings.Contains(text, "- [List 24](https://music.apple.com/library/playlist/p.24)") {
+		!strings.Contains(text, fmt.Sprintf("- [List %d](https://music.apple.com/library/playlist/p.%d)", maxSources+4, maxSources+4)) {
 		t.Errorf("text: %s", text)
 	}
 	text, _ = callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"nothing"}`)

@@ -60,3 +60,22 @@ func TestTunewireConfigsCarryEntryLinks(t *testing.T) {
 		t.Error("catalog config lacks EntryLinks")
 	}
 }
+
+// An entry-link server's result may carry a source for every entry of a long
+// list; any other server keeps the small cap. Only the trusted form counts,
+// like Service.EntryLinks.
+func TestServerConfigSourceLimit(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		cfg  ServerConfig
+		want int
+	}{
+		{"entry links", ServerConfig{TrustInstructions: true, EntryLinks: true}, maxEntrySources},
+		{"entry links without trust", ServerConfig{EntryLinks: true}, maxStructuredSources},
+		{"neither", ServerConfig{}, maxStructuredSources},
+	} {
+		if got := c.cfg.sourceLimit(); got != c.want {
+			t.Errorf("%s: sourceLimit() = %d, want %d", c.name, got, c.want)
+		}
+	}
+}

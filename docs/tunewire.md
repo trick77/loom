@@ -29,9 +29,10 @@ Every entry of every result — song, album, playlist, artist, station, track �
 match, the user's own files) carries the Apple Music search for its name and artist instead, so no entry is ever a
 bare name. The server instructions tell the model to write every name it takes from a result with exactly that link.
 
-`sources` (at most 20) holds only the entries with a link of their own: it is the drawer's cover art. An entry past
-the cap keeps its link in the text and loses only the cover. A long list stops at the text budget with "… and N more
-not shown", never with a line cut in half.
+`sources` (at most 100) holds only the entries with a link of their own: it is the drawer's cover art, and a 50-track
+playlist gets one per track so no entry of the answer goes without. An entry past the cap keeps its link in the text
+and loses only the cover. A long list stops at the text budget with "… and N more not shown", never with a line cut in
+half.
 
 `get_playlist` reads a playlist longer than the budget in parts: the closing note names the track number the next call
 starts at (`from`), and the header names the tracks each part shows. `list_playlists` cuts the same way and closes with

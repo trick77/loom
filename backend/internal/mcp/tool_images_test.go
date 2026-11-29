@@ -247,7 +247,7 @@ func TestToolImagesNeverJoinText(t *testing.T) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.toCallResult(true); got.Text != "a" || len(got.Images) != 1 {
+	if got := r.toCallResult(true, maxStructuredSources); got.Text != "a" || len(got.Images) != 1 {
 		t.Fatalf("got %#v", got)
 	}
 }

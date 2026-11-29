@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	// maxSources is loom's cap on sources per tool result: items past it get
-	// no source (no cover in the drawer), their link is in the text all the
-	// same.
-	maxSources = 20
+	// maxSources is loom's cap on sources per tool result for an entry-link
+	// server: every entry gets its source (the cover in the drawer); past the
+	// cap only its link in the text stays.
+	maxSources = 100
 	// maxNameHits is how many names a miss or an ambiguous match lists.
 	maxNameHits  = 30
 	defaultLimit = 5
