@@ -297,6 +297,62 @@ describe("assignDisplayNumbers", () => {
     });
   });
 
+  // A nested list item is indented four spaces — as far as an indented code
+  // block. It is prose: a marker in it counts, and an entry link in it gets its
+  // footnote. A real indented code block stays code.
+  describe("nested list items", () => {
+    const U = "https://music.example/track/1";
+
+    function track(index: number): Citation {
+      return {
+        documentId: "",
+        filename: "Track 1",
+        snippet: "",
+        score: 0,
+        url: U,
+        index,
+        entry: true,
+      };
+    }
+
+    it("numbers a model-written marker in a nested list item", () => {
+      const { display } = assignDisplayNumbers(
+        "- Album X\n    - Track [2]",
+        SOURCES,
+      );
+
+      expect(display.get(2)).toBe(1);
+    });
+
+    it("numbers an entry link in a nested list item", () => {
+      const { display } = assignDisplayNumbers(
+        `- Album X\n    - [Track 1](${U})`,
+        [track(7)],
+      );
+
+      expect(display.get(7)).toBe(1);
+    });
+
+    it("numbers an entry link in a tab-indented list item", () => {
+      const { display } = assignDisplayNumbers(
+        `- Album X\n\t- [Track 1](${U})`,
+        [track(7)],
+      );
+
+      expect(display.get(7)).toBe(1);
+    });
+
+    it("leaves a link in an indented code block unnumbered", () => {
+      const { display } = assignDisplayNumbers(
+        `- Album X\n\n    [Track 1](${U})\n\nReal [2].`,
+        [track(7), web(2, "x.example")],
+      );
+
+      expect(display.has(7)).toBe(false);
+      expect(display.get(2)).toBe(1);
+    });
+  });
+
   // The map is a prop of every live prose block: a new identity re-parses the
   // markdown of text that has not changed.
   describe("map identity", () => {
@@ -464,6 +520,86 @@ describe("citeEntryLinks", () => {
     expect(
       citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
     ).toBe(`[Song](${U}) [3] and again [Song](${U}) [3]`);
+  });
+
+  describe("nested list items", () => {
+    const sources = linked([{ index: 3, url: U, entry: true }]);
+
+    it("footnotes a link in a nested list item", () => {
+      const content = `- Album X\n    - [Track 1](${U})`;
+
+      expect(citeEntryLinks(content, sources)).toBe(`${content} [3]`);
+    });
+
+    it("footnotes a link in a tab-indented list item", () => {
+      const content = `- Album X\n\t- [Track 1](${U})`;
+
+      expect(citeEntryLinks(content, sources)).toBe(`${content} [3]`);
+    });
+
+    it("leaves a link in an indented code block alone", () => {
+      const content = `Intro.\n\n    [Track 1](${U})\n\nOutro.`;
+
+      expect(citeEntryLinks(content, sources)).toBe(content);
+    });
+  });
+
+  // A marker glued to what follows would change it: "[3](Live)" is a link.
+  describe("what follows the link", () => {
+    const sources = linked([{ index: 3, url: U, entry: true }]);
+
+    it("appends no marker when text binds to the closing parenthesis", () => {
+      for (const suffix of ["(Live)", "[x]", ": note"]) {
+        const content = `[Song](${U})${suffix}`;
+
+        expect(citeEntryLinks(content, sources)).toBe(content);
+      }
+    });
+
+    it("appends the marker when a blank separates what follows", () => {
+      const content = `[Song](${U}) (Live)`;
+
+      expect(citeEntryLinks(content, sources)).toBe(`[Song](${U}) [3] (Live)`);
+    });
+  });
+
+  describe("brackets and parentheses", () => {
+    it("appends the marker after balanced brackets in the text", () => {
+      const content = `[Hits [2011] — Band](${U})`;
+
+      expect(
+        citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+      ).toBe(`${content} [3]`);
+    });
+
+    it("appends the marker after a destination with balanced parentheses", () => {
+      const url = "https://x.example/a_(b)";
+      const content = `[t](${url})`;
+
+      expect(
+        citeEntryLinks(content, linked([{ index: 4, url, entry: true }])),
+      ).toBe(`${content} [4]`);
+    });
+
+    it("does not match a destination with an unbalanced parenthesis", () => {
+      const url = "https://x.example/a_(b";
+      const content = `[t](${url})`;
+
+      expect(
+        citeEntryLinks(content, linked([{ index: 4, url, entry: true }])),
+      ).toBe(content);
+    });
+
+    // A wall of brackets must not send the link regex into quadratic backtracking.
+    // The "](" keeps the cheap pre-check from short-circuiting the scan.
+    it("scans a 20 kB line of brackets quickly", () => {
+      const content = `${"[".repeat(20_000)}](not-a-link)`;
+      const started = performance.now();
+
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }]));
+
+      expect(performance.now() - started).toBeLessThan(200);
+    });
   });
 
   it("returns the identical string when no source is an entry", () => {

@@ -645,4 +645,27 @@ describe("entry links", () => {
       U,
     );
   });
+
+  // A nested list item is indented like an indented code block; its link is prose
+  // and gets its pill like any other.
+  it("renders the link and its pill in a nested list item", () => {
+    const nested = `- Album X\n    - [Song — Band](${U}) · Album Y`;
+    const { container } = render(
+      <SourcesOpenerProvider onOpen={vi.fn()}>
+        <ProseMarkdown
+          sources={webSourceMap([song])}
+          display={assignDisplayNumbers(nested, [song]).display}
+        >
+          {nested}
+        </ProseMarkdown>
+      </SourcesOpenerProvider>,
+    );
+
+    const link = screen.getByRole("link", { name: "Song — Band" });
+    expect(link).toHaveAttribute("href", U);
+    const pill = screen.getByRole("button", { name: "Song — Band" });
+    expect(pill).toHaveTextContent("1");
+    expect(container.querySelectorAll(".ui-source-pill")).toHaveLength(1);
+    expect(link.nextElementSibling).toBe(pill);
+  });
 });
