@@ -49,6 +49,34 @@ func TestRelabelStructuredSourcesWithoutNumberedItemsAddsHeader(t *testing.T) {
 	}
 }
 
+// An entry-link server's result reaches the model unnumbered: its entries
+// already carry their link on the title, and a "Source [n]" line would ask for
+// the marker entryLinkRule forbids. Its sources still feed the drawer.
+func TestRelabelWebToolOutputKeepsEntryLinkServerUnnumbered(t *testing.T) {
+	sources := []mcp.Source{
+		{URL: "https://music.apple.com/ch/song/1", Title: "One"},
+		{URL: "https://music.apple.com/ch/song/2", Title: "Two"},
+		{URL: "https://music.apple.com/ch/song/3", Title: "Three"},
+	}
+	text := "- [One](https://music.apple.com/ch/song/1)\n- [Two](https://music.apple.com/ch/song/2)\n- [Three](https://music.apple.com/ch/song/3)"
+	e := &Engine{mcp: fakeMCPService{EntryLinksByServer: map[string]bool{"tunewire": true}}}
+
+	reg := newWebSourceRegistryAfter(0)
+	if got := e.relabelWebToolOutput("tunewire__search", nil, text, sources, reg); got != text {
+		t.Fatalf("entry-link result was numbered:\n%s", got)
+	}
+	if got := reg.all(); len(got) != 3 || got[0].Title != "One" || got[2].Title != "Three" {
+		t.Fatalf("registry = %+v, want the 3 sources", got)
+	}
+
+	// An unflagged server keeps today's header.
+	reg = newWebSourceRegistryAfter(0)
+	got := e.relabelWebToolOutput("other__search", nil, text, sources, reg)
+	if !strings.HasPrefix(got, "Source [1]: One — https://music.apple.com/ch/song/1\n") {
+		t.Fatalf("unflagged result lacks the header:\n%s", got)
+	}
+}
+
 // Sources on IP hosts group by host and port: their public-suffix "label" is
 // just the last octet, which would merge unrelated self-hosted services.
 func TestSiteNameKeepsIPHostsApart(t *testing.T) {

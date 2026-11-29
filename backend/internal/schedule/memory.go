@@ -355,13 +355,7 @@ func plainTeaserLine(line string) string {
 // within max runes with an ellipsis.
 func PlainLine(line string, max int) string {
 	line = teaserListMark.ReplaceAllString(strings.TrimSpace(line), "")
-	line = teaserLink.ReplaceAllStringFunc(line, func(match string) string {
-		if sub := teaserLink.FindStringSubmatch(match); sub != nil {
-			return teaserUnescape.Replace(sub[1])
-		}
-		return match
-	})
-	line = teaserCitation.ReplaceAllString(line, "")
+	line = plainLinks(line)
 	line = strings.Join(strings.Fields(teaserMarks.Replace(line)), " ")
 	r := []rune(line)
 	if len(r) <= max {
@@ -372,4 +366,19 @@ func PlainLine(line string, max int) string {
 		cut = cut[:i]
 	}
 	return strings.TrimRight(cut, " ,;:.") + "…"
+}
+
+// plainLinks replaces every link with its unescaped title and strips citation
+// markers only from the text between links: a bracketed number that is part of
+// a link title (a year, or "[3]" on a digit-titled link) stays.
+func plainLinks(line string) string {
+	var out strings.Builder
+	last := 0
+	for _, m := range teaserLink.FindAllStringSubmatchIndex(line, -1) {
+		out.WriteString(teaserCitation.ReplaceAllString(line[last:m[0]], ""))
+		out.WriteString(teaserUnescape.Replace(line[m[2]:m[3]]))
+		last = m[1]
+	}
+	out.WriteString(teaserCitation.ReplaceAllString(line[last:], ""))
+	return out.String()
 }
