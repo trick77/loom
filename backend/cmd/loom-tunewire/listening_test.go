@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -137,12 +139,18 @@ func TestNewMusicTool(t *testing.T) {
 	if strings.Contains(text, "Release 8") {
 		t.Errorf("past maxRecItems: %s", text)
 	}
-	if s := sources(sc); len(s) != 12 || s[11]["url"] != "https://music.apple.com/ch/song/n1" {
+	// The mix's tracks come before the picks, so their source comes right
+	// after the additions'.
+	if s := sources(sc); len(s) != 12 || s[10]["url"] != "https://music.apple.com/ch/song/n1" || s[11]["url"] != "https://music.apple.com/ch/playlist/pl.pm-1" {
 		t.Errorf("sources: %v", s)
 	}
 	// The mix is read in the owner's storefront, not the configured one.
 	if api.mixStorefront != "ch" {
 		t.Errorf("mix storefront %q", api.mixStorefront)
+	}
+	// ... and it is written before Apple's picks.
+	if a, b := strings.Index(text, "Tracks in the user's New Music Mix:"), strings.Index(text, "personal picks for the user"); a < 0 || b < 0 || a > b {
+		t.Errorf("the mix must come before the picks")
 	}
 
 	// One section reads only its own lists.
@@ -155,6 +163,113 @@ func TestNewMusicTool(t *testing.T) {
 	text, _ = callTool(t, h, "/mcp/library", "new_music", `{"section":"for_you"}`)
 	if strings.Contains(text, "Recently added") || !strings.Contains(text, "New Music Mix") || api.called("added") != before {
 		t.Errorf("for_you: %s", text)
+	}
+}
+
+// capsFixture fills the lists to their caps: 20 recommendations of 8 items
+// (160 picks, the New Music Mix one of them) and a mix of 50 tracks, every
+// entry with a ~100-byte link.
+func capsFixture(api *fakeAPI) {
+	var tracks []applemusic.Item
+	for i := range 50 {
+		tracks = append(tracks, applemusic.Item{Kind: "song", Name: fmt.Sprintf("Mix %d", i), Artist: "Band",
+			URL: fmt.Sprintf("https://music.apple.com/ch/song/%s/mix-%d", strings.Repeat("m", 50), i)})
+	}
+	api.mix = map[string][]applemusic.Item{"pl.pm-1": tracks}
+	api.recs = nil
+	for r := range 20 {
+		items := make([]applemusic.Item, 0, maxRecItems)
+		for i := range maxRecItems {
+			items = append(items, applemusic.Item{Kind: "album", Name: fmt.Sprintf("Pick %d %d", r, i), Artist: "Band",
+				URL: fmt.Sprintf("https://music.apple.com/ch/album/%s/%d-%d", strings.Repeat("p", 50), r, i)})
+		}
+		if r == 0 {
+			items[0] = applemusic.Item{ID: "pl.pm-1", Kind: "playlist", Name: "New Music Mix", Artist: "Apple Music",
+				URL: "https://music.apple.com/ch/playlist/pl.pm-1"}
+		}
+		api.recs = append(api.recs, applemusic.Recommendation{Title: fmt.Sprintf("Rec %d", r), Items: items})
+	}
+}
+
+// The mix's tracks are read before Apple's picks: at the caps the picks are
+// what gets cut, never the mix.
+func TestNewMusicTool_mixBeforeThePicks(t *testing.T) {
+	_, api, h := connected(t)
+	capsFixture(api)
+	text, _ := callTool(t, h, "/mcp/library", "new_music", `{"section":"for_you"}`)
+	if len(text) >= 24<<10 {
+		t.Errorf("%d bytes, the cap is 24 KB", len(text))
+	}
+	for i := range 50 {
+		if !strings.Contains(text, fmt.Sprintf("Mix %d — Band", i)) {
+			t.Fatalf("mix track %d cut from the answer: %q", i, text[len(text)-300:])
+		}
+	}
+	mix, picks := strings.Index(text, "Tracks in the user's New Music Mix:"), strings.Index(text, "personal picks for the user")
+	if mix < 0 || picks < 0 || mix > picks {
+		t.Errorf("the cuts must come after the mix (mix at %d, picks at %d)", mix, picks)
+	}
+	note := regexp.MustCompile(`\((\d+) more in this section not shown: the answer is full\)`)
+	m := note.FindStringSubmatch(text)
+	if m == nil {
+		t.Fatalf("no per-section note for the picks: %q", text[len(text)-300:])
+	}
+	left, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatalf("%q", m[1])
+	}
+	written := strings.Count(text, "- album: [Pick ") + strings.Count(text, "- playlist: [New Music Mix")
+	if written+left != 160 {
+		t.Errorf("%d picks written + %d left out = %d, want 160", written, left, written+left)
+	}
+}
+
+// Both sections at the caps: the ten additions, then all fifty mix tracks,
+// then whatever the picks get.
+func TestNewMusicTool_bothAtTheCaps(t *testing.T) {
+	_, api, h := connected(t)
+	capsFixture(api)
+	for i := range 25 {
+		api.added = append(api.added, applemusic.Item{Kind: "album", Name: fmt.Sprintf("Added %d", i), Artist: "Band",
+			URL: fmt.Sprintf("https://music.apple.com/ch/album/%s/added-%d", strings.Repeat("a", 50), i)})
+	}
+	text, _ := callTool(t, h, "/mcp/library", "new_music", `{"section":"both"}`)
+	if len(text) >= 24<<10 {
+		t.Errorf("%d bytes, the cap is 24 KB", len(text))
+	}
+	for i := range 10 {
+		if !strings.Contains(text, fmt.Sprintf("Added %d — Band", i)) {
+			t.Errorf("recently added %d cut: %q", i, text[len(text)-300:])
+		}
+	}
+	for i := range 50 {
+		if !strings.Contains(text, fmt.Sprintf("Mix %d — Band", i)) {
+			t.Fatalf("mix track %d cut: %q", i, text[len(text)-300:])
+		}
+	}
+	added, mix, picks := strings.Index(text, "Recently added"), strings.Index(text, "Tracks in the user's"), strings.Index(text, "personal picks for the user")
+	if added < 0 || mix < 0 || picks < 0 || added >= mix || mix >= picks {
+		t.Errorf("order: recently added at %d, mix at %d, picks at %d", added, mix, picks)
+	}
+}
+
+// An answer that is already full gets one line about the mix, not a header
+// with nothing under it.
+func TestWriteForYou_mixNoteWhenTheAnswerIsFull(t *testing.T) {
+	var l listing
+	l.b.WriteString(strings.Repeat("x", trackTextBudget))
+	recs := []applemusic.Recommendation{{Title: "Picks", Items: []applemusic.Item{
+		{ID: "pl.pm-1", Kind: "playlist", Name: "New Music Mix", Artist: "Apple Music"},
+	}}}
+	// No service: a full answer must not even read the mix.
+	res, err := writeForYou(context.Background(), nil, &l, recs, nil)
+	if res != nil || err != nil {
+		t.Fatalf("res %v, err %v", res, err)
+	}
+	text := l.b.String()[trackTextBudget:]
+	if !strings.Contains(text, "(the New Music Mix's tracks did not fit; ask for section for_you alone to see them)") ||
+		strings.Contains(text, "Tracks in the user's") {
+		t.Errorf("text: %q", text)
 	}
 }
 
