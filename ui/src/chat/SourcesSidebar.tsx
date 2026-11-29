@@ -18,6 +18,7 @@ const PRIMARY_COUNT = 4;
 export function SourcesSidebar({
   open,
   sources,
+  more,
   display,
   selected,
   selectionNonce,
@@ -26,6 +27,11 @@ export function SourcesSidebar({
 }: {
   open: boolean;
   sources: Citation[];
+  /**
+   * Entry sources the answer did not cite. They follow the cited list under a
+   * divider, unnumbered: found for this answer, but no sentence names them.
+   */
+  more?: Citation[];
   /** Persisted index -> the number shown in the prose. Absent = not cited. */
   display?: DisplayMap;
   /** Display numbers the reader pinned by clicking a marker in the answer. */
@@ -53,7 +59,8 @@ export function SourcesSidebar({
     firstSelected.current?.scrollIntoView({ block: "nearest" });
   }, [open, selectionNonce]);
 
-  if (!open || sources.length === 0) return null;
+  if (!open || (sources.length === 0 && (more?.length ?? 0) === 0)) return null;
+  const extra = more ?? [];
   const primary = sources.slice(0, PRIMARY_COUNT);
   const rest = sources.slice(PRIMARY_COUNT);
   // Resolved once for the whole list rather than per row: the answer is the same
@@ -87,32 +94,62 @@ export function SourcesSidebar({
           </button>
         </div>
         <div className="ui-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {primary.map((source, index) => (
-            <SourceCard
-              key={cardKey(source, index)}
-              citation={source}
-              number={display?.get(source.index ?? 0)}
-              selected={selected}
-              scrollRef={source === scrollTarget ? firstSelected : undefined}
-              onHoverSource={onHoverSource}
-            />
-          ))}
-          {rest.length > 0 && (
-            <div className="my-1.5 flex items-center gap-2 px-3 text-[0.8rem] font-semibold text-[#858178]">
-              <span>{t("citations.more")}</span>
-              <span className="h-px flex-1 bg-[#2b2a27]" />
-            </div>
+          {extra.length > 0 ? (
+            // With more finds the cited list is one piece: the "More" divider
+            // exists only to shorten a list of equals, and the cited cards open
+            // this list, so nothing comes between them.
+            <>
+              {sources.map((source, index) => (
+                <SourceCard
+                  key={cardKey(source, index)}
+                  citation={source}
+                  number={display?.get(source.index ?? 0)}
+                  selected={selected}
+                  scrollRef={
+                    source === scrollTarget ? firstSelected : undefined
+                  }
+                  onHoverSource={onHoverSource}
+                />
+              ))}
+              <Divider label={t("citations.moreFinds")} />
+              {extra.map((source, index) => (
+                <SourceCard
+                  key={`more-${cardKey(source, index)}`}
+                  citation={source}
+                  selected={selected}
+                  onHoverSource={onHoverSource}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              {primary.map((source, index) => (
+                <SourceCard
+                  key={cardKey(source, index)}
+                  citation={source}
+                  number={display?.get(source.index ?? 0)}
+                  selected={selected}
+                  scrollRef={
+                    source === scrollTarget ? firstSelected : undefined
+                  }
+                  onHoverSource={onHoverSource}
+                />
+              ))}
+              {rest.length > 0 && <Divider label={t("citations.more")} />}
+              {rest.map((source, index) => (
+                <SourceCard
+                  key={cardKey(source, PRIMARY_COUNT + index)}
+                  citation={source}
+                  number={display?.get(source.index ?? 0)}
+                  selected={selected}
+                  scrollRef={
+                    source === scrollTarget ? firstSelected : undefined
+                  }
+                  onHoverSource={onHoverSource}
+                />
+              ))}
+            </>
           )}
-          {rest.map((source, index) => (
-            <SourceCard
-              key={cardKey(source, PRIMARY_COUNT + index)}
-              citation={source}
-              number={display?.get(source.index ?? 0)}
-              selected={selected}
-              scrollRef={source === scrollTarget ? firstSelected : undefined}
-              onHoverSource={onHoverSource}
-            />
-          ))}
         </div>
       </aside>
     </>
@@ -122,6 +159,17 @@ export function SourcesSidebar({
 // sourceImageURL routes a source's preview image through the backend proxy.
 export function sourceImageURL(imageURL: string): string {
   return `/api/source-image?u=${encodeURIComponent(imageURL)}`;
+}
+
+// Divider separates two groups of source cards. One markup for both labels, so a
+// "More finds" section reads exactly like the "More" one it replaces here.
+function Divider({ label }: { label: string }) {
+  return (
+    <div className="my-1.5 flex items-center gap-2 px-3 text-[0.8rem] font-semibold text-[#858178]">
+      <span>{label}</span>
+      <span className="h-px flex-1 bg-[#2b2a27]" />
+    </div>
+  );
 }
 
 // SourcePreview is a source's preview image in a card: a video thumbnail
