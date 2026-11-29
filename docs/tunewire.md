@@ -22,6 +22,17 @@ Listening tools (the caller's storefront, all GET):
 `new_releases` keeps each artist's latest release in memory for 3 h (at most 1000; catalog data, shared) and each
 user's library artist list for 30 min, so a follow-up costs no lookups. Out of time (~20 s), it answers with what it has and says the list is partial.
 
+## What the tools return
+
+Every entry of every result — song, album, playlist, artist, station, track — is a markdown link on its title:
+`[Title — Artist](https://music.apple.com/…)`. An entry Apple gave no link for (a library entry without a catalog
+match, the user's own files) carries the Apple Music search for its name and artist instead, so no entry is ever a
+bare name. The server instructions tell the model to write every name it takes from a result with exactly that link.
+
+`sources` (at most 20) holds only the entries with a link of their own: it is the drawer's cover art. An entry past
+the cap keeps its link in the text and loses only the cover. A long list stops at the text budget with "… and N more
+not shown", never with a line cut in half.
+
 ## How it reaches Apple Music
 
 There is no paid Apple developer account, so the sidecar reads the API the way music.apple.com's web player does:

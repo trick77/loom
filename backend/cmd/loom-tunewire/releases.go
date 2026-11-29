@@ -466,7 +466,7 @@ func runNewReleases(ctx context.Context, svc *service, args json.RawMessage) mcp
 	}
 	slices.SortStableFunc(releases, func(x, y applemusic.Item) int { return strings.Compare(y.Released, x.Released) })
 
-	var l listing
+	l := listing{storefront: sf}
 	l.line("New releases from the user's artists on Apple Music (%s storefront), last %d days.", sf, days)
 	from := ""
 	if more := len(cands) - fromListening; more > 0 {

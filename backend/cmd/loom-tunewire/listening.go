@@ -52,14 +52,15 @@ func fatal(err error) bool {
 		errors.Is(err, applemusic.ErrDevTokenRefused)
 }
 
-// listing writes a tool's text: plain lines and numbered items. An item with
-// a link gets the next [n] and a source, up to maxSources across the result,
-// so sources[i] stays item i+1's. Past the text budget items are counted,
-// not written.
+// listing writes a tool's text: items as linked lines. The first maxSources
+// items with a link of their own also become a source (its cover art in the
+// drawer); past the text budget items are counted, not written.
 type listing struct {
 	b       strings.Builder
 	sources []mcpserver.Source
-	cut     int
+	// storefront is searched for an item Apple gave no link for.
+	storefront string
+	cut        int
 	// noted is how much of cut a section note already reported.
 	noted int
 }
@@ -88,24 +89,23 @@ func (l *listing) add(it applemusic.Item, withKind bool, tail string) {
 	if tail != "" {
 		detail = strings.TrimPrefix(detail+" · "+tail, " · ")
 	}
-	text := title
+	text := "- "
+	if withKind {
+		text += it.Kind + ": "
+	}
+	text += link(title, entryURL(it, l.storefront))
 	if detail != "" {
 		text += " · " + detail
-	}
-	if withKind {
-		text = it.Kind + ": " + text
 	}
 	if l.b.Len()+len(text) > trackTextBudget {
 		l.cut++
 		return
 	}
-	mark := "-"
-	if it.URL != "" && len(l.sources) < maxSources {
-		mark = marker(len(l.sources))
+	if strings.HasPrefix(it.URL, "https://") && len(l.sources) < maxSources {
 		l.sources = append(l.sources, mcpserver.Source{URL: it.URL, Title: title, Label: label,
 			Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
 	}
-	l.line("%s %s", mark, text)
+	l.line("%s", text)
 }
 
 func (l *listing) result() mcpserver.Result {
@@ -126,7 +126,7 @@ func runRecentlyPlayed(ctx context.Context, svc *service, args json.RawMessage) 
 	if err := mcpserver.DecodeArgs(args, &a); err != nil {
 		return mcpserver.ErrorResult("recently_played takes only kind (recent or heavy_rotation)")
 	}
-	var l listing
+	l := listing{storefront: svc.ownerStorefront(ctx)}
 	switch a.Kind {
 	case "", "recent":
 		items, err := svc.RecentlyPlayed(ctx)
@@ -197,7 +197,7 @@ func runNewMusic(ctx context.Context, svc *service, args json.RawMessage) mcpser
 			return failure(err)
 		}
 	}
-	var l listing
+	l := listing{storefront: svc.ownerStorefront(ctx)}
 	l.line("New on Apple Music for the user (%s storefront).", svc.ownerStorefront(ctx))
 	var failed []error
 	if added {
