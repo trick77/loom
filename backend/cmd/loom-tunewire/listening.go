@@ -260,10 +260,25 @@ func writeRecentlyAdded(ctx context.Context, l *listing, items []applemusic.Item
 	return nil
 }
 
-// writeForYou writes Apple's picks (read already) and, when they hold the
-// owner's New Music Mix, its tracks. A fatal error reading the mix comes back
-// as the result to return; any other is noted in the text and returned.
+// writeForYou writes, when Apple's picks hold the owner's New Music Mix, the
+// mix's tracks first, then the picks: the mix is what a full answer must not
+// lose, so it is written before what may be cut. A fatal error reading the mix
+// comes back as the result to return; err, the recommendations' own failure,
+// comes back for the caller to count and is noted in the text.
 func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusic.Recommendation, err error) (*mcpserver.Result, error) {
+	var mix *applemusic.Item
+	for _, r := range recs {
+		for i := range r.Items {
+			if mix == nil && isNewMusicMix(r.Items[i]) {
+				mix = &r.Items[i]
+			}
+		}
+	}
+	if mix != nil {
+		if res := writeMix(ctx, svc, l, mix); res != nil {
+			return res, nil
+		}
+	}
 	l.line("\nApple's personal picks for the user (For You):")
 	switch {
 	case err != nil:
@@ -273,13 +288,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	case len(recs) == 0:
 		l.line("(Apple has no picks for the user right now)")
 	}
-	var mix *applemusic.Item
 	for _, r := range recs {
-		for i := range r.Items {
-			if mix == nil && isNewMusicMix(r.Items[i]) {
-				mix = &r.Items[i]
-			}
-		}
 		shown := min(len(r.Items), maxRecItems)
 		if l.full() {
 			// No header claiming entries the answer has no room for.
@@ -299,19 +308,22 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 		}
 	}
 	l.endSection()
-	if mix == nil {
-		return nil, nil
-	}
+	return nil, nil
+}
+
+// writeMix writes the New Music Mix's tracks. A fatal error reading them comes
+// back as the result to return; any other is noted in the text.
+func writeMix(ctx context.Context, svc *service, l *listing, mix *applemusic.Item) *mcpserver.Result {
 	if l.full() {
-		// No room for the mix: say so in one line instead of a header with
-		// nothing under it.
+		// Recently added filled the answer before the mix began: say so in one
+		// line instead of a header with nothing under it.
 		l.line("(the %s's tracks did not fit; ask for section for_you alone to see them)", plain(mix.Name))
-		return nil, nil
+		return nil
 	}
 	tracks, err := svc.MixTracks(ctx, mix.ID)
 	if fatal(err) {
 		res := failure(err)
-		return &res, nil
+		return &res
 	}
 	l.line("\nTracks in the user's %s:", plain(mix.Name))
 	defer l.endSection()
@@ -319,7 +331,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	case errors.Is(err, applemusic.ErrNotFound):
 		l.line("(Apple does not know this mix in the %s storefront right now)", svc.ownerStorefront(ctx))
 	case err != nil:
-		// The picks are there; only the mix's tracks are missing.
+		// The picks follow; only the mix's tracks are missing.
 		slog.WarnContext(ctx, "tunewire: mix tracks failed", "err", err)
 		l.line("(could not be read right now: %s)", plain(err.Error()))
 	case len(tracks) == 0:
@@ -328,5 +340,5 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	for _, it := range tracks {
 		l.add(it, false, "")
 	}
-	return nil, nil
+	return nil
 }
