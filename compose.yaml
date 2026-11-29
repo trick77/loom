@@ -17,6 +17,8 @@ services:
       - path: .env
         required: false
     environment:
+      # The host's zone, from .env (TZ there), else Europe/Berlin.
+      TZ: ${TZ:-Europe/Berlin}
       # ~90% of mem_limit: the Go GC does not read the cgroup limit by itself,
       # so without this it lets garbage pile up past the limit. Same on every
       # Go sidecar below; a mem_limit change moves its GOMEMLIMIT too.
@@ -143,6 +145,8 @@ services:
     # non-heap memory and Tesseract OCR on large scans.
     mem_limit: 2g
     environment:
+      # The host's zone, from .env (TZ there), else Europe/Berlin.
+      TZ: ${TZ:-Europe/Berlin}
       # A containerized JVM takes only 25% of the limit as heap by default.
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
     networks:
@@ -163,6 +167,9 @@ services:
     restart: unless-stopped
     # Chromium per render.
     mem_limit: 1g
+    environment:
+      # The host's zone, from .env (TZ there), else Europe/Berlin.
+      TZ: ${TZ:-Europe/Berlin}
     networks:
       - loom
     healthcheck:
@@ -185,6 +192,8 @@ services:
     # Headless browser.
     mem_limit: 1g
     environment:
+      # The host's zone, from .env (TZ there), else Europe/Berlin.
+      TZ: ${TZ:-Europe/Berlin}
       # v0.2.3+ refuses MCP beyond loopback without a token of at least 32
       # characters: the one loom reads from .env.
       OBSCURA_MCP_TOKEN: "${BACKEND_OBSCURA_MCP_TOKEN:?set BACKEND_OBSCURA_MCP_TOKEN in .env (openssl rand -hex 32)}"
@@ -244,6 +253,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       SANDBOX_TOKEN: "${BACKEND_SANDBOX_TOKEN:-}"
     healthcheck:
       test: ["CMD", "/loom-sandbox", "healthcheck"]
@@ -277,6 +287,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "230MiB" # ~90% of mem_limit, see loom
       TUNEWIRE_TOKEN: "${BACKEND_TUNEWIRE_TOKEN:-}"
       TUNEWIRE_STOREFRONT: "${TUNEWIRE_STOREFRONT:-ch}"
@@ -315,6 +326,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
       STRAVA_TOKEN: "${BACKEND_STRAVA_TOKEN:-}"
       STRAVA_CLIENT_ID: "${STRAVA_CLIENT_ID:-}"
@@ -355,6 +367,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "230MiB" # ~90% of mem_limit, see loom
       SEARCH_TOKEN: "${BACKEND_SEARCH_TOKEN:-}"
       SEARCH_TAVILY_API_KEY: "${BACKEND_TAVILY_API_KEY:-}"
@@ -387,6 +400,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
       WEATHER_TOKEN: "${BACKEND_WEATHER_TOKEN:-}"
     healthcheck:
@@ -418,6 +432,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
       SHOP_TOKEN: "${BACKEND_SHOP_TOKEN:-}"
     healthcheck:
@@ -448,6 +463,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
       DOCGEN_TOKEN: "${BACKEND_DOCGEN_TOKEN:-}"
       DOCGEN_GOTENBERG_URL: "http://gotenberg:3000"
@@ -486,6 +502,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TZ: ${TZ:-Europe/Berlin}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
       IMAGEGEN_TOKEN: "${BACKEND_IMAGE_GEN_TOKEN:-}"
       IMAGEGEN_API_KEY: "${BACKEND_IMAGE_GEN_API_KEY:-}"
