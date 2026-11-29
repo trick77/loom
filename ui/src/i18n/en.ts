@@ -309,6 +309,7 @@ export const en = {
     excerpts_other: "{{count}} excerpts",
     relevance: "relevance {{percent}}%",
     more: "More",
+    moreFinds: "More finds",
     close: "Close",
     products: "Products",
     noPrice: "no price",

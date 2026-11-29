@@ -363,6 +363,163 @@ describe("MessageCitations", () => {
   });
 });
 
+// An entry-link server returns each entry as a source of its own, and an answer
+// usually names only a few of them. The cited ones stay numbered on top; the rest
+// follow under a divider, unnumbered — they were found for this answer, so they
+// stay visible, but no sentence points at them.
+describe("entry sources", () => {
+  function entrySource(index: number, extra: Partial<Citation> = {}): Citation {
+    return {
+      documentId: "",
+      filename: "Apple Music",
+      snippet: "",
+      score: 0,
+      url: `https://music.apple.com/ch/song/${index}`,
+      index,
+      site: "Apple",
+      title: `Song ${String.fromCharCode(64 + index)}`,
+      entry: true,
+      image: `https://img.example/${index}.jpg`,
+      ...extra,
+    };
+  }
+
+  function songURL(index: number): string {
+    return `https://music.apple.com/ch/song/${index}`;
+  }
+
+  it("lists the cited entries with numbers, the others under More finds", () => {
+    const citations = [1, 2, 3, 4, 5].map((index) => entrySource(index));
+    // Indexes 2 and 4 are footnoted in the prose; 1, 3 and 5 were found only.
+    const display = new Map([
+      [2, 1],
+      [4, 2],
+    ]);
+    render(
+      <MessageCitations citations={citations} display={display} sourcesOpen />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const links = within(dialog).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      songURL(2),
+      songURL(4),
+      songURL(1),
+      songURL(3),
+      songURL(5),
+    ]);
+    const numbers = [...dialog.querySelectorAll(".ui-source-number")].map(
+      (number) => number.textContent,
+    );
+    expect(numbers).toEqual(["1", "2"]);
+
+    const divider = within(dialog).getByText("More finds").closest("div");
+    expect(divider?.previousElementSibling).toHaveAttribute("href", songURL(4));
+    expect(divider?.nextElementSibling).toHaveAttribute("href", songURL(1));
+    expect(within(dialog).queryByText("More")).not.toBeInTheDocument();
+
+    // The pile is the cited list: two covers, not five.
+    const button = screen.getByRole("button", { name: /sources/i });
+    expect(
+      button.querySelectorAll("img[src^='/api/source-image']"),
+    ).toHaveLength(2);
+  });
+
+  it("still drops uncited plain web sources without a divider", () => {
+    const citations = [1, 2, 3, 4, 5].map((index) =>
+      entrySource(index, {
+        entry: index === 2 || index === 4 ? true : undefined,
+      }),
+    );
+    const display = new Map([
+      [2, 1],
+      [4, 2],
+    ]);
+    render(
+      <MessageCitations citations={citations} display={display} sourcesOpen />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const links = within(dialog).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      songURL(2),
+      songURL(4),
+    ]);
+    expect(within(dialog).queryByText("More finds")).not.toBeInTheDocument();
+  });
+
+  it("keeps cited web and entry sources on top, only uncited entries below", () => {
+    const citations: Citation[] = [
+      entrySource(1, {
+        entry: undefined,
+        url: "https://modal.com",
+        filename: "Modal",
+        site: "Modal",
+        image: undefined,
+      }),
+      entrySource(2),
+      entrySource(3),
+      entrySource(4),
+      entrySource(5, {
+        entry: undefined,
+        url: "https://truefoundry.com",
+        filename: "Truefoundry",
+        site: "Truefoundry",
+        image: undefined,
+      }),
+    ];
+    const display = new Map([
+      [1, 1],
+      [2, 2],
+    ]);
+    render(
+      <MessageCitations citations={citations} display={display} sourcesOpen />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const links = within(dialog).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://modal.com",
+      songURL(2),
+      songURL(3),
+      songURL(4),
+    ]);
+    const numbers = [...dialog.querySelectorAll(".ui-source-number")].map(
+      (number) => number.textContent,
+    );
+    expect(numbers).toEqual(["1", "2"]);
+    expect(within(dialog).getByText("More finds")).toBeInTheDocument();
+  });
+
+  it("lists every entry in one list when the answer cites nothing", () => {
+    const citations = [1, 2, 3, 4, 5, 6].map((index) => entrySource(index));
+    render(<MessageCitations citations={citations} sourcesOpen />);
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("More")).toBeInTheDocument();
+    expect(within(dialog).queryByText("More finds")).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("link")).toHaveLength(6);
+    expect(dialog.querySelectorAll(".ui-source-number")).toHaveLength(0);
+  });
+
+  it("keeps all cited cards in one list and one More finds divider", () => {
+    const citations = [1, 2, 3, 4, 5, 6, 7, 8].map((index) =>
+      entrySource(index),
+    );
+    const display = new Map(
+      [1, 2, 3, 4, 5, 6].map((index) => [index, index] as const),
+    );
+    render(
+      <MessageCitations citations={citations} display={display} sourcesOpen />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByRole("link")).toHaveLength(8);
+    expect(within(dialog).queryByText("More")).not.toBeInTheDocument();
+    expect(within(dialog).getAllByText("More finds")).toHaveLength(1);
+  });
+});
+
 describe("SourcesSidebar selection", () => {
   const sources: Citation[] = [
     { ...webSource("https://modal.com", 2, "Modal"), title: "Modal docs" },

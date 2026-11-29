@@ -104,12 +104,17 @@ function SourcePicture({
 // instead, so the row never collapses to nothing and the user can still see what
 // was searched.
 //
+// Entry sources are the exception: an entry-link server returns its entries for
+// this answer, so the ones the answer linked are cited, and the ones it did not
+// are still finds the reader may want. Those go in `more`, listed unnumbered
+// under a divider; plain web sources the answer passed over are dropped as before.
+//
 // Documents are NOT filtered this way (see MessageCitations): the user uploaded
 // them, so they stay visible whether or not a sentence happened to cite one.
 function combineWebSources(
   sources: Citation[],
   display?: DisplayMap,
-): Citation[] {
+): { cited: Citation[]; more: Citation[] } {
   const seen = new Set<string>();
   const unique: Citation[] = [];
   for (const source of sources) {
@@ -118,11 +123,17 @@ function combineWebSources(
     unique.push(source);
   }
   const cited = unique.filter((s) => display?.get(s.index ?? 0) !== undefined);
-  if (cited.length === 0) return unique;
-  return cited.sort(
-    (a, b) =>
-      (display?.get(a.index ?? 0) ?? 0) - (display?.get(b.index ?? 0) ?? 0),
+  if (cited.length === 0) return { cited: unique, more: [] };
+  const more = unique.filter(
+    (s) => display?.get(s.index ?? 0) === undefined && s.entry === true,
   );
+  return {
+    cited: cited.sort(
+      (a, b) =>
+        (display?.get(a.index ?? 0) ?? 0) - (display?.get(b.index ?? 0) ?? 0),
+    ),
+    more,
+  };
 }
 
 // dedupeByDomain keeps the first web source per registrable domain so the favicon
@@ -192,7 +203,10 @@ export function MessageCitations({
   // excerpts and picking the best-scoring snippet are its whole job, and both are
   // unreachable if the list has already been collapsed to one entry per [n].
   const combined = combineLikeSources(citations.filter((c) => !isWebSource(c)));
-  const webSources = combineWebSources(citations.filter(isWebSource), display);
+  const { cited: webSources, more } = combineWebSources(
+    citations.filter(isWebSource),
+    display,
+  );
   // The pile is a visual summary: a source with its own picture (album art, a
   // video thumbnail) shows that picture, one per source, since every cover is
   // different; the rest collapse to one favicon per site. The sidebar still
@@ -206,14 +220,15 @@ export function MessageCitations({
     .filter((s) => hasImage(s) || faviconSources.has(s))
     .map((source) => ({ source, picture: hasImage(source) }))
     .slice(0, 10);
-  if (combined.length === 0 && webSources.length === 0) return null;
+  if (combined.length === 0 && webSources.length === 0 && more.length === 0)
+    return null;
   const open = combined.find((source) => source.filename === openFile) ?? null;
 
   return (
     <div className="ui-meta-text mt-1 space-y-2 text-[#9a8f7e]">
       <ProductCards sources={webSources} display={display} />
       <div className="flex flex-wrap items-center gap-2">
-        {webSources.length > 0 ? (
+        {webSources.length + more.length > 0 ? (
           <button
             type="button"
             onClick={() => setSourcesOpen(true)}
@@ -313,6 +328,7 @@ export function MessageCitations({
       <SourcesSidebar
         open={sourcesOpen}
         sources={webSources}
+        more={more}
         display={display}
         selected={selected}
         selectionNonce={selectionNonce}

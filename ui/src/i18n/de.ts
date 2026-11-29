@@ -317,6 +317,7 @@ export const de = {
     excerpts_other: "{{count}} Auszüge",
     relevance: "Relevanz {{percent}}%",
     more: "Mehr",
+    moreFinds: "Weitere Funde",
     close: "Schliessen",
     products: "Produkte",
     noPrice: "kein Preis",
