@@ -158,6 +158,24 @@ func TestNewMusicTool(t *testing.T) {
 	}
 }
 
+// Recently added entries and playlist tracks are linked in the caller's own
+// storefront, not the sidecar's configured one.
+func TestListening_linksInTheCallersOwnStorefront(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	svc.storefront = "us"
+	api.storefront = "de"
+	h := newServer(config{token: testToken}, svc, "test")
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	callTool(t, h, "/mcp/library", "new_music", `{"section":"recently_added"}`)
+	callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	if api.addedStorefront != "de" || api.tracksStorefront != "de" {
+		t.Errorf("recently added in %q, playlist tracks in %q, want the caller's de",
+			api.addedStorefront, api.tracksStorefront)
+	}
+}
+
 // The New Music Mix is a personal mix (pl.pm-…), in the account's language;
 // an editorial playlist with "new music" in its name is not it.
 func TestIsNewMusicMix(t *testing.T) {

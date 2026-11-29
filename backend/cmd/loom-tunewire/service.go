@@ -50,11 +50,11 @@ type api interface {
 	LibrarySize(ctx context.Context, userToken string) (int, bool, error)
 	Playlists(ctx context.Context, userToken string) ([]applemusic.Playlist, bool, error)
 	Playlist(ctx context.Context, userToken, playlistID string) (applemusic.Playlist, error)
-	PlaylistTracks(ctx context.Context, userToken, playlistID string) ([]applemusic.Track, bool, error)
+	PlaylistTracks(ctx context.Context, userToken, storefront, playlistID string) ([]applemusic.Track, bool, error)
 	Search(ctx context.Context, storefront, term string, kinds []string, limit int) ([]applemusic.Item, error)
 	RecentlyPlayed(ctx context.Context, userToken string) ([]applemusic.Item, error)
 	HeavyRotation(ctx context.Context, userToken string) ([]applemusic.Item, error)
-	RecentlyAdded(ctx context.Context, userToken string) ([]applemusic.Item, error)
+	RecentlyAdded(ctx context.Context, userToken, storefront string) ([]applemusic.Item, error)
 	Recommendations(ctx context.Context, userToken string) ([]applemusic.Recommendation, error)
 	CatalogPlaylistTracks(ctx context.Context, userToken, storefront, playlistID string) ([]applemusic.Item, error)
 	LibraryArtists(ctx context.Context, userToken string) ([]applemusic.Artist, bool, error)
@@ -276,13 +276,15 @@ func (s *service) Playlist(ctx context.Context, id string) (applemusic.Playlist,
 }
 
 // PlaylistTracks reads one of the caller's playlists; truncated says it holds
-// more.
+// more. The caller's own storefront links a track Apple knows no catalog song
+// for to the search.
 func (s *service) PlaylistTracks(ctx context.Context, id string) ([]applemusic.Track, bool, error) {
 	user, tok, err := s.userToken(ctx)
 	if err != nil {
 		return nil, false, err
 	}
-	tracks, truncated, err := s.api.PlaylistTracks(ctx, tok, id)
+	sf := s.ownerStorefront(ctx)
+	tracks, truncated, err := s.api.PlaylistTracks(ctx, tok, sf, id)
 	s.record(user, tok, err, nil)
 	return tracks, truncated, err
 }
@@ -322,9 +324,17 @@ func (s *service) HeavyRotation(ctx context.Context) ([]applemusic.Item, error) 
 	return withToken(ctx, s, func(tok string) ([]applemusic.Item, error) { return s.api.HeavyRotation(ctx, tok) })
 }
 
-// RecentlyAdded lists what the caller added to the library lately.
+// RecentlyAdded lists what the caller added to the library lately, each entry
+// linked through the caller's own storefront.
 func (s *service) RecentlyAdded(ctx context.Context) ([]applemusic.Item, error) {
-	return withToken(ctx, s, func(tok string) ([]applemusic.Item, error) { return s.api.RecentlyAdded(ctx, tok) })
+	user, tok, err := s.userToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sf := s.ownerStorefront(ctx)
+	items, err := s.api.RecentlyAdded(ctx, tok, sf)
+	s.record(user, tok, err, nil)
+	return items, err
 }
 
 // Recommendations lists Apple's personal picks for the caller.

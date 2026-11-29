@@ -34,19 +34,20 @@ var now = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 
 // fakeAPI answers like Apple for the token "good"; "bad" is refused.
 type fakeAPI struct {
-	mu        sync.Mutex
-	playlists []applemusic.Playlist
-	tracks    map[string][]applemusic.Track
-	items     []applemusic.Item
-	down      error // every call fails with it
-	refuse    bool  // even "good" is refused now
-	truncated bool  // lists say there is more
-	searched  []string
-	listCalls int
-	sizeCalls int
-	lastTok   string                    // the token the last call used
-	sizeErr   error                     // LibrarySize alone fails with it
-	sizeHook  func(ctx context.Context) // runs inside LibrarySize, mid-check
+	mu         sync.Mutex
+	playlists  []applemusic.Playlist
+	tracks     map[string][]applemusic.Track
+	items      []applemusic.Item
+	down       error // every call fails with it
+	refuse     bool  // even "good" is refused now
+	truncated  bool  // lists say there is more
+	searched   []string
+	listCalls  int
+	sizeCalls  int
+	lastTok    string                    // the token the last call used
+	storefront string                    // what Storefront answers; "ch" when empty
+	sizeErr    error                     // LibrarySize alone fails with it
+	sizeHook   func(ctx context.Context) // runs inside LibrarySize, mid-check
 
 	// Listening (listening_test.go, releases_test.go).
 	recent, heavy, added []applemusic.Item
@@ -62,6 +63,8 @@ type fakeAPI struct {
 	calls                map[string]int
 	mixStorefront        string
 	latestStorefront     string
+	tracksStorefront     string // the storefront PlaylistTracks was called with
+	addedStorefront      string // the storefront RecentlyAdded was called with
 	inflight, maxFlight  atomic.Int32
 }
 
@@ -104,12 +107,13 @@ func (f *fakeAPI) HeavyRotation(_ context.Context, tok string) ([]applemusic.Ite
 	return f.heavy, nil
 }
 
-func (f *fakeAPI) RecentlyAdded(_ context.Context, tok string) ([]applemusic.Item, error) {
+func (f *fakeAPI) RecentlyAdded(_ context.Context, tok, sf string) ([]applemusic.Item, error) {
 	if err := f.listen("added", tok); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.addedStorefront = sf
 	return f.added, nil
 }
 
@@ -202,7 +206,12 @@ func (f *fakeAPI) Storefront(_ context.Context, tok string) (string, error) {
 	if err := f.check(tok); err != nil {
 		return "", err
 	}
-	return "ch", nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.storefront == "" {
+		return "ch", nil
+	}
+	return f.storefront, nil
 }
 
 func (f *fakeAPI) Playlists(_ context.Context, tok string) ([]applemusic.Playlist, bool, error) {
@@ -239,10 +248,13 @@ func (f *fakeAPI) Playlist(_ context.Context, tok, id string) (applemusic.Playli
 	return applemusic.Playlist{}, applemusic.ErrNotFound
 }
 
-func (f *fakeAPI) PlaylistTracks(_ context.Context, tok, id string) ([]applemusic.Track, bool, error) {
+func (f *fakeAPI) PlaylistTracks(_ context.Context, tok, sf, id string) ([]applemusic.Track, bool, error) {
 	if err := f.check(tok); err != nil {
 		return nil, false, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tracksStorefront = sf
 	return f.tracks[id], f.truncated, nil
 }
 
@@ -688,6 +700,25 @@ func TestTransient(t *testing.T) {
 	}
 	if transient(errors.New("apple returned 500")) || transient(applemusic.ErrUserTokenExpired) {
 		t.Error("a real failure counted as transient")
+	}
+}
+
+// A playlist track links to its catalog song exactly as Apple gives it; a
+// track Apple has no page for gets the search for its name and artist.
+func TestGetPlaylist_trackLinks(t *testing.T) {
+	_, api, h := connected(t)
+	api.tracks["p.1"] = []applemusic.Track{
+		{Name: "Song", Artist: "Band", URL: "https://music.apple.com/ch/album/x/1?i=2", Duration: 200 * time.Second},
+		{Name: "Own Rip", Artist: "Me"},
+	}
+	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	for _, want := range []string{
+		"1. [Song — Band](https://music.apple.com/ch/album/x/1?i=2) (3:20)\n",
+		"2. [Own Rip — Me](https://music.apple.com/ch/search?term=Own+Rip+Me)\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
 	}
 }
 
