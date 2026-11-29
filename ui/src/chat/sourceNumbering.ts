@@ -24,7 +24,11 @@ export type DisplayNumbering = {
   display: ReadonlyMap<number, number>;
 };
 
-const MARKER = /\[(\d+)\]/g;
+// A bracket directly followed by "(" is a markdown link's text — "[7](https://…)" —
+// which the renderer turns into <a>, and the pill plugin never pills text inside
+// <a>. Skipping it here keeps the two agreeing on what is a citation, for the same
+// reason as SKIP_TAGS below.
+const MARKER = /\[(\d+)\](?!\()/g;
 // Code regions, in the order they must be removed. Markers inside code are array
 // indices (arr[0], argv[2]), not citations. This has to agree with the pill
 // plugin's SKIP_TAGS (code/pre) or the two disagree about what is a citation:

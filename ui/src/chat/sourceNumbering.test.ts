@@ -180,6 +180,33 @@ describe("assignDisplayNumbers", () => {
     });
   });
 
+  describe("a link's text is not a citation", () => {
+    // A marker counted here but skipped by the pill plugin still consumes a display
+    // number, so the genuinely cited source renders under the wrong one. The pill
+    // plugin ignores text inside <a>, and the markdown renderer turns "[7](…)" into
+    // exactly that — so a bracket directly followed by "(" is never a marker here.
+    it("ignores bracket text of a markdown link", () => {
+      const { display } = assignDisplayNumbers(
+        "[3](https://music.apple.com/library/playlist/p.x) and a fact [1]",
+        SOURCES,
+      );
+
+      expect(display.get(1)).toBe(1);
+      expect(display.has(3)).toBe(false);
+    });
+
+    it("numbers a source cited both as a link text and as a real marker", () => {
+      const { display } = assignDisplayNumbers(
+        "[2] then [2](https://x.example)",
+        SOURCES,
+      );
+
+      // The real marker comes first and assigns 1; the later link text adds nothing.
+      expect(display.get(2)).toBe(1);
+      expect(display.size).toBe(1);
+    });
+  });
+
   // The map is a prop of every live prose block: a new identity re-parses the
   // markdown of text that has not changed.
   describe("map identity", () => {
