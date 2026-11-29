@@ -33,6 +33,10 @@ bare name. The server instructions tell the model to write every name it takes f
 the cap keeps its link in the text and loses only the cover. A long list stops at the text budget with "… and N more
 not shown", never with a line cut in half.
 
+`get_playlist` reads a playlist longer than the budget in parts: the closing note names the track number the next call
+starts at (`from`), and the header names the tracks each part shows. `list_playlists` cuts the same way and closes with
+"… and N more playlists not shown; get_playlist finds any of them by name."
+
 ## How it reaches Apple Music
 
 There is no paid Apple developer account, so the sidecar reads the API the way music.apple.com's web player does:

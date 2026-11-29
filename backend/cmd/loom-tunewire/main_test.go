@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -719,6 +720,138 @@ func TestGetPlaylist_trackLinks(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
+	}
+}
+
+// A playlist longer than the text budget is read in parts: the closing note
+// names the track the next call starts at, that call begins there, and the two
+// together show every track exactly once.
+func TestGetPlaylist_longListReadsOn(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	var long []applemusic.Track
+	for i := range 300 {
+		long = append(long, applemusic.Track{Name: fmt.Sprintf("Song %d", i), Artist: "Band",
+			URL: fmt.Sprintf("https://music.apple.com/ch/album/%s/1?i=%d", strings.Repeat("x", 60), i)})
+	}
+	api.tracks["p.1"] = long
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	h := newServer(config{token: testToken}, svc, "test")
+	firstEntry := regexp.MustCompile(`^(\d+)\. \[`)
+	numberOf := func(text string) string {
+		for _, line := range strings.Split(text, "\n") {
+			if m := firstEntry.FindStringSubmatch(line); m != nil {
+				return m[1]
+			}
+		}
+		return ""
+	}
+
+	first, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	if got := numberOf(first); got != "1" {
+		t.Fatalf("first call starts at %q:\n%s", got, first[:200])
+	}
+	if !strings.Contains(first, "tracks 1–") || !strings.Contains(first, " of 300\n") {
+		t.Errorf("header does not name the range shown:\n%s", first[:200])
+	}
+	note := regexp.MustCompile(`… and \d+ more tracks not shown; call get_playlist again with from=(\d+) to read on\.`)
+	m := note.FindStringSubmatch(first)
+	if m == nil {
+		t.Fatalf("no cut note: %q", first[len(first)-150:])
+	}
+	next, err := strconv.Atoi(m[1])
+	if err != nil || next < 2 || next > 300 {
+		t.Fatalf("from=%q", m[1])
+	}
+
+	second, _ := callTool(t, h, "/mcp/library", "get_playlist", fmt.Sprintf(`{"playlist":"p.1","from":%d}`, next))
+	if got := numberOf(second); got != m[1] {
+		t.Errorf("the read-on call starts at %q, want %q", got, m[1])
+	}
+	if !strings.Contains(second, fmt.Sprintf("tracks %d–300 of 300", next)) {
+		t.Errorf("header of the read-on call:\n%s", second[:200])
+	}
+	if strings.Contains(second, "not shown") {
+		t.Errorf("the rest did not fit in the second call: %q", second[len(second)-150:])
+	}
+
+	// Together: every track once, and no line past the playlist.
+	seen := map[int]int{}
+	for _, text := range []string{first, second} {
+		for _, line := range strings.Split(text, "\n") {
+			if lm := firstEntry.FindStringSubmatch(line); lm != nil {
+				n, _ := strconv.Atoi(lm[1])
+				seen[n]++
+			}
+		}
+	}
+	for n := 1; n <= 300; n++ {
+		if seen[n] != 1 {
+			t.Errorf("track %d shown %d times", n, seen[n])
+		}
+	}
+	if len(seen) != 300 {
+		t.Errorf("%d distinct tracks, want 300", len(seen))
+	}
+}
+
+// A from past the playlist's end says how many tracks it holds.
+func TestGetPlaylist_fromPastTheEnd(t *testing.T) {
+	_, _, h := connected(t)
+	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
+	if !strings.HasPrefix(text, "ERROR:") || !strings.Contains(text, "has 1 track; from=2 is past its end") {
+		t.Errorf("from past the end: %s", text)
+	}
+	// Before the first track there is nothing to skip.
+	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":0}`); !strings.Contains(text, "1. [") {
+		t.Errorf("from=0: %s", text)
+	}
+}
+
+// A library of many playlists stops at the text budget too: whole lines only,
+// a closing note that counts exactly what it left out, and still under the
+// server's cap.
+func TestListPlaylists_longLibraryStaysUnderTheCap(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	api.playlists = nil
+	for i := range 400 {
+		api.playlists = append(api.playlists, applemusic.Playlist{ID: fmt.Sprintf("p.%d", i),
+			Name: fmt.Sprintf("List %d", i), Description: "a description of the list"})
+	}
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	text, sc := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "list_playlists", `{}`)
+	if len(text) >= 24<<10 {
+		t.Errorf("%d bytes, the cap is 24 KB", len(text))
+	}
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	closing := regexp.MustCompile(`^… and (\d+) more playlists not shown; get_playlist finds any of them by name\.$`)
+	m := closing.FindStringSubmatch(lines[len(lines)-1])
+	if m == nil {
+		t.Fatalf("no closing note: %q", lines[len(lines)-1])
+	}
+	left, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatalf("%q", m[1])
+	}
+	whole := regexp.MustCompile(`^- \[.+\]\(https://music\.apple\.com/library/playlist/p\.\d+\) \(id p\.\d+\) — a description of the list$`)
+	entries := 0
+	for _, line := range lines[1 : len(lines)-1] {
+		entries++
+		if !whole.MatchString(line) {
+			t.Errorf("line cut short: %q", line)
+		}
+	}
+	if entries+left != 400 {
+		t.Errorf("%d written + %d left out, want 400", entries, left)
+	}
+	if entries == 0 || entries == 400 {
+		t.Errorf("%d playlists written", entries)
+	}
+	if s := sc["sources"].([]any); len(s) != maxSources {
+		t.Errorf("%d sources, want %d", len(s), maxSources)
 	}
 }
 

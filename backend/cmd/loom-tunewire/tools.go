@@ -56,10 +56,13 @@ func libraryServer(svc *service, version string) mcpserver.Server {
 				Title:    "Read an Apple Music playlist",
 				ReadOnly: true, OpenWorld: true,
 				Description: "Read one of the user's Apple Music library playlists: every track with artist, album " +
-					"and length, in playlist order.",
+					"and length, in playlist order. A long playlist comes in parts: when the answer is cut, call " +
+					"again with from set to the track number the closing note names.",
 				Schema: mcpserver.ObjectSchema(map[string]any{
 					"playlist": map[string]any{"type": "string", "minLength": 1,
 						"description": "The playlist's id (p.…) from list_playlists, or its name (case-insensitive, a unique part is enough)."},
+					"from": map[string]any{"type": "integer", "minimum": 1, "default": 1,
+						"description": "The track number to start at; use it to read on when a long playlist was cut."},
 				}, "playlist"),
 				Run: func(ctx context.Context, args json.RawMessage) mcpserver.Result {
 					return runGetPlaylist(ctx, svc, args)
@@ -173,15 +176,21 @@ func runListPlaylists(ctx context.Context, svc *service) mcpserver.Result {
 	}
 	sources := []mcpserver.Source{}
 	for i, p := range list {
-		fmt.Fprintf(&b, "- %s (id %s)", link(p.Name, p.URL()), p.ID)
+		line := "- " + link(p.Name, p.URL()) + " (id " + p.ID + ")"
 		if d := mcpserver.OneLine(p.Description, 160); d != "" {
-			b.WriteString(" — " + d)
+			line += " — " + d
 		}
 		if p.LastModified != "" {
-			b.WriteString(" · changed " + day(p.LastModified))
+			line += " · changed " + day(p.LastModified)
 		}
-		b.WriteByte('\n')
-		if i < maxSources {
+		// The list is read more often than one answer fits: write whole lines
+		// and close with the count, never a line cut in half.
+		if b.Len()+len(line)+1 > trackTextBudget {
+			fmt.Fprintf(&b, "… and %d more playlists not shown; get_playlist finds any of them by name.\n", len(list)-i)
+			break
+		}
+		b.WriteString(line + "\n")
+		if len(sources) < maxSources {
 			sources = append(sources, playlistSource(p))
 		}
 	}
@@ -195,6 +204,7 @@ func playlistSource(p applemusic.Playlist) mcpserver.Source {
 func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcpserver.Result {
 	var a struct {
 		Playlist string `json:"playlist"`
+		From     int    `json:"from"`
 	}
 	if err := mcpserver.DecodeArgs(args, &a); err != nil || strings.TrimSpace(a.Playlist) == "" {
 		return mcpserver.ErrorResult("get_playlist needs a playlist id or name")
@@ -207,17 +217,16 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	if err != nil {
 		return failure(err)
 	}
-	var b strings.Builder
-	if truncated {
-		fmt.Fprintf(&b, "Playlist %s (id %s), the first %d tracks (it holds more)", link(p.Name, p.URL()), p.ID, len(tracks))
-	} else {
-		fmt.Fprintf(&b, "Playlist %s (id %s), %d tracks", link(p.Name, p.URL()), p.ID, len(tracks))
+	total := len(tracks)
+	from := max(a.From, 1)
+	switch {
+	case total == 0:
+		from = 1
+	case from > total:
+		return mcpserver.ErrorResult(fmt.Sprintf("Playlist %q has %s; from=%d is past its end.", p.Name, plural(total, "track"), from))
 	}
-	if d := mcpserver.OneLine(p.Description, 300); d != "" {
-		b.WriteString("\n" + d)
-	}
-	b.WriteString("\n\n")
 	sf := svc.ownerStorefront(ctx)
+	lines := make([]string, 0, total)
 	for i, t := range tracks {
 		title := t.Name
 		if t.Artist != "" {
@@ -230,19 +239,60 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		if t.Duration > 0 {
 			line += " (" + clock(t.Duration) + ")"
 		}
-		// Stop at the budget and say so: a cut mid-list would leave the
-		// header claiming tracks the model never saw.
-		if b.Len()+len(line) > trackTextBudget {
-			fmt.Fprintf(&b, "… and %d more tracks not shown; ask for a shorter excerpt or another playlist.\n", len(tracks)-i)
+		lines = append(lines, line)
+	}
+	desc := ""
+	if d := mcpserver.OneLine(p.Description, 300); d != "" {
+		desc = "\n" + d
+	}
+	// The lines come first: the header names the range that fits, which only
+	// measuring them tells. It is measured for the whole rest of the list, so
+	// the one written (a shorter range) is never longer, and the slack
+	// trackTextBudget keeps below the server's cap covers the difference.
+	used := len(playlistHeader(p, from, total, total, truncated)) + len(desc) + 2
+	end := from - 1
+	for i := from - 1; i < total; i++ {
+		if used+len(lines[i])+1 > trackTextBudget {
 			break
 		}
+		used += len(lines[i]) + 1
+		end = i + 1
+	}
+	var b strings.Builder
+	b.WriteString(playlistHeader(p, from, end, total, truncated))
+	b.WriteString(desc)
+	b.WriteString("\n\n")
+	for _, line := range lines[from-1 : end] {
 		b.WriteString(line + "\n")
+	}
+	// Stop at the budget and say so, with the call that reads on: a cut
+	// mid-list would leave the header claiming tracks the model never saw.
+	if end < total {
+		fmt.Fprintf(&b, "… and %d more tracks not shown; call get_playlist again with from=%d to read on.\n", total-end, end+1)
 	}
 	return mcpserver.Result{Text: b.String(), Sources: []mcpserver.Source{playlistSource(p)}}
 }
 
-// trackTextBudget keeps get_playlist's text under mcpserver's 24 KB cap, with
-// room for the closing note.
+// playlistHeader names the playlist and the range of its tracks that follows,
+// so the header never claims tracks the text does not hold.
+func playlistHeader(p applemusic.Playlist, from, end, total int, truncated bool) string {
+	head := fmt.Sprintf("Playlist %s (id %s), ", link(p.Name, p.URL()), p.ID)
+	more := ""
+	if truncated {
+		more = " (it holds more)"
+	}
+	switch {
+	case from > 1 || end < total:
+		return head + fmt.Sprintf("tracks %d–%d of %d%s", from, end, total, more)
+	case truncated:
+		return head + fmt.Sprintf("the first %d tracks (it holds more)", total)
+	default:
+		return head + fmt.Sprintf("%d tracks", total)
+	}
+}
+
+// trackTextBudget keeps a list's text under mcpserver's 24 KB cap, with room
+// for the closing note.
 const trackTextBudget = 22 << 10
 
 // libraryIDPrefix starts every library playlist id (p.…), as list_playlists
