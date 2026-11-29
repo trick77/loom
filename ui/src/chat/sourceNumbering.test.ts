@@ -184,7 +184,8 @@ describe("assignDisplayNumbers", () => {
     // A marker counted here but skipped by the pill plugin still consumes a display
     // number, so the genuinely cited source renders under the wrong one. The pill
     // plugin ignores text inside <a>, and the markdown renderer turns "[7](…)" into
-    // exactly that — so a bracket directly followed by "(" is never a marker here.
+    // exactly that — but only when a destination follows. "[3](2024 reissue)" is no
+    // link in markdown: the text stays, the pill still pills it, so it counts.
     it("ignores bracket text of a markdown link", () => {
       const { display } = assignDisplayNumbers(
         "[3](https://music.apple.com/library/playlist/p.x) and a fact [1]",
@@ -193,6 +194,24 @@ describe("assignDisplayNumbers", () => {
 
       expect(display.get(1)).toBe(1);
       expect(display.has(3)).toBe(false);
+    });
+
+    it("ignores bracket text of a link with an angle-bracket destination", () => {
+      const { display } = assignDisplayNumbers(
+        "See [2](<https://x.example/a b>) here.",
+        SOURCES,
+      );
+
+      expect(display.size).toBe(0);
+    });
+
+    it("counts a bracket followed by a parenthetical that is no destination", () => {
+      const { display } = assignDisplayNumbers(
+        "released later [3](2024 reissue)",
+        SOURCES,
+      );
+
+      expect(display.get(3)).toBe(1);
     });
 
     it("numbers a source cited both as a link text and as a real marker", () => {
