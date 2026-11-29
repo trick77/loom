@@ -36,21 +36,30 @@ const MARKER = /\[(\d+)\](?!\((?:https?:\/\/|<))/g;
 // indices (arr[0], argv[2]), not citations. This has to agree with the pill
 // plugin's SKIP_TAGS (code/pre) or the two disagree about what is a citation:
 // a marker counted here but not pilled still consumes a display number, so the
-// genuinely cited source renders under the wrong one. Hence indented blocks and
-// ~~~ fences, which markdown also renders as <pre>/<code>.
+// genuinely cited source renders under the wrong one. Indented blocks are handled
+// by stripCode itself (a nested list item is indented just as far), and ~~~ fences
+// are code, which markdown also renders as <pre>/<code>.
 const CODE_REGIONS: RegExp[] = [
-  /^( {4}|\t)[^\n]*$/gm, // indented code block lines
   /```[\s\S]*?(?:```|$)/g, // ``` fence (closed or still streaming)
   /~~~[\s\S]*?(?:~~~|$)/g, // ~~~ fence
   /(`+)[^\n]*?\1/g, // inline span, any backtick run length
   /`+[^\n]*$/gm, // unclosed inline span (mid-stream)
 ];
 
+// A line indented four spaces (or a tab) is an indented code block — unless its
+// content opens with a list marker, which makes it a nested list item. That item
+// is prose: blanking it would drop the footnote of a link in it, and number
+// nothing while the pill plugin still pills the marker.
+const INDENTED_CODE = /^(?: {4}|\t)[^\n]*$/gm;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])[ \t]/;
+
 // stripCode blanks out code regions, replacing each with spaces of the same length
 // so the surrounding text keeps its offsets. Only marker *order* is used today,
 // but preserving position keeps the function honest if that changes.
 function stripCode(content: string): string {
-  let out = content;
+  let out = content.replace(INDENTED_CODE, (line) =>
+    LIST_ITEM.test(line) ? line : " ".repeat(line.length),
+  );
   for (const region of CODE_REGIONS) {
     out = out.replace(region, (match) => " ".repeat(match.length));
   }
@@ -255,13 +264,14 @@ function markerOf(part: string, urls: URLIndex): string | null {
 export type EntryLinked = { url?: string; entry?: boolean };
 
 // A markdown link as the renderer reads it: the text in brackets (escaped
-// brackets allowed), a destination either bare or in angle brackets, an optional
-// quoted title, then the closing parenthesis. The lookbehind keeps images out
-// ("![…]" is no link) and escape sequences ("\[…]" stays text). A destination
+// brackets and one level of balanced unescaped brackets allowed), a destination
+// either bare — with one level of balanced parentheses — or in angle brackets, an
+// optional quoted title, then the closing parenthesis. The lookbehind keeps images
+// out ("![…]" is no link) and escape sequences ("\[…]" stays text). A destination
 // with a space and no angle brackets is no link either — markdown keeps it as
 // prose — and a link that is not closed yet (mid-stream) does not match.
 const ENTRY_LINK =
-  /(?<![!\\])\[(?:[^[\]\\\n]|\\.)*\]\((?:<([^<>\n]*)>|((?:[^()\s\\]|\\.)+))(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g;
+  /(?<![!\\])\[(?:[^[\]\\\n]|\\.|\[(?:[^[\]\\\n]|\\.)*\])*\]\((?:<([^<>\n]*)>|((?:[^()\s\\]|\\.|\([^()\s\\]*\))+))(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g;
 
 // citeEntryLinks appends the [n] marker after every markdown link whose
 // destination is the URL of an entry source. The renderer, the pill plugin and
@@ -294,6 +304,11 @@ export function citeEntryLinks(
     const index = entryURLs.get(destination);
     if (index === undefined) continue;
     const end = match.index + match[0].length;
+    // A marker glued to what follows would change it: "[3](Live)" is a link and
+    // "[3][x]" a reference, so a link that runs straight into those (or a colon)
+    // stays without a footnote.
+    const next = content[end];
+    if (next === "(" || next === "[" || next === ":") continue;
     // Already footnoted here: a rewrite that runs twice must not stack markers.
     const existing = /^[ \t]*\[(\d+)\]/.exec(content.slice(end));
     if (existing !== null && existing[1] === String(index)) continue;
