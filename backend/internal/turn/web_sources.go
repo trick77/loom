@@ -33,6 +33,10 @@ type webSource struct {
 	// structured source named itself (Label "peeq · Bike Physics", Site
 	// "Peeq"): the favicon row groups by site, the sidebar shows the label.
 	Site string `json:"site,omitempty"`
+	// Entry marks a source an entry-link server returned: its entry carries the
+	// link on its title in the answer, and the UI derives the footnote from that
+	// link.
+	Entry bool `json:"entry,omitempty"`
 }
 
 // maxSourceSnippetChars caps the per-source snippet stored for the sidebar.
@@ -277,6 +281,7 @@ func webSourceCitations(sources []webSource) []Citation {
 			Image:    ws.Image,
 			Product:  ws.Product,
 			Site:     ws.Site,
+			Entry:    ws.Entry,
 		})
 	}
 	return out

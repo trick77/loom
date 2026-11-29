@@ -43,6 +43,23 @@ func TestProjectCitationsForShare_keepsOnlyPublicWebSources(t *testing.T) {
 	}
 }
 
+// entry stays out of the share whitelist on purpose: a share has no sources
+// drawer, so the flag says nothing to its reader.
+func TestProjectCitationsForShare_dropsEntryFlag(t *testing.T) {
+	raw := json.RawMessage(`[{"filename":"One","url":"https://music.apple.com/ch/song/1","index":1,"entry":true}]`)
+
+	projected, kept := projectCitationsForShare(raw)
+	if projected == nil {
+		t.Fatal("public web citation was dropped")
+	}
+	if strings.Contains(string(projected), `"entry"`) {
+		t.Errorf("projection carried entry: %s", projected)
+	}
+	if !kept[1] {
+		t.Errorf("kept = %v, want index 1", kept)
+	}
+}
+
 // A url is not enough on its own: the UI treats "has a url" as "is a web source" for
 // display, which is too loose for a boundary a stranger reads across.
 func TestProjectCitationsForShare_rejectsNonWebSchemes(t *testing.T) {
