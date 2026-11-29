@@ -516,10 +516,10 @@ func MCPPrincipal(user auth.User) mcp.Principal {
 // "[https://…]".
 const mcpCitationOverride = "When one of these tools' results carries Source lines, cite it by their bracketed numbers like any other source; never cite any of these tools' results by URL. This overrides any citation wording in the guidance above."
 
-// entryLinkRule lets the flagged servers' links through sourceURLRule: their
-// results write every entry as [title](url), and the answer is meant to
-// carry that link (mcp.ServerConfig.EntryLinks). It names the servers: a
-// link in any other result or page is outside text and stays forbidden.
+// entryLinkRule says which links stay on a title: a flagged server's results
+// write every entry as [title](url), and the answer is meant to carry that
+// link (mcp.ServerConfig.EntryLinks). Every other link — in another tool's
+// result or in a page — is outside text and is not kept this way.
 func entryLinkRule(servers []string) string {
 	if len(servers) == 0 {
 		return ""
@@ -528,7 +528,7 @@ func entryLinkRule(servers []string) string {
 	for i, server := range servers {
 		names[i] = server + "__*"
 	}
-	return "Where a result of the " + strings.Join(names, ", ") + " tools writes an entry as a markdown link, [title](url), keep that link on the title wherever you name the entry, copied exactly, and give that entry no bracketed number: the link is its citation. This stands beside the rule against writing a source's URL, which still holds for every other tool's results and for pages. Never build such a link yourself."
+	return "Where a result of the " + strings.Join(names, ", ") + " tools writes an entry as a markdown link, [title](url), keep that link on the title wherever you name the entry, copied exactly, and give that entry no bracketed number: the link belongs to the entry and is not a citation. Links in any other tool's result or in a page are not kept this way. Never build such a link yourself."
 }
 
 // mcpServerGuidance collects the instructions of every server whose tools

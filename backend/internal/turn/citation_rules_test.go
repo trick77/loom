@@ -53,6 +53,25 @@ func TestCitationRulesForbidSourceURLs(t *testing.T) {
 	}
 }
 
+// The source-URL rule says what it means, and the entry-link rule is a
+// statement of its own: it names its servers and is no exception clause.
+func TestSourceAndEntryLinkRuleText(t *testing.T) {
+	want := "Unless the user asks for links, never write a source's URL as text in your answer, bare or in brackets, and never use a link as a citation: cite a source only by its bracketed number, and name it by its title when you mention it."
+	if sourceURLRule != want {
+		t.Errorf("sourceURLRule = %q\nwant %q", sourceURLRule, want)
+	}
+	if !strings.Contains(loomSystemPrompt, sourceURLRule) {
+		t.Error("loomSystemPrompt lacks sourceURLRule")
+	}
+	rule := entryLinkRule([]string{"a"})
+	if !strings.Contains(rule, "a__*") {
+		t.Errorf("entryLinkRule does not name a__*: %q", rule)
+	}
+	if strings.Contains(rule, "stands beside") {
+		t.Errorf("entryLinkRule still speaks as an exception: %q", rule)
+	}
+}
+
 // The shared rules reach every prompt that relies on them: a generated image
 // embedded as ![]() once duplicated the attachment.
 func TestSharedPromptRulesInEveryPrompt(t *testing.T) {
