@@ -119,6 +119,27 @@ func TestRegisterStructuredSourcesMarksPriorSourceEntry(t *testing.T) {
 	}
 }
 
+// The UI footnotes an entry by exact equality of the answer's link and the
+// citation's URL, so the entry keeps the server's spelling even when a web tool
+// registered the same page first in another one (here a trailing slash).
+func TestRegisterStructuredSourcesKeepsServerSpelling(t *testing.T) {
+	reg := newWebSourceRegistryAfter(0)
+	relabelStructuredSources("- a", []mcp.Source{{URL: "https://music.apple.com/ch/album/x/123/", Title: "X"}}, reg)
+	before := reg.all()
+	if len(before) != 1 || before[0].Entry || before[0].URL != "https://music.apple.com/ch/album/x/123/" {
+		t.Fatalf("registry = %+v, want one unmarked source with the web tool's spelling", before)
+	}
+
+	registerStructuredSources([]mcp.Source{{URL: "https://music.apple.com/ch/album/x/123", Title: "X"}}, reg)
+	got := reg.all()
+	if len(got) != 1 || got[0].Index != before[0].Index {
+		t.Fatalf("registry = %+v, want one record at index %d", got, before[0].Index)
+	}
+	if !got[0].Entry || got[0].URL != "https://music.apple.com/ch/album/x/123" {
+		t.Fatalf("record = %+v, want entry with the server's spelling", got[0])
+	}
+}
+
 // A plain relabel pass leaves the flag false, and the JSON omits the key.
 func TestRelabelStructuredSourcesLeavesEntryFalse(t *testing.T) {
 	reg := newWebSourceRegistryAfter(0)

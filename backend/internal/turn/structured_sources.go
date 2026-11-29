@@ -42,17 +42,25 @@ func relabelStructuredSources(output string, sources []mcp.Source, reg *webSourc
 func registerStructuredSources(sources []mcp.Source, reg *webSourceRegistry) {
 	for _, src := range sources {
 		if idx, ok := reg.addSource(src); ok {
-			reg.markEntry(idx)
+			reg.markEntry(idx, src.URL)
 		}
 	}
 }
 
-// markEntry flags the registry entry at idx as one an entry-link server
-// returned. It works on the existing entry, so a URL another tool registered
-// earlier is marked in place rather than registered again.
-func (r *webSourceRegistry) markEntry(idx int) {
-	if pos := idx - r.offset - 1; pos >= 0 && pos < len(r.sources) {
-		r.sources[pos].Entry = true
+// markEntry flags the registry entry at idx as one an entry-link server returned
+// and records the URL as the server spelled it. The UI footnotes an entry by
+// exact equality of the link in the answer and the citation's URL, but the
+// registry dedupes on a normalized key and keeps the first raw spelling: a web
+// tool may have registered the same page first as "…/123/", which would leave
+// the server's "…/123" link unmatched.
+func (r *webSourceRegistry) markEntry(idx int, rawURL string) {
+	pos := idx - r.offset - 1
+	if pos < 0 || pos >= len(r.sources) {
+		return
+	}
+	r.sources[pos].Entry = true
+	if url := strings.TrimSpace(rawURL); url != "" {
+		r.sources[pos].URL = url
 	}
 }
 

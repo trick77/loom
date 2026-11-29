@@ -50,8 +50,8 @@ func buildFinalSynthesisHistory(history []llm.Message, baseLen, notesBudgetToken
 	// far up the history while the notes block is this turn's immediate context —
 	// and this turn produces most answers that follow a research round. The
 	// marker rule is loomSystemPrompt's own, kept language-neutral (the answer may
-	// be DE/FR/IT).
-	if len(sources) > 0 {
+	// be DE/FR/IT). Entry sources are not numbered, so they alone never earn it.
+	if citableSourceCount(sources) > 0 {
 		instruction += " The sources are labeled with bracketed numbers like [1] or [2]. " + citationMarkerRule +
 			" The web sources listed above continue one numbering sequence that starts with the user's" +
 			" uploaded documents earlier in this conversation; cite those by their own numbers in exactly the same way." +
@@ -161,18 +161,23 @@ func truncateHead(s string, keep int) string {
 	return truncateBytesOnLineBoundary(s, body) + truncationMarker
 }
 
-// webSourceIndexBlock renders the complete list of gathered sources as a compact
-// "[n] Label — url" index. It is prepended to the folded research notes so the
-// marker -> source mapping is present even when the notes were truncated: without
-// it, a cut note takes its "Source [n]:" header with it and the model can no
-// longer tell what [n] refers to. Roughly 15 tokens per source.
+// webSourceIndexBlock renders the gathered sources as a compact "[n] Label — url"
+// index. It is prepended to the folded research notes so the marker -> source
+// mapping is present even when the notes were truncated: without it, a cut note
+// takes its "Source [n]:" header with it and the model can no longer tell what
+// [n] refers to. Roughly 15 tokens per source. Entry sources are left out — they
+// carry their link on the entry's title and entryLinkRule forbids a bracketed
+// marker on them — so a turn of entries only yields no block at all.
 func webSourceIndexBlock(sources []webSource) string {
-	if len(sources) == 0 {
+	if citableSourceCount(sources) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("Web sources gathered (cite with [n]):\n")
 	for _, s := range sources {
+		if s.Entry {
+			continue
+		}
 		label := strings.TrimSpace(s.Label)
 		if label == "" {
 			label = strings.TrimSpace(s.Title)
@@ -181,4 +186,16 @@ func webSourceIndexBlock(sources []webSource) string {
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// citableSourceCount counts the gathered sources the index block numbers: an
+// entry source is cited through the link on its title, never by [n].
+func citableSourceCount(sources []webSource) int {
+	n := 0
+	for _, s := range sources {
+		if !s.Entry {
+			n++
+		}
+	}
+	return n
 }
