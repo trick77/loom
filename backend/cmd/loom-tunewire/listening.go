@@ -102,7 +102,7 @@ func (l *listing) add(it applemusic.Item, withKind bool, tail string) {
 		return
 	}
 	if strings.HasPrefix(it.URL, "https://") && len(l.sources) < maxSources {
-		l.sources = append(l.sources, mcpserver.Source{URL: it.URL, Title: title, Label: label,
+		l.sources = append(l.sources, mcpserver.Source{URL: linkURL(it.URL), Title: title, Label: label,
 			Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
 	}
 	l.line("%s", text)

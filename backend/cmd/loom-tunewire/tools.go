@@ -200,7 +200,15 @@ func runListPlaylists(ctx context.Context, svc *service) mcpserver.Result {
 }
 
 func playlistSource(p applemusic.Playlist) mcpserver.Source {
-	return mcpserver.Source{URL: p.URL(), Title: p.Name, Label: label, Snippet: mcpserver.OneLine(p.Description, 200), Image: p.Artwork}
+	return mcpserver.Source{URL: linkURL(p.URL()), Title: p.Name, Label: label, Snippet: mcpserver.OneLine(p.Description, 200), Image: p.Artwork}
+}
+
+// trackSource is a playlist track's entry in the sources: the title its line
+// shows and the URL its link writes, so the UI can match the two. Only a track
+// with a catalog page of its own becomes one; a search fallback is no
+// entry-specific link (the toolkit's Track carries no artwork).
+func trackSource(t applemusic.Track) mcpserver.Source {
+	return mcpserver.Source{URL: linkURL(t.URL), Title: trackTitle(t), Label: label}
 }
 
 // parseFrom reads get_playlist's from: a model writes the track number as a
@@ -263,11 +271,7 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	lines := make([]string, 0, total)
 	bare := make([]string, 0, total) // the line up to its link, without the detail
 	for i, t := range tracks {
-		title := t.Name
-		if t.Artist != "" {
-			title += " — " + t.Artist
-		}
-		line := fmt.Sprintf("%d. %s", i+1, link(title, trackURL(t, sf)))
+		line := fmt.Sprintf("%d. %s", i+1, link(trackTitle(t), trackURL(t, sf)))
 		bare = append(bare, line)
 		if t.Album != "" {
 			line += " · " + plain(t.Album)
@@ -336,7 +340,17 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	if end < total {
 		fmt.Fprintf(&b, "… and %d more tracks not shown; call get_playlist again with from=%d to read on.\n", total-end, end+1)
 	}
-	return mcpserver.Result{Text: b.String(), Sources: []mcpserver.Source{playlistSource(p)}}
+	// The playlist first, then one source per track line written in this part:
+	// every linked entry gets its footnote and drawer card. The range is the
+	// one the text shows ([from-1, end)), not the tracks the budget cut.
+	sources := make([]mcpserver.Source, 0, min(end-from+1, maxSources))
+	sources = append(sources, playlistSource(p))
+	for i := from - 1; i < end && len(sources) < maxSources; i++ {
+		if strings.HasPrefix(tracks[i].URL, "https://") {
+			sources = append(sources, trackSource(tracks[i]))
+		}
+	}
+	return mcpserver.Result{Text: b.String(), Sources: sources}
 }
 
 // cutRunes shortens s to at most n bytes, on a rune boundary.
@@ -509,7 +523,7 @@ func runSearch(ctx context.Context, svc *service, args json.RawMessage) mcpserve
 		// A source is the entry's cover in the drawer: only one Apple gave a
 		// link of its own has one.
 		if strings.HasPrefix(it.URL, "https://") && len(sources) < maxSources {
-			sources = append(sources, mcpserver.Source{URL: it.URL, Title: title, Label: label, Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
+			sources = append(sources, mcpserver.Source{URL: linkURL(it.URL), Title: title, Label: label, Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
 		}
 	}
 	return mcpserver.Result{Text: b.String(), Sources: sources}
