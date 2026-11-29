@@ -311,6 +311,9 @@ export type Citation = {
   // site is a web source's site name, which the favicon row groups by;
   // filename may instead be the source's own label (one per channel).
   site?: string;
+  // entry marks a source returned by an entry-link server: the answer links the
+  // entry's title, and the footnote is derived from that link.
+  entry?: boolean;
 };
 
 // CitationProduct is what a shop said about a product page. price comes with

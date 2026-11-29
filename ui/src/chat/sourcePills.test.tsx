@@ -64,6 +64,24 @@ describe("webSourceMap", () => {
     expect(webSourceMap([])).toBeUndefined();
     expect(webSourceMap(undefined)).toBeUndefined();
   });
+
+  // The same map feeds the entry-link rewrite, which needs to know which sources
+  // are entry links.
+  it("carries the entry flag of an entry-link source", () => {
+    const map = webSourceMap([
+      {
+        documentId: "",
+        filename: "Song — Band",
+        snippet: "",
+        score: 0,
+        url: "https://music.example/song/1",
+        index: 3,
+        entry: true,
+      },
+    ]);
+
+    expect(map?.get(3)?.entry).toBe(true);
+  });
 });
 
 describe("ProseMarkdown inline source pills", () => {
@@ -575,5 +593,56 @@ describe("bracketed source URLs", () => {
       [ids],
     );
     expect(container.querySelectorAll(".ui-source-pill")).toHaveLength(1);
+  });
+});
+
+// An entry-link server returns each entry as its own source and the answer names
+// it as a link, not a marker. The footnote comes from the link, so it renders right
+// after it and opens the drawer like any other pill.
+describe("entry links", () => {
+  const U = "https://music.example/song/1";
+  const song: Citation = {
+    documentId: "",
+    filename: "Song — Band",
+    snippet: "",
+    score: 0,
+    url: U,
+    index: 3,
+    entry: true,
+  };
+  const content = `- [Song — Band](${U}) · Album`;
+
+  it("renders the link and its pill right after it", () => {
+    const onOpen = vi.fn();
+    const { container } = render(
+      <SourcesOpenerProvider onOpen={onOpen}>
+        <ProseMarkdown
+          sources={webSourceMap([song])}
+          display={assignDisplayNumbers(content, [song]).display}
+        >
+          {content}
+        </ProseMarkdown>
+      </SourcesOpenerProvider>,
+    );
+
+    const link = screen.getByRole("link", { name: "Song — Band" });
+    expect(link).toHaveAttribute("href", U);
+    const pill = screen.getByRole("button", { name: "Song — Band" });
+    expect(pill).toHaveTextContent("1");
+    expect(container.querySelectorAll(".ui-source-pill")).toHaveLength(1);
+    expect(link.nextElementSibling).toBe(pill);
+
+    fireEvent.click(pill);
+    expect(onOpen).toHaveBeenCalledWith([1]);
+  });
+
+  it("renders no pill when the source is not an entry link", () => {
+    const { container } = renderProse(content, [{ ...song, entry: undefined }]);
+
+    expect(container.querySelectorAll(".ui-source-pill")).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "Song — Band" })).toHaveAttribute(
+      "href",
+      U,
+    );
   });
 });

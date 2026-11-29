@@ -5,8 +5,9 @@ import type { Citation } from "../api";
 
 // WebSourceRef is one citable source: its display label, plus a link when the
 // source is a web page. Uploaded documents carry a marker but no url — they are
-// cited the same way, and render as a marker that is not a link.
-export type WebSourceRef = { url?: string; label: string };
+// cited the same way, and render as a marker that is not a link. entry marks an
+// entry-link source, whose footnote is derived from the answer's link to it.
+export type WebSourceRef = { url?: string; label: string; entry?: boolean };
 
 // SourceMap maps a [n] citation index to its web source, built from a message's
 // persisted citations. Used only for the inline pills; the sidebar reads the full
@@ -28,7 +29,11 @@ export function webSourceMap(citations?: Citation[]): SourceMap | undefined {
       typeof citation.url === "string" && citation.url !== ""
         ? citation.url
         : undefined;
-    map.set(citation.index, { url, label: citation.filename });
+    const ref: WebSourceRef = { url, label: citation.filename };
+    // Carried so the same map can feed citeEntryLinks: an entry source's footnote
+    // is derived from the answer's link to it.
+    if (citation.entry === true) ref.entry = true;
+    map.set(citation.index, ref);
   }
   return map.size > 0 ? map : undefined;
 }
