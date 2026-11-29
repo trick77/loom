@@ -75,7 +75,9 @@ the former named volume, migrate it as docs/strava.md, Setup step 3 shows, with 
 
 Only those accounts see the settings section and the playlist tools. Each connects their own Apple Music account:
 nothing is shared. An `mcp.json` entry named `tunewire` may replace the endpoint, never these users or the per-user
-accounts.
+accounts. A server named `tunewire` or `applemusic` keeps entry links only while the built-in is configured (it
+inherits the flag from it); with the sidecar's token unset it must set `"entryLinks": true` and
+`"trustInstructions": true` itself.
 
 Then each of them signs in to loom, opens Settings → Apple Music and pastes their own cookie value: music.apple.com →
 developer tools → Application (Safari: Storage) → Cookies → `https://music.apple.com` → `media-user-token`.

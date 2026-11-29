@@ -22,6 +22,21 @@ func TestLink_escapesTitleAndURL(t *testing.T) {
 
 // The search term is what a fallback link looks up: the name, and the artist
 // when there is one.
+// Outside text loses the brackets, backslashes and angle brackets that would
+// form a link or an autolink of its own.
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		`[x](https://evil.example)`: `\[x\](https://evil.example)`,
+		`a\b`:                       `a\\b`,
+		"<https://evil.example>":    `\<https://evil.example>`,
+		"plain text":                "plain text",
+	} {
+		if got := plain(in); got != want {
+			t.Errorf("plain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSearchTerm(t *testing.T) {
 	for _, tc := range []struct{ name, artist, want string }{
 		{"Back in Black", "AC/DC", "Back in Black AC/DC"},

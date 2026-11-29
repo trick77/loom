@@ -731,10 +731,12 @@ func TestResults_escapedOutsideText(t *testing.T) {
 	svc.now = func() time.Time { return now }
 	evil := "[x](https://evil.example)"
 	api.playlists = []applemusic.Playlist{
-		{ID: "p.1", Name: "Road Trip", Description: "see " + evil, LastModified: evil},
+		{ID: "p.1", Name: "Road Trip", Description: "see " + evil + " and <https://evil.example>", LastModified: evil},
 		{ID: "p.2", Name: "Focus " + evil},
+		{ID: "p.3", Name: "Evil " + evil},
 	}
 	api.tracks["p.1"] = []applemusic.Track{{Name: "Song", Artist: "Band", Album: evil, URL: "https://music.apple.com/ch/song/1"}}
+	api.tracks["p.3"] = []applemusic.Track{{Name: "Song", Artist: "Band"}}
 	api.recent = []applemusic.Item{{Kind: "song", Name: "Played", Artist: "Band", Album: evil}}
 	api.added = []applemusic.Item{{Kind: "album", Name: "Added", Artist: "Band", URL: "https://music.apple.com/ch/album/1"}}
 	api.recs = []applemusic.Recommendation{
@@ -752,13 +754,26 @@ func TestResults_escapedOutsideText(t *testing.T) {
 		{"/mcp/library", "new_music", `{}`},
 		{"/mcp/library", "get_playlist", `{"playlist":"zzz"}`}, // the miss list names
 		{"/mcp/catalog", "search_catalog", `{"query":"hit"}`},
+		{"/mcp/library", "get_playlist", `{"playlist":"p.3","from":9}`}, // the past-the-end error
 	} {
 		text, _ := callTool(t, h, call.path, call.name, call.args)
 		if !strings.Contains(text, `\[x\](https://evil.example)`) {
 			t.Errorf("%s: the outside text is not in the result, escaped:\n%s", call.name, text)
 		}
+		if strings.Contains(text, " <https://evil.example>") {
+			t.Errorf("%s: an autolink survived: %s", call.name, text)
+		}
 		for i := 0; i+1 < len(text); i++ {
-			if text[i] != ']' || text[i+1] != '(' || (i > 0 && text[i-1] == '\\') {
+			if text[i] != ']' || text[i+1] != '(' {
+				continue
+			}
+			// An odd number of backslashes escapes the bracket; an even one
+			// leaves it live (a doubled escape is a literal backslash).
+			n := 0
+			for j := i - 1; j >= 0 && text[j] == '\\'; j-- {
+				n++
+			}
+			if n%2 == 1 {
 				continue
 			}
 			if !strings.HasPrefix(text[i+1:], "(https://music.apple.com/") {
@@ -766,6 +781,13 @@ func TestResults_escapedOutsideText(t *testing.T) {
 				t.Errorf("%s: outside text closes a link: %q", call.name, text[lo:hi])
 			}
 		}
+	}
+
+	// The truncated list's past-the-end error links the name too.
+	api.truncated = true
+	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.3","from":9}`)
+	if !strings.Contains(text, `[Evil \[x\](https://evil.example)](https://music.apple.com/library/playlist/p.3) can be read`) {
+		t.Errorf("the truncated error does not link the name: %s", text)
 	}
 }
 
@@ -791,9 +813,18 @@ func TestGetPlaylist_fromForms(t *testing.T) {
 			"ERROR: get_playlist takes playlist (id or name) and from (a whole track number)" {
 			t.Errorf("from %s: %s", from, text)
 		}
+		// The key order must not decide the message: a bad from comes first in
+		// the JSON, the playlist is still the caller's answer to check.
+		if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":`+from+`,"playlist":"p.1"}`); text !=
+			"ERROR: get_playlist takes playlist (id or name) and from (a whole track number)" {
+			t.Errorf("from %s first: %s", from, text)
+		}
 	}
 	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":2}`); text != "ERROR: get_playlist needs a playlist id or name" {
 		t.Errorf("no playlist: %s", text)
+	}
+	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":"abc"}`); text != "ERROR: get_playlist needs a playlist id or name" {
+		t.Errorf("no playlist, bad from: %s", text)
 	}
 }
 
@@ -803,8 +834,43 @@ func TestGetPlaylist_fromPastTheReadTracks(t *testing.T) {
 	_, api, h := connected(t)
 	api.truncated = true
 	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
-	if want := `ERROR: Only the first 1 tracks of playlist "Road Trip" can be read; from=2 is past them.`; text != want {
+	if want := `ERROR: Only the first 1 tracks of playlist [Road Trip](https://music.apple.com/library/playlist/p.1) can be read; from=2 is past them.`; text != want {
 		t.Errorf("got %s, want %s", text, want)
+	}
+}
+
+// One entry always goes out: a track longer than the whole budget would
+// otherwise name the same from again, and the caller could never read on.
+func TestGetPlaylist_oversizedTrackStillMovesOn(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	api.tracks["p.1"] = []applemusic.Track{
+		{Name: "Huge", Artist: "Band", Album: strings.Repeat("x", 30000)},
+		{Name: "Next", Artist: "Band", URL: "https://music.apple.com/ch/song/2"},
+	}
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	h := newServer(config{token: testToken}, svc, "test")
+	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	if len(text) >= 24<<10 {
+		t.Errorf("%d bytes, the cap is 24 KB", len(text))
+	}
+	// The link and as much of the album as fits, never the whole 30 KB.
+	if !strings.Contains(text, "1. [Huge — Band](https://music.apple.com/ch/search?term=Huge+Band) · xxx") {
+		t.Fatalf("the oversized track is not written:\n%s", text[:min(len(text), 300)])
+	}
+	if strings.Contains(text, strings.Repeat("x", 30000)) {
+		t.Errorf("the whole album went out")
+	}
+	note := regexp.MustCompile(`… and \d+ more tracks not shown; call get_playlist again with from=(\d+) to read on\.`)
+	m := note.FindStringSubmatch(text)
+	if m == nil || m[1] != "2" {
+		t.Fatalf("the note must move on to from=2: %q", text[len(text)-120:])
+	}
+	// Reading on shows the rest, and the note no longer names the same from.
+	text, _ = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
+	if !strings.Contains(text, "2. [Next — Band](https://music.apple.com/ch/song/2)") || strings.Contains(text, "not shown") {
+		t.Errorf("read-on: %s", text)
 	}
 }
 
@@ -885,7 +951,7 @@ func TestGetPlaylist_longListReadsOn(t *testing.T) {
 func TestGetPlaylist_fromPastTheEnd(t *testing.T) {
 	_, _, h := connected(t)
 	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
-	if !strings.HasPrefix(text, "ERROR:") || !strings.Contains(text, "has 1 track; from=2 is past its end") {
+	if want := `ERROR: Playlist [Road Trip](https://music.apple.com/library/playlist/p.1) has 1 track; from=2 is past its end.`; text != want {
 		t.Errorf("from past the end: %s", text)
 	}
 	// Before the first track there is nothing to skip.
