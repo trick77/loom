@@ -111,6 +111,71 @@ func TestWebSourceIndexBlock_listsEverySourceWithMarkerAndURL(t *testing.T) {
 	}
 }
 
+// Entry sources are not numbered: entryLinkRule tells the model to give a
+// linked entry no bracketed marker, so listing them under "cite with [n]"
+// contradicts it — and a result may carry a hundred entries. The numbered web
+// sources keep their own [n] and are not renumbered.
+func TestWebSourceIndexBlock_skipsEntrySources(t *testing.T) {
+	sources := []webSource{
+		{Index: 1, URL: "https://truefoundry.com/blog", Label: "Truefoundry"},
+		{Index: 2, URL: "https://music.apple.com/ch/song/1", Title: "One", Entry: true},
+		{Index: 3, URL: "https://kubernetes.io/docs", Label: "Kubernetes"},
+		{Index: 4, URL: "https://music.apple.com/ch/song/2", Title: "Two", Entry: true},
+		{Index: 5, URL: "https://music.apple.com/ch/song/3", Title: "Three", Entry: true},
+	}
+
+	got := webSourceIndexBlock(sources)
+
+	for _, want := range []string{"[1] Truefoundry", "[3] Kubernetes"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("index block missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"[2]", "[4]", "[5]", "music.apple.com"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("index block lists an entry source (%q):\n%s", unwanted, got)
+		}
+	}
+
+	// Entry sources alone leave no header behind.
+	entryOnly := []webSource{{Index: 1, URL: "https://music.apple.com/ch/song/1", Title: "One", Entry: true}}
+	if got := webSourceIndexBlock(entryOnly); got != "" {
+		t.Errorf("entry-only sources produced a block:\n%s", got)
+	}
+}
+
+// A turn whose sources are all entries gets neither the numbering sentence nor
+// an index block: the entry-link rule is the whole citation guidance it needs.
+func TestBuildFinalSynthesisHistory_entryOnlySourcesStayUnnumbered(t *testing.T) {
+	history := []llm.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "question"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1"}}},
+		{Role: "tool", ToolCallID: "c1", Content: "- [One](https://music.apple.com/ch/song/1)"},
+	}
+	sources := []webSource{{Index: 1, URL: "https://music.apple.com/ch/song/1", Title: "One", Entry: true}}
+	servers := []string{"tunewire"}
+
+	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", sources, servers)
+	if !ok {
+		t.Fatal("buildFinalSynthesisHistory returned ok=false with notes present")
+	}
+	folded := synth[len(synth)-1].Content
+
+	if strings.Contains(folded, "labeled with bracketed numbers") {
+		t.Errorf("numbered-citation instruction present for entry-only sources:\n%s", folded)
+	}
+	if strings.Contains(folded, "Web sources gathered") {
+		t.Errorf("index block present for entry-only sources:\n%s", folded)
+	}
+	if !strings.Contains(folded, "music.apple.com/ch/song/1") {
+		t.Fatalf("the entry's own link is gone from the folded turn:\n%s", folded)
+	}
+	if rule := entryLinkRule(servers); !strings.Contains(folded, rule) {
+		t.Errorf("entry-link rule is missing:\n%s", folded)
+	}
+}
+
 func TestBuildFinalSynthesisHistory_carriesCitationRuleAndSourceIndex(t *testing.T) {
 	history := []llm.Message{
 		{Role: "system", Content: "sys"},
