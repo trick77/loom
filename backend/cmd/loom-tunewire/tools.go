@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,10 +179,10 @@ func runListPlaylists(ctx context.Context, svc *service) mcpserver.Result {
 	for i, p := range list {
 		line := "- " + link(p.Name, p.URL()) + " (id " + p.ID + ")"
 		if d := mcpserver.OneLine(p.Description, 160); d != "" {
-			line += " — " + d
+			line += " — " + plain(d)
 		}
 		if p.LastModified != "" {
-			line += " · changed " + day(p.LastModified)
+			line += " · changed " + plain(day(p.LastModified))
 		}
 		// The list is read more often than one answer fits: write whole lines
 		// and close with the count, never a line cut in half.
@@ -201,13 +202,38 @@ func playlistSource(p applemusic.Playlist) mcpserver.Source {
 	return mcpserver.Source{URL: p.URL(), Title: p.Name, Label: label, Snippet: mcpserver.OneLine(p.Description, 200), Image: p.Artwork}
 }
 
+// trackNum is get_playlist's from: a model writes the track number as a JSON
+// number or inside a string ("174"), and both mean the same.
+type trackNum int
+
+func (n *trackNum) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	if s == "" || s == "null" {
+		*n = 0
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f > 1<<31 || f < -(1<<31) || f != float64(int(f)) {
+		return errors.New("from must be a whole track number")
+	}
+	*n = trackNum(int(f))
+	return nil
+}
+
 func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcpserver.Result {
 	var a struct {
-		Playlist string `json:"playlist"`
-		From     int    `json:"from"`
+		Playlist string   `json:"playlist"`
+		From     trackNum `json:"from"`
 	}
-	if err := mcpserver.DecodeArgs(args, &a); err != nil || strings.TrimSpace(a.Playlist) == "" {
+	err := mcpserver.DecodeArgs(args, &a)
+	switch {
+	case strings.TrimSpace(a.Playlist) == "":
 		return mcpserver.ErrorResult("get_playlist needs a playlist id or name")
+	case err != nil:
+		return mcpserver.ErrorResult("get_playlist takes playlist (id or name) and from (a whole track number)")
 	}
 	p, res, ok := findPlaylist(ctx, svc, strings.TrimSpace(a.Playlist))
 	if !ok {
@@ -218,12 +244,17 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		return failure(err)
 	}
 	total := len(tracks)
-	from := max(a.From, 1)
+	from := max(int(a.From), 1)
 	switch {
 	case total == 0:
 		from = 1
+	case from > total && truncated:
+		// The library holds more than these: the list is a window, not the
+		// playlist's size.
+		return mcpserver.ErrorResult(fmt.Sprintf("Only the first %d tracks of playlist %q can be read; from=%d is past them.",
+			total, plain(p.Name), from))
 	case from > total:
-		return mcpserver.ErrorResult(fmt.Sprintf("Playlist %q has %s; from=%d is past its end.", p.Name, plural(total, "track"), from))
+		return mcpserver.ErrorResult(fmt.Sprintf("Playlist %q has %s; from=%d is past its end.", plain(p.Name), plural(total, "track"), from))
 	}
 	sf := svc.ownerStorefront(ctx)
 	lines := make([]string, 0, total)
@@ -234,7 +265,7 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		}
 		line := fmt.Sprintf("%d. %s", i+1, link(title, trackURL(t, sf)))
 		if t.Album != "" {
-			line += " · " + t.Album
+			line += " · " + plain(t.Album)
 		}
 		if t.Duration > 0 {
 			line += " (" + clock(t.Duration) + ")"
@@ -243,13 +274,19 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	}
 	desc := ""
 	if d := mcpserver.OneLine(p.Description, 300); d != "" {
-		desc = "\n" + d
+		desc = "\n" + plain(d)
 	}
 	// The lines come first: the header names the range that fits, which only
-	// measuring them tells. It is measured for the whole rest of the list, so
-	// the one written (a shorter range) is never longer, and the slack
-	// trackTextBudget keeps below the server's cap covers the difference.
-	used := len(playlistHeader(p, from, total, total, truncated)) + len(desc) + 2
+	// measuring them tells. The budget is measured with the longest header
+	// the range can get — the ranged form, its numbers as wide as the list's,
+	// and the "the first N tracks" form — since a cut can switch from one to
+	// the other; the slack trackTextBudget keeps below the cap covers the
+	// rest.
+	widest := max(
+		len(playlistHeader(p, from, total, total, truncated)),
+		len(playlistHead(p)+fmt.Sprintf("tracks %d–%d of %d (it holds more)", from, total, total)),
+	)
+	used := widest + len(desc) + 2
 	end := from - 1
 	for i := from - 1; i < total; i++ {
 		if used+len(lines[i])+1 > trackTextBudget {
@@ -273,21 +310,25 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	return mcpserver.Result{Text: b.String(), Sources: []mcpserver.Source{playlistSource(p)}}
 }
 
+// playlistHead names the playlist and its id.
+func playlistHead(p applemusic.Playlist) string {
+	return fmt.Sprintf("Playlist %s (id %s), ", link(p.Name, p.URL()), p.ID)
+}
+
 // playlistHeader names the playlist and the range of its tracks that follows,
 // so the header never claims tracks the text does not hold.
 func playlistHeader(p applemusic.Playlist, from, end, total int, truncated bool) string {
-	head := fmt.Sprintf("Playlist %s (id %s), ", link(p.Name, p.URL()), p.ID)
 	more := ""
 	if truncated {
 		more = " (it holds more)"
 	}
 	switch {
 	case from > 1 || end < total:
-		return head + fmt.Sprintf("tracks %d–%d of %d%s", from, end, total, more)
+		return playlistHead(p) + fmt.Sprintf("tracks %d–%d of %d%s", from, end, total, more)
 	case truncated:
-		return head + fmt.Sprintf("the first %d tracks (it holds more)", total)
+		return playlistHead(p) + fmt.Sprintf("the first %d tracks (it holds more)", total)
 	default:
-		return head + fmt.Sprintf("%d tracks", total)
+		return playlistHead(p) + fmt.Sprintf("%d tracks", total)
 	}
 }
 
@@ -370,11 +411,11 @@ func names(list []applemusic.Playlist, withID bool) string {
 			parts = append(parts, fmt.Sprintf("… and %d more", len(list)-maxNameHits))
 			break
 		}
+		name := link(p.Name, p.URL())
 		if withID {
-			parts = append(parts, fmt.Sprintf("%q (%s)", p.Name, p.ID))
-		} else {
-			parts = append(parts, fmt.Sprintf("%q", p.Name))
+			name += " (" + p.ID + ")"
 		}
+		parts = append(parts, name)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -415,7 +456,7 @@ func runSearch(ctx context.Context, svc *service, args json.RawMessage) mcpserve
 		title, detail := describe(it)
 		fmt.Fprintf(&b, "- %s: %s", it.Kind, link(title, entryURL(it, svc.storefront)))
 		if detail != "" {
-			b.WriteString(" · " + detail)
+			b.WriteString(" · " + plain(detail))
 		}
 		b.WriteByte('\n')
 		// A source is the entry's cover in the drawer: only one Apple gave a
