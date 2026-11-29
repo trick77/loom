@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -74,6 +75,64 @@ func TestRelabelWebToolOutputKeepsEntryLinkServerUnnumbered(t *testing.T) {
 	got := e.relabelWebToolOutput("other__search", nil, text, sources, reg)
 	if !strings.HasPrefix(got, "Source [1]: One — https://music.apple.com/ch/song/1\n") {
 		t.Fatalf("unflagged result lacks the header:\n%s", got)
+	}
+}
+
+// An entry-link server's sources are marked entry on their citation, so the UI
+// can tell them from a web source: their link already sits on the entry's title.
+func TestRegisterStructuredSourcesMarksEntry(t *testing.T) {
+	reg := newWebSourceRegistryAfter(0)
+	registerStructuredSources([]mcp.Source{
+		{URL: "https://music.apple.com/ch/song/1", Title: "One"},
+		{URL: "https://music.apple.com/ch/song/2", Title: "Two"},
+	}, reg)
+	got := reg.all()
+	if len(got) != 2 || !got[0].Entry || !got[1].Entry {
+		t.Fatalf("registry = %+v, want both marked entry", got)
+	}
+	cits := webSourceCitations(got)
+	if len(cits) != 2 || !cits[0].Entry || !cits[1].Entry {
+		t.Fatalf("citations = %+v, want both marked entry", cits)
+	}
+	blob, err := json.Marshal(cits)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(blob), `"entry":true`) {
+		t.Fatalf("json lacks entry: %s", blob)
+	}
+}
+
+// A URL a relabel pass registered earlier is the same entry: the entry-link pass
+// raises the flag on it and never adds a second source.
+func TestRegisterStructuredSourcesMarksPriorSourceEntry(t *testing.T) {
+	reg := newWebSourceRegistryAfter(0)
+	relabelStructuredSources("- a", []mcp.Source{{URL: "https://music.apple.com/ch/song/1", Title: "One"}}, reg)
+	before := reg.all()
+	if len(before) != 1 || before[0].Entry {
+		t.Fatalf("registry = %+v, want one unmarked source", before)
+	}
+	registerStructuredSources([]mcp.Source{{URL: "https://music.apple.com/ch/song/1", Title: "One"}}, reg)
+	got := reg.all()
+	if len(got) != 1 || got[0].Index != before[0].Index || !got[0].Entry {
+		t.Fatalf("registry = %+v, want the same index marked entry", got)
+	}
+}
+
+// A plain relabel pass leaves the flag false, and the JSON omits the key.
+func TestRelabelStructuredSourcesLeavesEntryFalse(t *testing.T) {
+	reg := newWebSourceRegistryAfter(0)
+	relabelStructuredSources("- a", []mcp.Source{{URL: "https://peeq.example/?v=a", Title: "A"}}, reg)
+	cits := webSourceCitations(reg.all())
+	if len(cits) != 1 || cits[0].Entry {
+		t.Fatalf("citations = %+v, want one unmarked citation", cits)
+	}
+	blob, err := json.Marshal(cits)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(blob), `"entry"`) {
+		t.Fatalf("json carries entry: %s", blob)
 	}
 }
 

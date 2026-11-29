@@ -34,4 +34,6 @@ type Citation struct {
 	// Site is a web source's site name, which the favicon row groups by;
 	// Filename may instead carry the source's own label (one per channel).
 	Site string `json:"site,omitempty"`
+	// Entry marks a source an entry-link server returned: its entry carries the link on its title in the answer, and the UI derives the footnote from that link.
+	Entry bool `json:"entry,omitempty"`
 }

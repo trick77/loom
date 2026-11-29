@@ -41,7 +41,18 @@ func relabelStructuredSources(output string, sources []mcp.Source, reg *webSourc
 // entryLinkRule says not to give.
 func registerStructuredSources(sources []mcp.Source, reg *webSourceRegistry) {
 	for _, src := range sources {
-		reg.addSource(src)
+		if idx, ok := reg.addSource(src); ok {
+			reg.markEntry(idx)
+		}
+	}
+}
+
+// markEntry flags the registry entry at idx as one an entry-link server
+// returned. It works on the existing entry, so a URL another tool registered
+// earlier is marked in place rather than registered again.
+func (r *webSourceRegistry) markEntry(idx int) {
+	if pos := idx - r.offset - 1; pos >= 0 && pos < len(r.sources) {
+		r.sources[pos].Entry = true
 	}
 }
 
