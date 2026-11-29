@@ -20,13 +20,15 @@ func TestLink_escapesTitleAndURL(t *testing.T) {
 	}
 }
 
-func TestSearchURL(t *testing.T) {
-	for _, tc := range []struct{ storefront, term, want string }{
-		{"ch", "Back in Black AC/DC", "https://music.apple.com/ch/search?term=Back+in+Black+AC%2FDC"},
-		{"de", "Übermaß Grüße", "https://music.apple.com/de/search?term=%C3%9Cberma%C3%9F+Gr%C3%BC%C3%9Fe"},
+// The search term is what a fallback link looks up: the name, and the artist
+// when there is one.
+func TestSearchTerm(t *testing.T) {
+	for _, tc := range []struct{ name, artist, want string }{
+		{"Back in Black", "AC/DC", "Back in Black AC/DC"},
+		{"Song", "", "Song"},
 	} {
-		if got := searchURL(tc.storefront, tc.term); got != tc.want {
-			t.Errorf("searchURL(%q, %q) = %q, want %q", tc.storefront, tc.term, got, tc.want)
+		if got := searchTerm(tc.name, tc.artist); got != tc.want {
+			t.Errorf("searchTerm(%q, %q) = %q, want %q", tc.name, tc.artist, got, tc.want)
 		}
 	}
 }
@@ -42,14 +44,27 @@ func TestEntryURL(t *testing.T) {
 		{Kind: "song", Name: "Unsecured", Artist: "Me", URL: "http://music.apple.com/ch/song/2"},
 		{Kind: "artist", Name: "Solo"},
 	} {
-		want := searchURL("ch", searchTerm(it.Name, it.Artist))
+		want := applemusic.SearchURL("ch", searchTerm(it.Name, it.Artist))
 		if got := entryURL(it, "ch"); got != want {
 			t.Errorf("entryURL(%+v) = %q, want %q", it, got, want)
 		}
 	}
+	if got, want := entryURL(applemusic.Item{Name: "Back in Black", Artist: "AC/DC"}, "ch"),
+		"https://music.apple.com/ch/search?term=Back+in+Black+AC%2FDC"; got != want {
+		t.Errorf("entryURL = %q, want %q", got, want)
+	}
 }
 
 func TestTrackURL(t *testing.T) {
+	// A track's own catalog page wins over any search.
+	own := applemusic.Track{Name: "Song", Artist: "Band", URL: "https://music.apple.com/ch/album/x/1?i=2"}
+	if got := trackURL(own, "de"); got != own.URL {
+		t.Errorf("own link: %q", got)
+	}
+	own.URL = "http://music.apple.com/ch/album/x/1?i=2"
+	if got, want := trackURL(own, "ch"), "https://music.apple.com/ch/search?term=Song+Band"; got != want {
+		t.Errorf("not https: %q, want %q", got, want)
+	}
 	tr := applemusic.Track{Name: "Song", Artist: "Band"}
 	if got, want := trackURL(tr, "ch"), "https://music.apple.com/ch/search?term=Song+Band"; got != want {
 		t.Errorf("trackURL = %q, want %q", got, want)

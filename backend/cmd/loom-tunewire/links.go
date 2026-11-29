@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/url"
 	"strings"
 
 	"github.com/trick77/toolkit/applemusic"
@@ -22,13 +21,6 @@ func link(title, url string) string {
 	return "[" + escapedTitle.Replace(title) + "](" + escapedURL.Replace(url) + ")"
 }
 
-// searchURL is the Apple Music web search for term in a storefront: the
-// link of an entry Apple gave none for (a library entry without a catalog
-// match, the user's own files).
-func searchURL(storefront, term string) string {
-	return "https://music.apple.com/" + url.PathEscape(storefront) + "/search?term=" + url.QueryEscape(term)
-}
-
 // searchTerm is what a search for an entry looks for: its name, and the
 // artist when there is one.
 func searchTerm(name, artist string) string {
@@ -44,11 +36,14 @@ func entryURL(it applemusic.Item, storefront string) string {
 	if strings.HasPrefix(it.URL, "https://") {
 		return it.URL
 	}
-	return searchURL(storefront, searchTerm(it.Name, it.Artist))
+	return applemusic.SearchURL(storefront, searchTerm(it.Name, it.Artist))
 }
 
-// trackURL is a playlist track's link: applemusic.Track carries none yet,
-// so it is the search for the track.
+// trackURL is a playlist track's link: its catalog song's page, else the
+// search Apple linked it to, else the search for its name and artist.
 func trackURL(t applemusic.Track, storefront string) string {
-	return searchURL(storefront, searchTerm(t.Name, t.Artist))
+	if strings.HasPrefix(t.URL, "https://") {
+		return t.URL
+	}
+	return applemusic.SearchURL(storefront, searchTerm(t.Name, t.Artist))
 }
