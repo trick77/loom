@@ -73,7 +73,11 @@ import {
   type DisplayMap,
   type SourceMap,
 } from "./sourcePills";
-import { assignDisplayNumbers, citeSourceURLs } from "./sourceNumbering";
+import {
+  assignDisplayNumbers,
+  citeEntryLinks,
+  citeSourceURLs,
+} from "./sourceNumbering";
 import {
   attachmentStatusLabel,
   isImageAttachment,
@@ -605,9 +609,14 @@ export const ProseMarkdown = memo(function ProseMarkdown({
     return plugins;
   }, [streaming, sources, display]);
   // Rewrite any \(...\) / \[...\] the model emitted into the $-delimiters remark-math parses,
-  // and a bracketed source URL into its [n] marker (see citeSourceURLs).
+  // a bracketed source URL into its [n] marker (see citeSourceURLs), and an entry
+  // source's linked title into the marker that becomes its footnote (see
+  // citeEntryLinks). The numbering reads the same two rewrites.
   const normalized = useMemo(
-    () => normalizeMathDelimiters(citeSourceURLs(children, sources)),
+    () =>
+      normalizeMathDelimiters(
+        citeEntryLinks(citeSourceURLs(children, sources), sources),
+      ),
     [children, sources],
   );
   return (

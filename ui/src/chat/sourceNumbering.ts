@@ -101,7 +101,11 @@ export function assignDisplayNumbers(
   if (byIndex.size === 0) return NO_NUMBERING;
 
   const display = new Map<number, number>();
-  const text = stripCode(citeSourceURLs(content, byIndex));
+  // Entry links carry no [n] marker in the model's text; citeEntryLinks turns
+  // each linked title into one, so the same walk numbers them in text order.
+  const text = stripCode(
+    citeEntryLinks(citeSourceURLs(content, byIndex), byIndex),
+  );
   MARKER.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = MARKER.exec(text)) !== null) {
@@ -243,4 +247,58 @@ function markerOf(part: string, urls: URLIndex): string | null {
   const url = URL_PART.exec(part)?.[1];
   const index = url === undefined ? undefined : lookupURL(urls, url);
   return index === undefined ? null : `[${index}]`;
+}
+
+// EntryLinked is what citeEntryLinks needs to know of a source: an entry-link
+// server returns its entries as sources of their own, and the answer links each
+// entry's title instead of writing a [n] marker.
+export type EntryLinked = { url?: string; entry?: boolean };
+
+// A markdown link as the renderer reads it: the text in brackets (escaped
+// brackets allowed), a destination either bare or in angle brackets, an optional
+// quoted title, then the closing parenthesis. The lookbehind keeps images out
+// ("![…]" is no link) and escape sequences ("\[…]" stays text). A destination
+// with a space and no angle brackets is no link either — markdown keeps it as
+// prose — and a link that is not closed yet (mid-stream) does not match.
+const ENTRY_LINK =
+  /(?<![!\\])\[(?:[^[\]\\\n]|\\.)*\]\((?:<([^<>\n]*)>|((?:[^()\s\\]|\\.)+))(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g;
+
+// citeEntryLinks appends the [n] marker after every markdown link whose
+// destination is the URL of an entry source. The renderer, the pill plugin and
+// the numbering all read the rewritten text, so they agree on where the footnote
+// stands. Matching is exact string equality, deliberately not lookupURL: a track
+// URL is its album page plus a query, and the album link must not take the
+// track's footnote. Code is never touched; the scan runs on the code-blanked
+// copy, which keeps every offset, and cuts from the original.
+export function citeEntryLinks(
+  content: string,
+  sources?: ReadonlyMap<number, EntryLinked>,
+): string {
+  if (sources === undefined || sources.size === 0) return content;
+  if (!content.includes("](")) return content;
+  const entryURLs = new Map<string, number>();
+  for (const [index, source] of sources) {
+    if (source.entry !== true) continue;
+    const url = source.url?.trim();
+    if (url === undefined || url === "") continue;
+    if (!entryURLs.has(url)) entryURLs.set(url, index);
+  }
+  if (entryURLs.size === 0) return content;
+  const masked = stripCode(content);
+  let out = "";
+  let last = 0;
+  ENTRY_LINK.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ENTRY_LINK.exec(masked)) !== null) {
+    const destination = (match[1] ?? match[2] ?? "").trim();
+    const index = entryURLs.get(destination);
+    if (index === undefined) continue;
+    const end = match.index + match[0].length;
+    // Already footnoted here: a rewrite that runs twice must not stack markers.
+    const existing = /^[ \t]*\[(\d+)\]/.exec(content.slice(end));
+    if (existing !== null && existing[1] === String(index)) continue;
+    out += content.slice(last, end) + ` [${index}]`;
+    last = end;
+  }
+  return last === 0 ? content : out + content.slice(last);
 }

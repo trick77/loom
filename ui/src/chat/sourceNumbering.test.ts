@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { Citation } from "../api";
-import { assignDisplayNumbers, stableDisplayNumbers } from "./sourceNumbering";
+import {
+  assignDisplayNumbers,
+  citeEntryLinks,
+  stableDisplayNumbers,
+  type EntryLinked,
+} from "./sourceNumbering";
 
 function web(index: number, host: string): Citation {
   return {
@@ -226,6 +231,72 @@ describe("assignDisplayNumbers", () => {
     });
   });
 
+  // An entry-link server returns each entry as its own source, and the answer
+  // names it as a markdown link instead of writing a [n] marker. The footnote has
+  // to come from the link, so both the renderer and the numbering read one rewrite.
+  describe("entry links", () => {
+    const U = "https://music.example/song/1";
+
+    function entry(
+      index: number,
+      url: string,
+      entryFlag: boolean | undefined = true,
+    ): Citation {
+      return {
+        documentId: "",
+        filename: "Song — Band",
+        snippet: "",
+        score: 0,
+        url,
+        index,
+        entry: entryFlag,
+      };
+    }
+
+    it("numbers an entry link by its position in the text", () => {
+      const { display } = assignDisplayNumbers(
+        "- [A](https://music.example/a/1)\n- [B](https://music.example/b/2)",
+        [
+          entry(5, "https://music.example/a/1"),
+          entry(2, "https://music.example/b/2"),
+        ],
+      );
+
+      expect(display.get(5)).toBe(1);
+      expect(display.get(2)).toBe(2);
+    });
+
+    it("is append-only as the streamed text grows", () => {
+      const first = entry(5, "https://music.example/a/1");
+      const second = entry(2, "https://music.example/b/2");
+      const citations = [first, second];
+      const full =
+        "- [A](https://music.example/a/1)\n- [B](https://music.example/b/2)";
+      let previous: ReadonlyMap<number, number> = new Map<number, number>();
+
+      for (let i = 1; i <= full.length; i++) {
+        const { display } = assignDisplayNumbers(full.slice(0, i), citations);
+        for (const [index, number] of previous) {
+          expect(display.get(index)).toBe(number);
+        }
+        previous = display;
+      }
+
+      expect(previous.get(5)).toBe(1);
+      expect(previous.get(2)).toBe(2);
+    });
+
+    it("numbers a real marker and an entry link in text order", () => {
+      const { display } = assignDisplayNumbers(
+        "Cited once [4]. And [Song — Band](https://music.example/song/1).",
+        [web(4, "x.example"), entry(2, U)],
+      );
+
+      expect(display.get(4)).toBe(1);
+      expect(display.get(2)).toBe(2);
+    });
+  });
+
   // The map is a prop of every live prose block: a new identity re-parses the
   // markdown of text that has not changed.
   describe("map identity", () => {
@@ -279,5 +350,129 @@ describe("assignDisplayNumbers", () => {
       expect(second).not.toBe(first);
       expect(second.display.get(3)).toBe(1);
     });
+  });
+});
+
+describe("citeEntryLinks", () => {
+  const U = "https://music.example/song/1";
+
+  function linked(
+    records: { index: number; url: string; entry?: boolean }[],
+  ): Map<number, EntryLinked> {
+    return new Map(
+      records.map((record) => [
+        record.index,
+        { url: record.url, entry: record.entry },
+      ]),
+    );
+  }
+
+  it("appends the marker after a link to an entry source", () => {
+    const content = `- [Song — Band](${U}) · Album`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(`- [Song — Band](${U}) [3] · Album`);
+  });
+
+  it("leaves a link to a source without the entry flag alone", () => {
+    const content = `- [Song — Band](${U}) · Album`;
+    const sources = linked([{ index: 3, url: U }]);
+
+    expect(citeEntryLinks(content, sources)).toBe(content);
+  });
+
+  // A track's URL carries the album page as a prefix plus a query. Exact matching
+  // keeps the album link from taking the track's footnote.
+  it("does not match a page that only shares the entry's URL prefix", () => {
+    const content = "[Album](https://music.apple.com/ch/album/x/123)";
+
+    expect(
+      citeEntryLinks(
+        content,
+        linked([
+          {
+            index: 3,
+            url: "https://music.apple.com/ch/album/x/123?i=456",
+            entry: true,
+          },
+        ]),
+      ),
+    ).toBe(content);
+  });
+
+  it("appends the marker after text with escaped brackets", () => {
+    const content = `[Hits \\[2011\\] — Band](${U})`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(`${content} [3]`);
+  });
+
+  it("appends the marker after an angle-bracket destination", () => {
+    const content = `[t](<${U}>)`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(`${content} [3]`);
+  });
+
+  it("appends the marker after a link with a title", () => {
+    const content = `[t](${U} "tip")`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(`${content} [3]`);
+  });
+
+  it("leaves an image, a code fence and inline code alone", () => {
+    const content = [
+      `![cover](${U})`,
+      "```",
+      `[Song](${U})`,
+      "```",
+      `\`[Song](${U})\``,
+    ].join("\n");
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(content);
+  });
+
+  it("leaves an unclosed link and a destination with a space alone", () => {
+    const sources = linked([{ index: 3, url: U, entry: true }]);
+
+    expect(citeEntryLinks("[Song](https://mus", sources)).toBe(
+      "[Song](https://mus",
+    );
+    expect(
+      citeEntryLinks("[Song](https://music.example/song 1)", sources),
+    ).toBe("[Song](https://music.example/song 1)");
+  });
+
+  it("does not stack a marker that is already there", () => {
+    const content = `[Song — Band](${U}) [3]`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(content);
+  });
+
+  it("marks the same entry twice when it is linked twice", () => {
+    const content = `[Song](${U}) and again [Song](${U})`;
+
+    expect(
+      citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }])),
+    ).toBe(`[Song](${U}) [3] and again [Song](${U}) [3]`);
+  });
+
+  it("returns the identical string when no source is an entry", () => {
+    const content = `- [Song — Band](${U}) · Album`;
+
+    expect(citeEntryLinks(content, linked([{ index: 3, url: U }]))).toBe(
+      content,
+    );
+    expect(citeEntryLinks(content, new Map())).toBe(content);
+    expect(citeEntryLinks(content, undefined)).toBe(content);
   });
 });
