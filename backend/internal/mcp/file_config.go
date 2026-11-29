@@ -36,6 +36,9 @@ type fileServer struct {
 	Users userList `json:"users"`
 	// TrustInstructions lets the server's instructions into the system prompt.
 	TrustInstructions bool `json:"trustInstructions"`
+	// EntryLinks says the server's results carry markdown links on each entry's
+	// title (ServerConfig.EntryLinks).
+	EntryLinks bool `json:"entryLinks"`
 	// Artifacts lets the server's images and documents become artifacts.
 	Artifacts bool `json:"artifacts"`
 	// ReadOnly says every tool of the server only reads (ServerConfig.ReadOnly).
@@ -180,6 +183,7 @@ func (f fileServer) toServerConfig(lookupEnv func(string) (string, bool)) (Serve
 		RestrictUsers:     f.Users.set,
 		Users:             users,
 		TrustInstructions: f.TrustInstructions,
+		EntryLinks:        f.EntryLinks,
 		Artifacts:         f.Artifacts,
 		ReadOnly:          f.ReadOnly,
 		Confirm:           f.Confirm,

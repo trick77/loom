@@ -149,6 +149,16 @@ func (s *Service) ServerInstructions(server string) string {
 // maxServerInstructionsBytes caps one server's instructions in the prompt.
 const maxServerInstructionsBytes = 3 << 10
 
+// EntryLinks reports whether a server's results carry links to keep on
+// their entries (ServerConfig.EntryLinks, trusted servers only).
+func (s *Service) EntryLinks(server string) bool {
+	if s == nil {
+		return false
+	}
+	cfg := s.cfg.Servers[server]
+	return cfg.TrustInstructions && cfg.EntryLinks
+}
+
 func capInstructions(text string) string {
 	if len(text) <= maxServerInstructionsBytes {
 		return text

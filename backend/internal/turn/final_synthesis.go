@@ -34,7 +34,7 @@ const scheduledNotesBudgetTokens = 96000
 // pattern that triggers the tool-call reflex — and folds the gathered tool outputs
 // (already [n]-annotated web notes) into the final user message. Returns ok=false
 // when there are no notes, so the caller keeps the previous full-history behaviour.
-func buildFinalSynthesisHistory(history []llm.Message, baseLen, notesBudgetTokens int, extraDirective string, sources []webSource) ([]llm.Message, bool) {
+func buildFinalSynthesisHistory(history []llm.Message, baseLen, notesBudgetTokens int, extraDirective string, sources []webSource, entryLinks bool) ([]llm.Message, bool) {
 	if baseLen <= 0 || baseLen > len(history) {
 		return nil, false
 	}
@@ -61,6 +61,11 @@ func buildFinalSynthesisHistory(history []llm.Message, baseLen, notesBudgetToken
 			// URLs at that.
 			" Do not end your answer with a list of sources, references or URLs:" +
 			" the interface already shows the full source list to the user. " + sourceURLRule
+	}
+	// A flagged server writes each entry as a markdown link on its title; that
+	// link belongs in the answer even though sourceURLRule forbids a source's URL.
+	if entryLinks {
+		instruction += " " + entryLinkRule
 	}
 	if strings.TrimSpace(extraDirective) != "" {
 		instruction += " " + strings.TrimSpace(extraDirective)

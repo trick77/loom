@@ -516,11 +516,18 @@ func MCPPrincipal(user auth.User) mcp.Principal {
 // "[https://…]".
 const mcpCitationOverride = "When one of these tools' results carries Source lines, cite it by their bracketed numbers like any other source; never cite any of these tools' results by URL. This overrides any citation wording in the guidance above."
 
+// entryLinkRule lets a flagged server's links through sourceURLRule: its
+// results write every entry as [title](url), and the answer is meant to
+// carry that link (mcp.ServerConfig.EntryLinks).
+const entryLinkRule = "Where a tool result writes an entry as a markdown link, [title](url), keep that link on the title wherever you name the entry, copied exactly; this is not citing by URL and stands beside the rule against writing a source's URL. Never build such a link yourself."
+
 // mcpServerGuidance collects the instructions of every server whose tools
 // the turn offers (tools, from offer; builtIns, the built-ins among them), so
 // a server can say when its tools apply (peeq: which channels to search
 // unprompted). It travels with the tools like the other tool guidance and is
-// empty when no offered server gave instructions.
+// empty when no offered server gave instructions. A flagged server
+// (EntryLinks) appends the entry-link rule after the citation override; with
+// no instructions at all, that rule is the whole guidance.
 func (s *Engine) mcpServerGuidance(tools []llm.Tool, builtIns map[string]*toolSpec) string {
 	seen := map[string]bool{}
 	var blocks []string
@@ -538,9 +545,37 @@ func (s *Engine) mcpServerGuidance(tools []llm.Tool, builtIns map[string]*toolSp
 		}
 	}
 	if len(blocks) == 0 {
+		if s.offersEntryLinks(tools, builtIns) {
+			return entryLinkRule
+		}
 		return ""
 	}
-	return strings.Join(append(blocks, mcpCitationOverride), "\n\n")
+	blocks = append(blocks, mcpCitationOverride)
+	if s.offersEntryLinks(tools, builtIns) {
+		blocks = append(blocks, entryLinkRule)
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// offersEntryLinks reports whether any offered server's results carry entry
+// links (ServerConfig.EntryLinks). It walks the same servers as
+// mcpServerGuidance, skipping built-ins the same way.
+func (s *Engine) offersEntryLinks(tools []llm.Tool, builtIns map[string]*toolSpec) bool {
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		if builtIns[tool.Function.Name] != nil {
+			continue
+		}
+		server, _, ok := mcp.SplitExposedToolName(tool.Function.Name)
+		if !ok || seen[server] {
+			continue
+		}
+		seen[server] = true
+		if s.mcp.EntryLinks(server) {
+			return true
+		}
+	}
+	return false
 }
 
 // findImageTool returns the offered tool an image turn forces (a policy

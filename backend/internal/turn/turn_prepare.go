@@ -42,6 +42,9 @@ type Run struct {
 	// offeredDocTools are the document tools the turn offered, by name: a
 	// call to one the gate left out never runs (documentGenerator).
 	offeredDocTools map[string]bool
+	// entryLinks is set when a server whose results carry entry links is
+	// offered this turn: the guidance and the final answer keep those links.
+	entryLinks bool
 	// answeredBy is the model the turn's last call ran on: a segment stored
 	// mid-turn records it, so a later turn on another model can tell it apart.
 	answeredBy string
@@ -382,6 +385,7 @@ func (t *Run) prepare(in PrepareInput) turnPlan {
 			finalContext = joinNonEmptyBlocks(finalContext, scheduledChartAnswerNote)
 		}
 	}
+	t.entryLinks = t.e.offersEntryLinks(tools, t.offered)
 	history := buildLLMHistory(t.user, t.now(), promptBlocks{
 		toolGuidance: joinNonEmptyBlocks(fileToolGuidance, sandboxGuidance, t.viewImageGuidance(), t.e.mcpServerGuidance(tools, t.offered)),
 		schedule:     scheduleBlock,

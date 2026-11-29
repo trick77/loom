@@ -119,6 +119,9 @@ type ToolService interface {
 	// ServerInstructions is a server's own guidance for the model, empty when
 	// it gave none.
 	ServerInstructions(server string) string
+	// EntryLinks reports whether a server's results carry markdown links to
+	// keep on their entries (mcp.ServerConfig.EntryLinks).
+	EntryLinks(server string) bool
 	// ToolTitle is a tool's human-readable name from its server, empty when it
 	// gave none.
 	ToolTitle(name string) string
