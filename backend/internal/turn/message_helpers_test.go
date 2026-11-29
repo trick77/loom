@@ -226,6 +226,23 @@ func TestBuildHistoryNotesEarlierSources(t *testing.T) {
 	}
 }
 
+// A markdown link whose title is only digits, [21](https://…), is a link and
+// puts no citation on [21]: the real [1] still orders first.
+func TestEarlierSourcesIgnoresDigitTitledLink(t *testing.T) {
+	cites, _ := json.Marshal([]Citation{
+		{Index: 21, URL: "https://x.example/a"},
+		{Index: 1, URL: "https://x.example/b"},
+	})
+	history := buildHistory("sys", []chat.Message{
+		{Role: chat.RoleAssistant, Content: "See [21](https://x.example/a) and the run [1].", Citations: cites},
+	}, chat.Message{Content: "next"}, nil)
+	lines := strings.Split(history[len(history)-1].Content, "\n")[3:]
+	last := strings.TrimSuffix(lines[len(lines)-1], "]")
+	if len(lines) != 2 || lines[0] != "- https://x.example/b" || last != "- https://x.example/a" {
+		t.Fatalf("note lines = %q, want the real [1] before the digit-titled link", lines)
+	}
+}
+
 func TestMessageMetricsWithCost_ContextTokensFromFinalCallNotAccumulator(t *testing.T) {
 	result := llm.StreamResult{
 		Model: "some-model",

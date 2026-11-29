@@ -1,9 +1,15 @@
 package turn
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // truncationEllipsis marks a cut in text shown to the model or the user.
 const truncationEllipsis = "…"
+
+// lineBackoffBytes is how far a head cut steps back to end on a whole line.
+const lineBackoffBytes = 512
 
 // truncateBytesOnRuneBoundary keeps at most max bytes from the start of s,
 // never splitting a multi-byte character. It is the one primitive every
@@ -21,6 +27,25 @@ func truncateBytesOnRuneBoundary(s string, max int) string {
 		cut--
 	}
 	return s[:cut]
+}
+
+// truncateBytesOnLineBoundary is truncateBytesOnRuneBoundary that ends on a
+// line end when one lies within the last lineBackoffBytes of the kept part:
+// a list line (a markdown link) is then never cut in half, and a long
+// paragraph loses at most that much.
+func truncateBytesOnLineBoundary(s string, max int) string {
+	cut := truncateBytesOnRuneBoundary(s, max)
+	if len(cut) == len(s) {
+		return cut
+	}
+	floor := len(cut) - lineBackoffBytes
+	if floor < 0 {
+		floor = 0
+	}
+	if nl := strings.LastIndexByte(cut, '\n'); nl >= floor {
+		return cut[:nl]
+	}
+	return cut
 }
 
 // truncateTailToBytes keeps the END of s within byteBudget bytes, prefixed

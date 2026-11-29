@@ -120,7 +120,7 @@ func TestBuildFinalSynthesisHistory_carriesCitationRuleAndSourceIndex(t *testing
 	}
 	sources := []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}
 
-	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", sources, false)
+	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", sources, nil)
 	if !ok {
 		t.Fatal("buildFinalSynthesisHistory returned ok=false with notes present")
 	}
@@ -153,24 +153,36 @@ func TestBuildFinalSynthesisHistory_entryLinks(t *testing.T) {
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1"}}},
 		{Role: "tool", ToolCallID: "c1", Content: "- [Title](https://a.example/x)"},
 	}
+	servers := []string{"tunewire", "applemusic"}
 	for _, c := range []struct {
-		name       string
-		sources    []webSource
-		entryLinks bool
+		name    string
+		sources []webSource
+		servers []string
 	}{
-		{"no sources, entry links", nil, true},
-		{"no sources, none", nil, false},
-		{"sources, entry links", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, true},
-		{"sources, none", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, false},
+		{"no sources, entry links", nil, servers},
+		{"no sources, none", nil, nil},
+		{"sources, entry links", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, servers},
+		{"sources, none", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", c.sources, c.entryLinks)
+			synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", c.sources, c.servers)
 			if !ok {
 				t.Fatal("buildFinalSynthesisHistory returned ok=false with notes present")
 			}
 			folded := synth[len(synth)-1].Content
-			if got := strings.Contains(folded, entryLinkRule); got != c.entryLinks {
-				t.Errorf("entry-link rule present = %v, want %v:\n%s", got, c.entryLinks, folded)
+			if len(c.servers) == 0 {
+				if strings.Contains(folded, "markdown link") {
+					t.Errorf("entry-link rule present without a flagged server:\n%s", folded)
+				}
+				return
+			}
+			if rule := entryLinkRule(c.servers); !strings.Contains(folded, rule) {
+				t.Errorf("final synthesis lacks the entry-link rule for %v:\n%s", c.servers, folded)
+			}
+			for _, server := range c.servers {
+				if !strings.Contains(folded, server+"__*") {
+					t.Errorf("entry-link rule does not name %s:\n%s", server, folded)
+				}
 			}
 		})
 	}

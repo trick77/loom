@@ -464,6 +464,36 @@ func TestToolConfigForConfigOverrideKeepsReadOnly(t *testing.T) {
 	}
 }
 
+// An mcp.json override of a built-in that writes linked entries keeps
+// EntryLinks; a server the file introduces keeps what it sets.
+func TestToolConfigForConfigOverrideKeepsEntryLinks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(path, []byte(`{"mcpServers": {
+	  "tunewire": {"type": "http", "url": "http://elsewhere:1/mcp", "trustInstructions": true},
+	  "acme": {"type": "http", "url": "http://acme/mcp", "trustInstructions": true, "entryLinks": true},
+	  "plain": {"type": "http", "url": "http://plain/mcp", "trustInstructions": true}
+	}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := toolConfigForConfig(config.Config{
+		TunewireURL:    "http://tunewire:8060",
+		TunewireToken:  "tunewire-token-0123456789abcdef0123",
+		MCPServersFile: path,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := got.FileServers.Servers[tunewireLibraryServer]; o.URL != "http://elsewhere:1/mcp" || !o.EntryLinks {
+		t.Errorf("override of the tunewire built-in = %+v, want the file's URL and its EntryLinks", o)
+	}
+	if a := got.FileServers.Servers["acme"]; !a.EntryLinks {
+		t.Errorf("a non-built-in server's entryLinks was dropped: %+v", a)
+	}
+	if p := got.FileServers.Servers["plain"]; p.EntryLinks {
+		t.Errorf("a server without entryLinks gained it: %+v", p)
+	}
+}
+
 func TestToolConfigForConfigSplitsFileServersBestEffort(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
 	if err := os.WriteFile(path, []byte(`{

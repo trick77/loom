@@ -278,8 +278,13 @@ func earlierSourcesNote(messages []chat.Message) string {
 			continue
 		}
 		marked := map[int]bool{}
-		for _, g := range citedMarker.FindAllStringSubmatch(m.Content, -1) {
-			if n, err := strconv.Atoi(g[1]); err == nil {
+		for _, g := range citedMarker.FindAllStringSubmatchIndex(m.Content, -1) {
+			// A markdown link's title "[21](https://…)" is a link, not a
+			// citation: skip a marker directly followed by "(".
+			if end := g[1]; end < len(m.Content) && m.Content[end] == '(' {
+				continue
+			}
+			if n, err := strconv.Atoi(m.Content[g[2]:g[3]]); err == nil {
 				marked[n] = true
 			}
 		}
