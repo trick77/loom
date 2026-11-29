@@ -69,6 +69,14 @@ func TestClassifyImageIntent_multilingualEval(t *testing.T) {
 		// --- an illustration with text stays an image ---
 		{msg: "mach ein Poster fürs Sommerfest", wantAction: ImageIntentCreate},
 		{msg: "create an infographic about recycling for the school hallway", wantAction: ImageIntentCreate},
+		// --- looking at or looking up a place is not an image ---
+		{msg: "Can you visit bay harbor (where dexter lived)? not the appartment but maybe the area?", wantAction: ImageIntentNone}, //nolint:misspell // the message as it was typed
+		{msg: "what does the area around the old port of Marseille look like?", wantAction: ImageIntentNone},
+		{msg: "schau dir mal das Quartier Lorraine in Bern an", wantAction: ImageIntentNone},
+		{msg: "tell me about the neighbourhood where the show was filmed", wantAction: ImageIntentNone},
+		// --- the same place, asked for as a picture, stays an image ---
+		{msg: "mal mir Bay Harbor bei Sonnenuntergang", wantAction: ImageIntentCreate},
+		{msg: "draw the waterfront of Bay Harbor at dusk", wantAction: ImageIntentCreate},
 	}
 
 	for _, tc := range cases {

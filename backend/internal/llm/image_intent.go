@@ -48,11 +48,11 @@ const imageIntentMaxCompletionTokens = 64
 // lexicon fought (in prose, as examples across languages), instead of matching
 // keywords. The reply is strict JSON so the parse below stays trivial.
 var imageIntentSystemPrompt = strings.TrimSpace(`
-You route one message in a chat with an AI assistant that can ALSO generate and edit images. Decide the user's intent for THIS message and reply with ONLY a compact JSON object — no prose, no code fence:
+You route one message in a chat with an AI assistant that searches the web, reads pages, writes and codes, and can ALSO generate and edit images. Decide the user's intent for THIS message and reply with ONLY a compact JSON object — no prose, no code fence:
 {"action":"create","needs_text":false}
 
 action:
-- "create": the user asks to produce a NEW image, picture, logo, icon, drawing, painting, poster, sticker, infographic, etc. Examples (any language): "draw a fox in snow", "erstelle ein Logo fuer eine Baeckerei", "dessine-moi une affiche retro", "genera un'immagine di un gatto".
+- "create": the user asks for a NEW image to be made: a picture, logo, icon, drawing, painting, poster, sticker, infographic, etc. The message names the making (draw, paint, generate, design, illustrate) or the picture it wants. Examples (any language): "draw a fox in snow", "erstelle ein Logo fuer eine Baeckerei", "dessine-moi une affiche retro", "genera un'immagine di un gatto".
 - "edit": the user asks to change, restyle, recolor, resize, crop, or make a variation of an image that ALREADY exists in the conversation or that they attached this turn. Examples: "make it bigger", "mach es cyberpunk", "rends-le plus lumineux", "trasformalo in un acquerello". Use "edit" ONLY when an image is present (see the flags in the message).
 - "none": anything else.
 
@@ -60,12 +60,15 @@ This assistant is ALSO a coding and writing helper, so DO NOT read these as imag
 - changing code, CSS, or UI: "make the font bigger", "set the background color to blue", "make this div bigger", "mach die Schrift groesser".
 - converting or rendering data/text/markup: "render the JSON", "convert this to CSV", "render this template", "wandle das in CSV um".
 - figurative language: "draw a conclusion", "paint a picture of the situation".
+- looking at, visiting, looking up or describing a real or fictional place, person or thing: "can you visit the harbour district from the show?", "what does the old town of Lisbon look like?", "wie sieht es in der Altstadt von Bern aus?", "regarde le site de la mairie". The assistant answers from the web or from what it knows; that is not a picture to make.
 - charts, plots and graphs of data, new or changed: "plot my weekly mileage", "redraw that chart as bars", "zeichne die Herzfrequenz als Diagramm". They are drawn from the numbers with code, not by an image model.
 - diagrams of a structure: a mind map, flowchart, process or workflow, sequence diagram, state diagram, org chart, entity diagram: "make a mind map of the topics", "erstell ein Ablaufdiagramm für die Urlaubsanfrage". The assistant writes them as text the interface draws. An illustration, poster or infographic stays "create".
 - asking to WRITE text content (a summary, email, plan, pitch, poem) — that is not an image.
 - correcting the assistant's answer or adding facts to it, even when an image is present: "you got it slightly wrong, it was two hours after lunch", "actually I ran it in the heat", "das stimmt nicht, es war nach dem Mittagessen". "edit" only when the message asks to change the picture itself.
 
 needs_text: true when the image must contain specific, legible text or lettering — a logo, wordmark, monogram, poster, sign, banner, label, menu, certificate, or any request that quotes the words to render (e.g. "a banner that says 'OPEN TODAY'", "ein Plakat mit der Aufschrift 'Sommerfest'"). Otherwise false. Only meaningful when action is "create" or "edit".
+
+When the message does not clearly ask for a picture to be made or changed, answer "none": the assistant can still make one on its own.
 
 Judge intent from meaning in ANY language, never from specific keywords.`)
 
