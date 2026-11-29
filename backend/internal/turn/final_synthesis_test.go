@@ -120,7 +120,7 @@ func TestBuildFinalSynthesisHistory_carriesCitationRuleAndSourceIndex(t *testing
 	}
 	sources := []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}
 
-	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", sources)
+	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", sources, false)
 	if !ok {
 		t.Fatal("buildFinalSynthesisHistory returned ok=false with notes present")
 	}
@@ -141,6 +141,38 @@ func TestBuildFinalSynthesisHistory_carriesCitationRuleAndSourceIndex(t *testing
 	}
 	if !strings.Contains(folded, "note body") {
 		t.Errorf("folded turn lost the research notes:\n%s", folded)
+	}
+}
+
+// The entry-link rule rides the forced final answer only when a server whose
+// results carry entry links was offered this turn, with or without sources.
+func TestBuildFinalSynthesisHistory_entryLinks(t *testing.T) {
+	history := []llm.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "question"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1"}}},
+		{Role: "tool", ToolCallID: "c1", Content: "- [Title](https://a.example/x)"},
+	}
+	for _, c := range []struct {
+		name       string
+		sources    []webSource
+		entryLinks bool
+	}{
+		{"no sources, entry links", nil, true},
+		{"no sources, none", nil, false},
+		{"sources, entry links", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, true},
+		{"sources, none", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", c.sources, c.entryLinks)
+			if !ok {
+				t.Fatal("buildFinalSynthesisHistory returned ok=false with notes present")
+			}
+			folded := synth[len(synth)-1].Content
+			if got := strings.Contains(folded, entryLinkRule); got != c.entryLinks {
+				t.Errorf("entry-link rule present = %v, want %v:\n%s", got, c.entryLinks, folded)
+			}
+		})
 	}
 }
 

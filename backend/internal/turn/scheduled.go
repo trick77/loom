@@ -139,12 +139,23 @@ func (t *Run) searchCapped(name string) bool {
 }
 
 // capScheduledOutput bounds a scheduled run's raw tool output before its
-// sources are numbered, so no [n] points into a cut-off tail.
+// sources are numbered, so no [n] points into a cut-off tail. It cuts on a
+// line boundary when one lies in the second half of the budget, so a markdown
+// link [title](url) is never cut in half; otherwise it cuts on a rune boundary.
 func (t *Run) capScheduledOutput(output string) string {
 	if t.scheduled == nil || len(output) <= scheduledToolResultBytes {
 		return output
 	}
-	return truncateBytesOnRuneBoundary(output, scheduledToolResultBytes-len(truncationEllipsis)) + truncationEllipsis
+	// Room for the "\n…" the cut adds back.
+	budget := scheduledToolResultBytes - len("\n"+truncationEllipsis)
+	cut := truncateBytesOnRuneBoundary(output, budget)
+	// Back off to the last newline inside the kept part, but only when it sits
+	// past the first half of the budget: a newline too early would drop most of
+	// what fits.
+	if nl := strings.LastIndexByte(cut, '\n'); nl >= budget/2 {
+		cut = cut[:nl]
+	}
+	return cut + "\n" + truncationEllipsis
 }
 
 // scheduledRunPrompt tells the model it runs unattended.

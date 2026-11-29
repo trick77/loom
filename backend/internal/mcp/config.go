@@ -63,6 +63,11 @@ type ServerConfig struct {
 	// prompt while its tools are offered. Off by default: a third-party server
 	// could change them at any refresh.
 	TrustInstructions bool `json:"trustInstructions"`
+	// EntryLinks says the server's results write each entry as a markdown link
+	// on its title ([title](url)): the model keeps that link where it names the
+	// entry, instead of loom's rule against writing a source's URL. Only with
+	// TrustInstructions: a third-party server's links are outside text.
+	EntryLinks bool `json:"entryLinks"`
 	// Artifacts lets the server's images and documents (blob resources)
 	// become artifacts in the caller's volume, and its replies grow to fit
 	// one (maxArtifactRPCBytes).
@@ -168,6 +173,7 @@ func TunewireLibraryServerConfig(baseURL, token string, users []string) ServerCo
 		Users:             users,
 		PerUser:           true,
 		TrustInstructions: true,
+		EntryLinks:        true,
 		BuiltIn:           true,
 		ReadOnly:          true,
 		Categories:        tunewireLibraryCategories(),
@@ -191,6 +197,7 @@ func TunewireCatalogServerConfig(baseURL, token string) ServerConfig {
 		URL:               strings.TrimRight(baseURL, "/") + "/mcp/catalog",
 		Headers:           map[string]string{"Authorization": "Bearer " + token},
 		TrustInstructions: true,
+		EntryLinks:        true,
 		BuiltIn:           true,
 		ReadOnly:          true,
 		// Gated like the library: it was ungated ("a song can come up in any

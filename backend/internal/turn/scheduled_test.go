@@ -106,3 +106,41 @@ func TestDropAnswerImagesCleansReasoning(t *testing.T) {
 		t.Fatalf("text block = %q", got)
 	}
 }
+
+// A scheduled run's output cap must never cut a markdown link in half: the cut
+// backs off to the last newline so every kept entry stays whole.
+func TestCapScheduledOutputKeepsWholeLines(t *testing.T) {
+	line := "- [Title n — Artist](https://music.apple.com/ch/album/some-long-slug/1234567890?i=1234567890) · Album · 3:21"
+	var b strings.Builder
+	for i := 0; i < 200; i++ {
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+	output := b.String()
+	if len(output) <= scheduledToolResultBytes {
+		t.Fatalf("test output (%d bytes) does not exceed the cap %d", len(output), scheduledToolResultBytes)
+	}
+
+	run := &Run{scheduled: &ScheduledRun{}}
+	got := run.capScheduledOutput(output)
+
+	if len(got) > scheduledToolResultBytes {
+		t.Fatalf("len(capped) = %d, over the cap %d", len(got), scheduledToolResultBytes)
+	}
+	if !strings.HasSuffix(got, "\n"+truncationEllipsis) {
+		t.Fatalf("capped output does not end with a newline + %q: %q", truncationEllipsis, got[max(0, len(got)-20):])
+	}
+	inputLines := map[string]bool{}
+	for _, l := range strings.Split(output, "\n") {
+		inputLines[l] = true
+	}
+	gotLines := strings.Split(got, "\n")
+	for i, l := range gotLines {
+		if i == len(gotLines)-1 && l == truncationEllipsis {
+			continue
+		}
+		if !inputLines[l] {
+			t.Errorf("kept line %d is not a whole input line: %q", i, l)
+		}
+	}
+}

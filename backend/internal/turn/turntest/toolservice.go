@@ -42,6 +42,9 @@ type ToolService struct {
 	Users map[string][]string
 	// Instructions are the servers' guidance, by server name.
 	Instructions map[string]string
+	// EntryLinksByServer marks servers (by name) whose results carry markdown
+	// links to keep on their entries (mirrors mcp.ServerConfig.EntryLinks).
+	EntryLinksByServer map[string]bool
 	// Titles are the tools' human-readable names, by exposed tool name.
 	Titles map[string]string
 	// ToolCategories optionally tags an exposed tool name with the categories its
@@ -164,6 +167,11 @@ func (f ToolService) ToolTitle(name string) string {
 // ServerInstructions implements turn.ToolService.
 func (f ToolService) ServerInstructions(server string) string {
 	return f.Instructions[server]
+}
+
+// EntryLinks implements turn.ToolService: a server marked in EntryLinksByServer.
+func (f ToolService) EntryLinks(server string) bool {
+	return f.EntryLinksByServer[server]
 }
 
 // MakesArtifacts implements turn.ToolService: a server listed in Artifacts.
