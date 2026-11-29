@@ -14,11 +14,16 @@ var escapedTitle = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`, `<`, `\<
 // would end the link early.
 var escapedURL = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29")
 
+// linkURL is the URL an entry's link writes as its destination. A source
+// carries these same bytes: the UI gives an entry its footnote and drawer
+// card only when the source's URL equals the link's exactly.
+func linkURL(url string) string { return escapedURL.Replace(url) }
+
 // link writes title as a markdown link to url. \ [ ] in the title are
 // escaped and ( ) and spaces in the url percent-encoded, so neither can end
-// the link early.
+// the link early. A source for the same entry takes its URL from linkURL.
 func link(title, url string) string {
-	return "[" + plain(title) + "](" + escapedURL.Replace(url) + ")"
+	return "[" + plain(title) + "](" + linkURL(url) + ")"
 }
 
 // plain escapes the outside text written beside a link — a description, an
@@ -52,4 +57,13 @@ func trackURL(t applemusic.Track, storefront string) string {
 		return t.URL
 	}
 	return applemusic.SearchURL(storefront, searchTerm(t.Name, t.Artist))
+}
+
+// trackTitle is a playlist track's title as its line shows it: its name, and
+// the artist when there is one.
+func trackTitle(t applemusic.Track) string {
+	if t.Artist == "" {
+		return t.Name
+	}
+	return t.Name + " — " + t.Artist
 }

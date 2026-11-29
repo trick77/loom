@@ -481,6 +481,27 @@ func callTool(t *testing.T, h http.Handler, path, name, args string) (string, ma
 	return text, r.Result.StructuredContent
 }
 
+// linkDestination matches a markdown link's destination: escaped, it holds no
+// space or parenthesis.
+var linkDestination = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+
+// assertSourcesLinked fails unless every source URL occurs verbatim as a link
+// destination in the text: the UI matches a source to its entry by exact URL,
+// and a mismatch leaves the entry without its footnote and drawer card.
+func assertSourcesLinked(t *testing.T, what, text string, sc map[string]any) {
+	t.Helper()
+	destinations := map[string]bool{}
+	for _, m := range linkDestination.FindAllStringSubmatch(text, -1) {
+		destinations[m[1]] = true
+	}
+	for _, s := range sources(sc) {
+		u, _ := s["url"].(string)
+		if u == "" || !destinations[u] {
+			t.Errorf("%s: source %q is no link destination in the answer", what, u)
+		}
+	}
+}
+
 func TestLibraryTools(t *testing.T) {
 	svc, api, _ := newTestService(t)
 	h := newServer(config{token: testToken}, svc, "test")
@@ -719,6 +740,91 @@ func TestGetPlaylist_trackLinks(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+// get_playlist's sources are the playlist and every track line it shows: the
+// UI gives a linked entry its footnote only from a source with exactly that
+// URL.
+func TestGetPlaylist_sourcesPerTrack(t *testing.T) {
+	_, api, h := connected(t)
+	tracks := func(n int) []applemusic.Track {
+		out := make([]applemusic.Track, 0, n)
+		for i := range n {
+			out = append(out, applemusic.Track{Name: fmt.Sprintf("Song %d", i), Artist: "Band",
+				URL: fmt.Sprintf("https://music.apple.com/ch/song/%d", i)})
+		}
+		return out
+	}
+	api.tracks["p.1"] = tracks(30)
+	text, sc := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	s := sources(sc)
+	if len(s) != 31 {
+		t.Fatalf("%d sources, want the playlist and its 30 tracks: %v", len(s), s)
+	}
+	if s[0]["url"] != "https://music.apple.com/library/playlist/p.1" || s[0]["title"] != "Road Trip" || s[0]["label"] != label {
+		t.Errorf("playlist source: %v", s[0])
+	}
+	for i, src := range s[1:] {
+		if want := fmt.Sprintf("https://music.apple.com/ch/song/%d", i); src["url"] != want {
+			t.Fatalf("source %d = %v, want %q", i+1, src, want)
+		}
+		if want := fmt.Sprintf("Song %d — Band", i); src["title"] != want {
+			t.Errorf("source %d title = %v, want %q", i+1, src["title"], want)
+		}
+	}
+	assertSourcesLinked(t, "get_playlist", text, sc)
+
+	// from reads on: only the tracks written in this part are sources.
+	_, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":11}`)
+	if s = sources(sc); len(s) != 21 || s[1]["url"] != "https://music.apple.com/ch/song/10" {
+		t.Errorf("from=11: %d sources, first track %v", len(s), s[1]["url"])
+	}
+
+	// A track Apple gave no catalog page for has only the search fallback: no
+	// source, like every entry without a link of its own.
+	api.tracks["p.1"] = []applemusic.Track{
+		{Name: "Song", Artist: "Band", URL: "https://music.apple.com/ch/song/1"},
+		{Name: "Own Rip", Artist: "Me"},
+	}
+	_, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	if s = sources(sc); len(s) != 2 || s[1]["url"] != "https://music.apple.com/ch/song/1" {
+		t.Errorf("a track without its own link: %v", s)
+	}
+
+	// Long list: one source per track up to maxSources in total, the playlist
+	// first, and the text stays under the budget.
+	api.tracks["p.1"] = tracks(150)
+	text, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	if s = sources(sc); len(s) != maxSources || s[maxSources-1]["url"] != fmt.Sprintf("https://music.apple.com/ch/song/%d", maxSources-2) {
+		t.Errorf("%d sources, want %d, last %v", len(s), maxSources, s[len(s)-1])
+	}
+	if len(text) > trackTextBudget+200 {
+		t.Errorf("%d bytes of text", len(text))
+	}
+	assertSourcesLinked(t, "get_playlist (150 tracks)", text, sc)
+}
+
+// A source's URL is its link's destination byte for byte — spaces and
+// parentheses included: the UI compares the two exactly.
+func TestResults_sourceURLsMatchTheirLinks(t *testing.T) {
+	_, api, h := connected(t)
+	fancy := "https://music.apple.com/ch/album/x-(deluxe) y/1?i=2"
+	escaped := "https://music.apple.com/ch/album/x-%28deluxe%29%20y/1?i=2"
+	api.tracks["p.1"] = []applemusic.Track{{Name: "Song", Artist: "Band", URL: fancy}}
+	api.recent = []applemusic.Item{{Kind: "song", Name: "Played", Artist: "Band", URL: fancy}}
+	api.items = []applemusic.Item{{Kind: "album", Name: "Deluxe", Artist: "Band", URL: fancy}}
+	for _, call := range []struct{ path, name, args string }{
+		{"/mcp/library", "recently_played", `{}`},
+		{"/mcp/catalog", "search_catalog", `{"query":"deluxe"}`},
+		{"/mcp/library", "get_playlist", `{"playlist":"p.1"}`},
+		{"/mcp/library", "list_playlists", `{}`},
+	} {
+		text, sc := callTool(t, h, call.path, call.name, call.args)
+		assertSourcesLinked(t, call.name, text, sc)
+		if call.name != "list_playlists" && !strings.Contains(text, "]("+escaped+")") {
+			t.Errorf("%s: the link destination is not escaped: %s", call.name, text)
 		}
 	}
 }
