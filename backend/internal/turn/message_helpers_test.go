@@ -226,20 +226,37 @@ func TestBuildHistoryNotesEarlierSources(t *testing.T) {
 	}
 }
 
-// A markdown link whose title is only digits, [21](https://…), is a link and
-// puts no citation on [21]: the real [1] still orders first.
-func TestEarlierSourcesIgnoresDigitTitledLink(t *testing.T) {
+// Only an http(s) or "<…>" link target makes a "[n]" a link title: a bare
+// "[3](2024 reissue)" stays a citation marker.
+func TestEarlierSourcesMarkerVersusLink(t *testing.T) {
 	cites, _ := json.Marshal([]Citation{
-		{Index: 21, URL: "https://x.example/a"},
+		{Index: 3, URL: "https://x.example/a"},
 		{Index: 1, URL: "https://x.example/b"},
 	})
-	history := buildHistory("sys", []chat.Message{
-		{Role: chat.RoleAssistant, Content: "See [21](https://x.example/a) and the run [1].", Citations: cites},
-	}, chat.Message{Content: "next"}, nil)
-	lines := strings.Split(history[len(history)-1].Content, "\n")[3:]
-	last := strings.TrimSuffix(lines[len(lines)-1], "]")
-	if len(lines) != 2 || lines[0] != "- https://x.example/b" || last != "- https://x.example/a" {
-		t.Fatalf("note lines = %q, want the real [1] before the digit-titled link", lines)
+	lines := func(content string) []string {
+		history := buildHistory("sys", []chat.Message{
+			{Role: chat.RoleAssistant, Content: content, Citations: cites},
+		}, chat.Message{Content: "next"}, nil)
+		got := strings.Split(history[len(history)-1].Content, "\n")[3:]
+		got[len(got)-1] = strings.TrimSuffix(got[len(got)-1], "]")
+		return got
+	}
+	// An http(s) link title is not a citation: only [1] was cited, so it
+	// orders first.
+	if got := lines("See [3](https://x.example/a) and the run [1]."); len(got) != 2 ||
+		got[0] != "- https://x.example/b" || got[1] != "- https://x.example/a" {
+		t.Fatalf("an http link title was counted as a citation: %q", got)
+	}
+	// "<…>" is a link target too.
+	if got := lines("See [3](<https://x.example/a>) and the run [1]."); len(got) != 2 ||
+		got[0] != "- https://x.example/b" || got[1] != "- https://x.example/a" {
+		t.Fatalf("an angle link title was counted as a citation: %q", got)
+	}
+	// A bare bracketed year is not a link target: [3] stays a marker and
+	// orders first.
+	if got := lines("See [3](2024 reissue) and the run [1]."); len(got) != 2 ||
+		got[0] != "- https://x.example/a" || got[1] != "- https://x.example/b" {
+		t.Fatalf("a bracketed year stopped being a marker: %q", got)
 	}
 }
 

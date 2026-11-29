@@ -166,7 +166,7 @@ func fetchBrowserFallback(ctx context.Context, t *Run, arguments map[string]any,
 	// The requested fetch URL is the source; annotate the rendered snapshot with
 	// its [n] marker so the model cites it inline like any other web source.
 	if reg == nil {
-		return capToolOutput(t.capScheduledOutput(snapshot)), true
+		return capToolOutput(t.capScheduledOutput(obscuraSnapshotToolName, snapshot)), true
 	}
-	return capToolOutput(prependURLSource(url, t.capScheduledOutput(snapshot), reg)), true
+	return capToolOutput(prependURLSource(url, t.capScheduledOutput(obscuraSnapshotToolName, snapshot), reg)), true
 }

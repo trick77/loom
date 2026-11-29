@@ -154,7 +154,7 @@ func (t *Run) finishToolText(ctx context.Context, call llm.ToolCall, round int, 
 	if reg != nil {
 		before = reg.len()
 	}
-	relabeled := t.e.relabelWebToolOutput(call.Function.Name, arguments, t.capScheduledOutput(output), run.sources, reg)
+	relabeled := t.e.relabelWebToolOutput(call.Function.Name, arguments, t.capScheduledOutput(call.Function.Name, output), run.sources, reg)
 	sources := run.sources
 	if len(sources) == 0 && reg != nil {
 		for _, s := range reg.all()[before:] {

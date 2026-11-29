@@ -313,7 +313,10 @@ const maxTeaserLength = 160
 
 var (
 	teaserListMark = regexp.MustCompile(`^(?:[-*+>]\s+|\d+[.)]\s+)+`)
-	teaserLink     = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	// teaserLink takes a link's text, escapes and all: a title may hold
+	// escaped brackets ("\[Remastered\]"), which the kept title unescapes.
+	teaserLink     = regexp.MustCompile(`\[((?:\\.|[^\]\\])+)\]\([^)]*\)`)
+	teaserUnescape = strings.NewReplacer(`\[`, "[", `\]`, "]", `\\`, `\`)
 	teaserCitation = regexp.MustCompile(`\s*\[\d+\]`)
 	teaserMarks    = strings.NewReplacer("**", "", "__", "", "`", "")
 )
@@ -352,7 +355,12 @@ func plainTeaserLine(line string) string {
 // within max runes with an ellipsis.
 func PlainLine(line string, max int) string {
 	line = teaserListMark.ReplaceAllString(strings.TrimSpace(line), "")
-	line = teaserLink.ReplaceAllString(line, "$1")
+	line = teaserLink.ReplaceAllStringFunc(line, func(match string) string {
+		if sub := teaserLink.FindStringSubmatch(match); sub != nil {
+			return teaserUnescape.Replace(sub[1])
+		}
+		return match
+	})
 	line = teaserCitation.ReplaceAllString(line, "")
 	line = strings.Join(strings.Fields(teaserMarks.Replace(line)), " ")
 	r := []rune(line)

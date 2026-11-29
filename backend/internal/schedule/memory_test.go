@@ -179,10 +179,11 @@ func TestLastRunNote(t *testing.T) {
 
 func TestTeaser(t *testing.T) {
 	for in, want := range map[string]string{
-		"## Starship\n\nFlight 12 slipped to 15 Nov [1].":                     "Flight 12 slipped to 15 Nov.",
-		"Here is what I found this week:\n\n- **Flight 12**  slipped [1][2].": "Flight 12 slipped.",
-		"1. [Dune](https://arena.ch/dune) opens 17 Dec [3]":                   "Dune opens 17 Dec",
-		"| Film | Date |\n|---|---|\n\n-5% on the RTX 5090 [1]":               "-5% on the RTX 5090",
+		"## Starship\n\nFlight 12 slipped to 15 Nov [1].":                        "Flight 12 slipped to 15 Nov.",
+		"Here is what I found this week:\n\n- **Flight 12**  slipped [1][2].":    "Flight 12 slipped.",
+		"1. [Dune](https://arena.ch/dune) opens 17 Dec [3]":                      "Dune opens 17 Dec",
+		`- [Song \[Remastered 2011\] — Band](https://music.apple.com/ch/song/1)`: "Song [Remastered 2011] — Band",
+		"| Film | Date |\n|---|---|\n\n-5% on the RTX 5090 [1]":                  "-5% on the RTX 5090",
 		"## Nothing to report": "Nothing to report",
 		"":                     "",
 	} {
