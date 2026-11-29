@@ -38,33 +38,73 @@ func TestAnalysis_leadInAcrossSports(t *testing.T) {
 	if strings.Contains(r.Text, "Older ride") {
 		t.Error("more than the last 2")
 	}
-	if strings.Contains(r.Text, "this vs the recent same-sport") {
-		t.Error("a side-by-side without a run in the lead-in")
+	// The swim yesterday is compared too, by the figures both sports have;
+	// the ride 13 days back is no column (a week back weighs little).
+	for _, want := range []string{
+		"this vs the ones above within 7 days (each cell: theirs, then this one's change against it; " +
+			"another sport: time, load and relative effort, its heart rate without a change):\n  metric | this | [2] Swim\n",
+		"  Moving time | 25:00 | 40:00 (this -38 %)\n",
+		// A swim's heart rate runs lower for the same effort: no change.
+		"  Avg HR | 140 bpm | 140 bpm\n",
+	} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("lacks %q:\n%s", want, r.Text)
+		}
+	}
+	// A pace is no figure to set against a swim's.
+	if strings.Contains(r.Text, "Avg pace | 5:33 /km | other sport") {
+		t.Errorf("a row with nothing to compare:\n%s", r.Text)
 	}
 	if len(r.Sources) != 3 || r.Sources[1]["url"] != "https://www.strava.com/activities/2" {
 		t.Errorf("sources = %v", r.Sources)
 	}
 }
 
-// The side-by-side keeps indoor apart (as the baseline does) and leaves out
-// a same-sport session over a week back.
-func TestAnalysis_leadInSideBySideScope(t *testing.T) {
+// A run yesterday and a swim the day before: both are columns, the run with
+// every figure, the swim with the shared ones.
+func TestAnalysis_leadInRunAndSwim(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 250)
+	f.addActivity(1, 1, "Today", "Run", local(2026, 11, 3, 8), nil, map[string]any{"average_speed": 3.0,
+		"device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0, "suffer_score": 50.0})
+	f.addActivity(1, 2, "Yesterday", "Run", local(2026, 11, 2, 8), nil, map[string]any{"average_speed": 3.3,
+		"device_watts": false, "weighted_average_watts": 0.0, "average_watts": 0.0})
+	f.addActivity(1, 3, "Pool", "Swim", local(2026, 11, 1, 18), nil, map[string]any{"average_speed": 0.9, "distance": 2000.0,
+		"moving_time": 3000, "suffer_score": 35.0, "device_watts": false, "weighted_average_watts": 0.0, "average_heartrate": 126.0})
+	_, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
+	for _, want := range []string{
+		"metric | this | [2] Run | [3] Swim\n",
+		"  Avg pace | 5:33 /km | 5:03 /km (this +10 %, worse) | other sport\n",
+		"  Moving time | 25:00 | 25:00 (this ±0 %) | 50:00 (this -50 %)\n",
+		"  Avg HR | 140 bpm | 140 bpm (this ±0 %) | 126 bpm\n",
+		"  Relative effort | 50 | n/a | 35 (this +43 %)\n",
+	} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("lacks %q:\n%s", want, r.Text)
+		}
+	}
+}
+
+// Indoor is another sport here unless mixed (as in the baseline): a Zwift
+// ride gets the shared figures, with mix_indoor every one.
+func TestAnalysis_leadInIndoor(t *testing.T) {
 	f := newFakeStrava(t)
 	f.addAthlete(1, "Anna", "code-a", 250)
 	f.addActivity(1, 1, "Today", "Ride", local(2026, 11, 3, 9), nil, nil)
 	f.addActivity(1, 2, "Zwift", "VirtualRide", local(2026, 11, 2, 18), nil, map[string]any{"trainer": true})
-	f.addActivity(1, 3, "Old ride", "Ride", local(2026, 10, 10, 9), nil, nil)
 	_, h, _ := newTestService(t, f)
 	connect(t, h, userA, "code-a")
 	r := callTool(t, h, userA, "activity_analysis", `{"id":1}`)
-	if !strings.Contains(r.Text, "· Zwift · VirtualRide") || !strings.Contains(r.Text, "· Old ride · Ride") {
-		t.Fatalf("lead-in rows missing:\n%s", r.Text)
+	if !strings.Contains(r.Text, "metric | this | [2] VirtualRide\n") || !strings.Contains(r.Text, "  Moving time | 25:00 | 25:00 (this ±0 %)\n") {
+		t.Errorf("the Zwift ride is not compared:\n%s", r.Text)
 	}
-	if strings.Contains(r.Text, "this vs the recent same-sport") {
-		t.Errorf("a side-by-side with an indoor or an old ride:\n%s", r.Text)
+	if strings.Contains(r.Text, "Distance | 10.0 km | 10.0 km (this") {
+		t.Errorf("an outdoor distance set against an indoor one:\n%s", r.Text)
 	}
-	if r := callTool(t, h, userA, "activity_analysis", `{"id":1,"mix_indoor":true}`); !strings.Contains(r.Text, "metric | this | [2]\n") {
-		t.Errorf("mix_indoor sets the Zwift ride beside it:\n%s", r.Text)
+	if r := callTool(t, h, userA, "activity_analysis", `{"id":1,"mix_indoor":true}`); !strings.Contains(r.Text, "  Distance | 10.0 km | 10.0 km (this ±0 %)\n") {
+		t.Errorf("mix_indoor compares every figure:\n%s", r.Text)
 	}
 }
 
@@ -92,7 +132,8 @@ func TestAnalysis_leadInBackToBack(t *testing.T) {
 		// The habit before today: yesterday after a 4-day gap, never back to back.
 		"rest in the window before it (any sport): median 4 d between active days; 0 of 2 the day after another",
 		// Today against yesterday and the one before, figure by figure.
-		"this vs the recent same-sport ones above (each cell: theirs, then this one's change against it):\n  metric | this | [2] | [3]\n",
+		// Only runs: no other-sport wording.
+		"this vs the ones above within 7 days (each cell: theirs, then this one's change against it):\n  metric | this | [2] Run | [3] Run\n",
 		// Pace changes as pace: slower is more, and worse.
 		"Avg pace | 5:33 /km | 5:03 /km (this +10 %, worse) | 5:33 /km (this ±0 %)",
 		"Avg HR | 140 bpm | 150 bpm (this -7 %) | 140 bpm (this ±0 %)",

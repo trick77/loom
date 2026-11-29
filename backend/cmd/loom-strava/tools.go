@@ -36,8 +36,9 @@ const instructions = "The user's own Strava data: profile, totals, activities, l
 	"starred segments. Read the numbers with these tools instead of estimating or guessing. Cite every activity " +
 	"you mention with its [n]. For one ride or run use activity_analysis: it compares the activity with the " +
 	"user's recent ones of the same sport. For the last or latest activity too: read it against the two sessions " +
-	"before it of any sport when one is within the past week (a swim the day before a run counts); one of the same " +
-	"sport gets a side-by-side table: compare with it figure by figure in the first answer, unasked. After a hard or " +
+	"before it of any sport when one is within the past week (a swim the day before a run counts). Each one of that " +
+	"week, whatever its sport, gets a column in the side-by-side table: compare with every one in the first answer, " +
+	"unasked (another sport by time, load and relative effort). After a hard or " +
 	"recent session a slower, weaker one is expected, all the more when back to back is unusual for the user (the " +
 	"rest line); say so before calling it a bad day. Sessions over a week back weigh little. For heart-rate zones, max or threshold heart rate use hr_zones; " +
 	"a tested value the user stated beats its estimate. Give numbers with their units, as returned. activity_analysis " +
