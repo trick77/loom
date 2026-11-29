@@ -140,7 +140,8 @@ func TestNewReleasesTool(t *testing.T) {
 	for _, want := range []string{
 		"New releases from the user's artists on Apple Music (ch storefront), last 30 days.",
 		"Artists picked: 5 artists, 2 by recent listening, 3 more artists from the library in library order (only its first 4 artists were read).",
-		"[1] Soon — Zeta · out 2026-11-20 (pre-release)\n[2] Fresh — Beta · released 2026-10-20\n",
+		"- [Soon — Zeta](https://music.apple.com/ch/album/s) · out 2026-11-20 (pre-release)\n" +
+			"- [Fresh — Beta](https://music.apple.com/ch/album/f) · released 2026-10-20\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)

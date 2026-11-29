@@ -47,7 +47,10 @@ func TestRecentlyPlayedTool(t *testing.T) {
 		{Kind: "song", Name: "Other", Artist: "Band", URL: "https://music.apple.com/ch/song/2"},
 	}
 	text, sc := callTool(t, h, "/mcp/library", "recently_played", `{"kind":"recent"}`)
-	if !strings.Contains(text, "newest first (3):\n[1] Song — Band · LP · 2026 · 3:45\n- Own Rip — Me\n[2] Other — Band\n") {
+	if !strings.Contains(text, "newest first (3):\n"+
+		"- [Song — Band](https://music.apple.com/ch/song/1) · LP · 2026 · 3:45\n"+
+		"- [Own Rip — Me](https://music.apple.com/ch/search?term=Own+Rip+Me)\n"+
+		"- [Other — Band](https://music.apple.com/ch/song/2)\n") {
 		t.Errorf("recent: %s", text)
 	}
 	if s := sources(sc); len(s) != 2 || s[0]["url"] != "https://music.apple.com/ch/song/1" || s[0]["image"] != "https://img/1.jpg" || s[1]["title"] != "Other — Band" {
@@ -61,7 +64,9 @@ func TestRecentlyPlayedTool(t *testing.T) {
 		{Kind: "album", Name: "LP", Artist: "Band", URL: "https://music.apple.com/ch/album/1"},
 		{Kind: "playlist", Name: "Hits", Artist: "Apple Music", URL: "https://music.apple.com/ch/playlist/pl.1"},
 	}
-	if text, _ := callTool(t, h, "/mcp/library", "recently_played", `{"kind":"heavy_rotation"}`); !strings.Contains(text, "(heavy rotation, 2):\n[1] album: LP — Band\n[2] playlist: Hits — Apple Music\n") {
+	if text, _ := callTool(t, h, "/mcp/library", "recently_played", `{"kind":"heavy_rotation"}`); !strings.Contains(text, "(heavy rotation, 2):\n"+
+		"- album: [LP — Band](https://music.apple.com/ch/album/1)\n"+
+		"- playlist: [Hits — Apple Music](https://music.apple.com/ch/playlist/pl.1)\n") {
 		t.Errorf("heavy: %s", text)
 	}
 
@@ -118,12 +123,12 @@ func TestNewMusicTool(t *testing.T) {
 	text, sc := callTool(t, h, "/mcp/library", "new_music", `{}`)
 	for _, want := range []string{
 		"New on Apple Music for the user (ch storefront).",
-		"[1] album: Added 0 — Band · added 2026-10-30\n",
-		"[10] album: Added 9 — Band",
+		"- album: [Added 0 — Band](https://music.apple.com/ch/album/a0) · added 2026-10-30\n",
+		"- album: [Added 9 — Band](https://music.apple.com/ch/album/a9)",
 		"… and 2 more; ask for section recently_added to see them.",
-		"Made for You — Updated Fridays:\n[11] playlist: New Music Mix — Apple Music\n",
-		"New Releases (8 of 9 listed):\n- album: Release 0 — Someone\n",
-		"Tracks in the user's New Music Mix:\n[12] Brand New — Band\n",
+		"Made for You — Updated Fridays:\n- playlist: [New Music Mix — Apple Music](https://music.apple.com/ch/playlist/pl.pm-1)\n",
+		"New Releases (8 of 9 listed):\n- album: [Release 0 — Someone](https://music.apple.com/ch/search?term=Release+0+Someone)\n",
+		"Tracks in the user's New Music Mix:\n- [Brand New — Band](https://music.apple.com/ch/song/n1)\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -244,7 +249,7 @@ func TestNewMusicTool_emptyAndErrors(t *testing.T) {
 
 // A long list stops at the text budget and says how much is left out.
 func TestListing_budget(t *testing.T) {
-	var l listing
+	l := listing{storefront: "ch"}
 	long := strings.Repeat("x", 1000)
 	for range 40 {
 		l.add(applemusic.Item{Kind: "song", Name: long}, false, "")
@@ -255,12 +260,81 @@ func TestListing_budget(t *testing.T) {
 	}
 }
 
+// itemLines are the result's entry lines, without the section and count
+// notes around them.
+func itemLines(text string) []string {
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if strings.HasPrefix(line, "- ") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// Every entry is a link on its title, the ones past maxSources as well; only
+// the first maxSources with a link of their own become a source.
+func TestListing_everyEntryIsALinkedLine(t *testing.T) {
+	l := listing{storefront: "ch"}
+	for i := range 25 {
+		l.add(applemusic.Item{Kind: "song", Name: fmt.Sprintf("Song %d", i), Artist: "Band",
+			URL: fmt.Sprintf("https://music.apple.com/ch/song/%d", i)}, false, "")
+	}
+	res := l.result()
+	lines := itemLines(res.Text)
+	if len(lines) != 25 {
+		t.Fatalf("%d lines, want 25: %s", len(lines), res.Text)
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "- [") || !strings.Contains(line, "](https://music.apple.com/") {
+			t.Errorf("line without a link: %q", line)
+		}
+	}
+	if len(res.Sources) != maxSources || res.Sources[0].URL != "https://music.apple.com/ch/song/0" {
+		t.Errorf("%d sources: %+v", len(res.Sources), res.Sources)
+	}
+
+	// An entry Apple gave no link for gets the search, and no source.
+	l = listing{storefront: "ch"}
+	l.add(applemusic.Item{Kind: "song", Name: "Own Rip", Artist: "Me"}, false, "")
+	res = l.result()
+	if want := "- [Own Rip — Me](https://music.apple.com/ch/search?term=Own+Rip+Me)\n"; res.Text != want {
+		t.Errorf("text %q, want %q", res.Text, want)
+	}
+	if len(res.Sources) != 0 {
+		t.Errorf("sources: %+v", res.Sources)
+	}
+}
+
+// trackTextBudget holds this many entries of a 110-byte URL: a pin, so a
+// longer line per entry is a deliberate change.
+func TestListing_budgetPin(t *testing.T) {
+	u := "https://music.apple.com/ch/song/" + strings.Repeat("a", 78)
+	if len(u) != 110 {
+		t.Fatalf("url is %d bytes, not 110", len(u))
+	}
+	l := listing{storefront: "ch"}
+	for range 1000 {
+		l.add(applemusic.Item{Kind: "song", Name: "Song", Artist: "Band", URL: u}, false, "")
+	}
+	lines := itemLines(l.result().Text)
+	if len(lines) != 173 {
+		t.Errorf("%d entries fit trackTextBudget, want 173", len(lines))
+	}
+	for _, line := range lines {
+		if want := "- [Song — Band](" + u + ")"; line != want {
+			t.Fatalf("line %d: %q", len(line), line)
+		}
+	}
+}
+
 // A full answer says per section what it lost, and writes no pick headers
 // claiming entries it has no room for.
 func TestNewMusicTool_fullAnswerNotesPerSection(t *testing.T) {
 	_, api, h := connected(t)
 	newMusicFixture(api)
-	// Ten of these (shown next to the picks) already pass the budget.
+	// Six of these (shown next to the picks) already pass the budget: with a
+	// link on every title, four of the ten fit.
 	long := strings.Repeat("x", 2500)
 	api.added = nil
 	for i := range 25 {
@@ -269,7 +343,7 @@ func TestNewMusicTool_fullAnswerNotesPerSection(t *testing.T) {
 	text, _ := callTool(t, h, "/mcp/library", "new_music", `{"section":"both"}`)
 	// The long section says what it lost; short picks still fit and are
 	// listed, so their header stays true.
-	if !strings.Contains(text, "(2 more in this section not shown: the answer is full)") ||
+	if !strings.Contains(text, "(6 more in this section not shown: the answer is full)") ||
 		!strings.Contains(text, "(8 of 9 listed)") || !strings.Contains(text, "Release 7") {
 		t.Errorf("text tail: %s", text[len(text)-600:])
 	}

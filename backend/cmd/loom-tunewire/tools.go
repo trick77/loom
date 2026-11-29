@@ -15,7 +15,8 @@ import (
 
 const (
 	// maxSources is loom's cap on sources per tool result: items past it get
-	// no [n] marker, since they could not be cited.
+	// no source (no cover in the drawer), their link is in the text all the
+	// same.
 	maxSources = 20
 	// maxNameHits is how many names a miss or an ambiguous match lists.
 	maxNameHits  = 30
@@ -38,7 +39,9 @@ func libraryServer(svc *service, version string) mcpserver.Server {
 		Instructions: "The user's own Apple Music library and listening. list_playlists lists their playlists; " +
 			"get_playlist reads one playlist's tracks by id or name; recently_played answers \"what have I been " +
 			"listening to\"; new_music answers \"what's new for me\" (recently added, Apple's picks, New Music Mix); " +
-			"new_releases answers \"anything new from my bands\". Cite the Apple Music links they return.",
+			"new_releases answers \"anything new from my bands\". Every entry comes as a markdown link on its " +
+			"title: wherever you name a song, album, playlist or artist from a result, write it with that link, " +
+			"exactly as given.",
 		Tools: []mcpserver.Tool{
 			{
 				Name:     "list_playlists",
@@ -116,14 +119,14 @@ func catalogServer(svc *service, version string) mcpserver.Server {
 		Version:    version,
 		UserHeader: loomuser.Header,
 		Instructions: "Search the Apple Music catalog for songs, albums and artists. Every song, album or artist you " +
-			"name in an answer gets looked up here and cited with its Apple Music link: never a bare name. One search " +
-			"per item (\"title artist\"), several at once.",
+			"name in an answer gets looked up here and written with the Apple Music link the result gives on its " +
+			"title: never a bare name. One search per item (\"title artist\"), several at once.",
 		Tools: []mcpserver.Tool{{
 			Name:     "search_catalog",
 			Title:    "Search Apple Music",
 			ReadOnly: true, OpenWorld: true,
 			Description: "Search the Apple Music catalog. Returns songs, albums and/or artists with their Apple Music " +
-				"links and cover art; cite the links.",
+				"links and cover art; keep each link on its title.",
 			Schema: mcpserver.ObjectSchema(map[string]any{
 				"query": map[string]any{"type": "string", "minLength": 1,
 					"description": "What to look for: title, artist, album, or a mix (\"bohemian rhapsody queen\")."},
@@ -154,14 +157,6 @@ func failure(err error) mcpserver.Result {
 	}
 }
 
-// marker numbers the first maxSources items for citation.
-func marker(i int) string {
-	if i < maxSources {
-		return fmt.Sprintf("[%d]", i+1)
-	}
-	return "-"
-}
-
 func runListPlaylists(ctx context.Context, svc *service) mcpserver.Result {
 	list, truncated, err := svc.Playlists(ctx)
 	if err != nil {
@@ -178,7 +173,7 @@ func runListPlaylists(ctx context.Context, svc *service) mcpserver.Result {
 	}
 	sources := []mcpserver.Source{}
 	for i, p := range list {
-		fmt.Fprintf(&b, "%s %s (id %s)", marker(i), p.Name, p.ID)
+		fmt.Fprintf(&b, "- %s (id %s)", link(p.Name, p.URL()), p.ID)
 		if d := mcpserver.OneLine(p.Description, 160); d != "" {
 			b.WriteString(" — " + d)
 		}
@@ -214,16 +209,21 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 	}
 	var b strings.Builder
 	if truncated {
-		fmt.Fprintf(&b, "[1] Playlist %q (id %s), the first %d tracks (it holds more)", p.Name, p.ID, len(tracks))
+		fmt.Fprintf(&b, "Playlist %s (id %s), the first %d tracks (it holds more)", link(p.Name, p.URL()), p.ID, len(tracks))
 	} else {
-		fmt.Fprintf(&b, "[1] Playlist %q (id %s), %d tracks", p.Name, p.ID, len(tracks))
+		fmt.Fprintf(&b, "Playlist %s (id %s), %d tracks", link(p.Name, p.URL()), p.ID, len(tracks))
 	}
 	if d := mcpserver.OneLine(p.Description, 300); d != "" {
 		b.WriteString("\n" + d)
 	}
 	b.WriteString("\n\n")
+	sf := svc.ownerStorefront(ctx)
 	for i, t := range tracks {
-		line := fmt.Sprintf("%d. %s — %s", i+1, t.Name, t.Artist)
+		title := t.Name
+		if t.Artist != "" {
+			title += " — " + t.Artist
+		}
+		line := fmt.Sprintf("%d. %s", i+1, link(title, trackURL(t, sf)))
 		if t.Album != "" {
 			line += " · " + t.Album
 		}
@@ -363,18 +363,16 @@ func runSearch(ctx context.Context, svc *service, args json.RawMessage) mcpserve
 	sources := []mcpserver.Source{}
 	for _, it := range items {
 		title, detail := describe(it)
-		// Only a hit with a link is citable; one without gets no [n], so the
-		// numbers keep matching the sources.
-		mark := "-"
-		if it.URL != "" && len(sources) < maxSources {
-			mark = marker(len(sources))
-			sources = append(sources, mcpserver.Source{URL: it.URL, Title: title, Label: label, Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
-		}
-		fmt.Fprintf(&b, "%s %s: %s", mark, it.Kind, title)
+		fmt.Fprintf(&b, "- %s: %s", it.Kind, link(title, entryURL(it, svc.storefront)))
 		if detail != "" {
 			b.WriteString(" · " + detail)
 		}
 		b.WriteByte('\n')
+		// A source is the entry's cover in the drawer: only one Apple gave a
+		// link of its own has one.
+		if strings.HasPrefix(it.URL, "https://") && len(sources) < maxSources {
+			sources = append(sources, mcpserver.Source{URL: it.URL, Title: title, Label: label, Snippet: it.Kind + snippetTail(detail), Image: it.Artwork})
+		}
 	}
 	return mcpserver.Result{Text: b.String(), Sources: sources}
 }

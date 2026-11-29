@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -478,7 +479,8 @@ func TestLibraryTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, sc := callTool(t, h, "/mcp/library", "list_playlists", `{}`)
-	if !strings.Contains(text, "[1] Road Trip (id p.1) — long drives · changed 2026-10-01") || !strings.Contains(text, "[5] Chill Morning") {
+	if !strings.Contains(text, "- [Road Trip](https://music.apple.com/library/playlist/p.1) (id p.1) — long drives · changed 2026-10-01") ||
+		!strings.Contains(text, "- [Chill Morning](https://music.apple.com/library/playlist/p.5)") {
 		t.Errorf("list: %s", text)
 	}
 	sources := sc["sources"].([]any)
@@ -488,9 +490,9 @@ func TestLibraryTools(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ arg, want string }{
-		{"p.1", `[1] Playlist "Road Trip" (id p.1), 1 tracks`},
-		{"road trip", `Playlist "Road Trip"`},
-		{"focus", `Playlist "Focus"`}, // exact beats partial
+		{"p.1", `Playlist [Road Trip](https://music.apple.com/library/playlist/p.1) (id p.1), 1 tracks`},
+		{"road trip", `Playlist [Road Trip](https://music.apple.com/library/playlist/p.1)`},
+		{"focus", `Playlist [Focus](https://music.apple.com/library/playlist/p.2)`}, // exact beats partial
 		{"chill", `ERROR: 2 playlists match "chill"; call again with one id: "Chill Evening" (p.4), "Chill Morning" (p.5)`},
 		{"jazz", `ERROR: No playlist matches "jazz". The playlists are: "Road Trip", "Focus"`},
 		{"", "ERROR: get_playlist needs a playlist id or name"},
@@ -503,7 +505,7 @@ func TestLibraryTools(t *testing.T) {
 	// An id is read directly, without paging through the library.
 	before := api.listCalls
 	text, _ = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	if !strings.Contains(text, "1. Song — Band · LP (3:45)") {
+	if !strings.Contains(text, "1. [Song — Band](https://music.apple.com/ch/search?term=Song+Band) · LP (3:45)") {
 		t.Errorf("tracks: %s", text)
 	}
 	if api.listCalls != before {
@@ -511,7 +513,7 @@ func TestLibraryTools(t *testing.T) {
 	}
 	// An id-shaped name that is no id falls back to the name match.
 	api.playlists = append(api.playlists, applemusic.Playlist{ID: "p.9", Name: "p.s. I love you"})
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.s."}`); !strings.Contains(text, `Playlist "p.s. I love you"`) {
+	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.s."}`); !strings.Contains(text, `Playlist [p.s. I love you](https://music.apple.com/library/playlist/p.9)`) {
 		t.Errorf("id-shaped name: %s", text)
 	}
 
@@ -554,7 +556,12 @@ func TestLibraryTools_manyPlaylistsCiteOnlyTheFirst20(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, sc := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "list_playlists", `{}`)
-	if len(sc["sources"].([]any)) != maxSources || !strings.Contains(text, "[20] List 19") || !strings.Contains(text, "- List 20") {
+	// Every playlist is a link; the ones past maxSources only lose their
+	// source (the cover in the drawer).
+	if len(sc["sources"].([]any)) != maxSources ||
+		!strings.Contains(text, "- [List 19](https://music.apple.com/library/playlist/p.19)") ||
+		!strings.Contains(text, "- [List 20](https://music.apple.com/library/playlist/p.20)") ||
+		!strings.Contains(text, "- [List 24](https://music.apple.com/library/playlist/p.24)") {
 		t.Errorf("text: %s", text)
 	}
 	text, _ = callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"nothing"}`)
@@ -573,9 +580,10 @@ func TestCatalogTool(t *testing.T) {
 	h := newServer(config{token: testToken}, svc, "test")
 	// No user token needed.
 	text, sc := callTool(t, h, "/mcp/catalog", "search_catalog", `{"query":" bohemian rhapsody "}`)
-	// The hit without a link gets no [n], and the numbers keep matching.
-	if !strings.Contains(text, "[1] song: Bohemian Rhapsody — Queen · A Night at the Opera · 1975 · 5:54") ||
-		!strings.Contains(text, "- album: No Link — Nobody") || !strings.Contains(text, "[2] artist: Queen\n") {
+	// The hit without a link gets the search for its title, and no source.
+	if !strings.Contains(text, "- song: [Bohemian Rhapsody — Queen](https://music.apple.com/ch/song/1) · A Night at the Opera · 1975 · 5:54") ||
+		!strings.Contains(text, "- album: [No Link — Nobody](https://music.apple.com/ch/search?term=No+Link+Nobody)") ||
+		!strings.Contains(text, "- artist: [Queen](https://music.apple.com/ch/artist/2)\n") {
 		t.Errorf("text: %s", text)
 	}
 	if n := len(sc["sources"].([]any)); n != 2 {
@@ -680,6 +688,65 @@ func TestTransient(t *testing.T) {
 	}
 	if transient(errors.New("apple returned 500")) || transient(applemusic.ErrUserTokenExpired) {
 		t.Error("a real failure counted as transient")
+	}
+}
+
+// Every track line is a numbered entry whose title is a link.
+func TestGetPlaylist_everyTrackLineIsALink(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	var many []applemusic.Track
+	for i := range 20 {
+		many = append(many, applemusic.Track{Name: fmt.Sprintf("Song %d", i), Artist: "Band", Album: "LP", Duration: 200 * time.Second})
+	}
+	many = append(many, applemusic.Track{Name: "No Artist", Album: "LP"})
+	api.tracks["p.1"] = many
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	text, _ := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
+	entry := regexp.MustCompile(`^\d+\. `)
+	linked := regexp.MustCompile(`^\d+\. \[.+\]\(https://music\.apple\.com/`)
+	lines := 0
+	for _, line := range strings.Split(text, "\n") {
+		if !entry.MatchString(line) {
+			continue
+		}
+		lines++
+		if !linked.MatchString(line) {
+			t.Errorf("track line: %q", line)
+		}
+	}
+	if lines != len(many) {
+		t.Errorf("%d track lines, want %d", lines, len(many))
+	}
+	if !strings.Contains(text, "21. [No Artist](https://music.apple.com/ch/search?term=No+Artist) · LP") {
+		t.Errorf("a track without an artist: %s", text)
+	}
+}
+
+// A result line never starts with a numbered marker: every entry is a link on
+// its title.
+func TestResults_haveNoNumberedMarkers(t *testing.T) {
+	svc, api, h := connected(t)
+	svc.now = func() time.Time { return now }
+	newMusicFixture(api)
+	releasesFixture(api)
+	numbered := regexp.MustCompile(`^\[\d+\]`)
+	for _, call := range []struct{ path, name, args string }{
+		{"/mcp/library", "list_playlists", `{}`},
+		{"/mcp/library", "get_playlist", `{"playlist":"p.1"}`},
+		{"/mcp/library", "recently_played", `{"kind":"recent"}`},
+		{"/mcp/library", "recently_played", `{"kind":"heavy_rotation"}`},
+		{"/mcp/library", "new_music", `{}`},
+		{"/mcp/library", "new_releases", `{}`},
+		{"/mcp/catalog", "search_catalog", `{"query":"song"}`},
+	} {
+		text, _ := callTool(t, h, call.path, call.name, call.args)
+		for _, line := range strings.Split(text, "\n") {
+			if numbered.MatchString(line) {
+				t.Errorf("%s: numbered line %q", call.name, line)
+			}
+		}
 	}
 }
 
