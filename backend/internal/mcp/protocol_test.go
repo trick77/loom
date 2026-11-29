@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -298,7 +299,7 @@ func TestStructuredSourcesCleansProduct(t *testing.T) {
 		{"url":"https://s.example/d","product":{}},
 		{"url":"https://s.example/e"},
 		{"url":"https://s.example/f","product":{"price":0,"currency":"CHF","rating":9,"ratingCount":12}}]}`
-	got := structuredSources(json.RawMessage(raw))
+	got := structuredSources(json.RawMessage(raw), maxStructuredSources)
 	if len(got) != 6 {
 		t.Fatalf("sources = %d", len(got))
 	}
@@ -330,7 +331,7 @@ func TestStructuredSourcesCleansOffer(t *testing.T) {
 		{"url":"https://s.example/a","product":{"price":30,"currency":"CHF","wasPrice":40,"availability":"on_order","condition":"used"}},
 		{"url":"https://s.example/b","product":{"price":30,"currency":"CHF","wasPrice":30,"availability":"soon","condition":"mint"}},
 		{"url":"https://s.example/c","product":{"wasPrice":40,"availability":"uncertain"}}]}`
-	got := structuredSources(json.RawMessage(raw))
+	got := structuredSources(json.RawMessage(raw), maxStructuredSources)
 	if p := got[0].Product; p == nil || p.WasPrice == nil || *p.WasPrice != 40 || p.Availability != "on_order" || p.Condition != "used" {
 		t.Fatalf("a: %+v", got[0].Product)
 	}
@@ -345,8 +346,40 @@ func TestStructuredSourcesCleansOffer(t *testing.T) {
 
 func TestStructuredSourcesIgnoresOtherShapes(t *testing.T) {
 	for _, raw := range []string{``, `null`, `"text"`, `[1,2]`, `{"sources":"nope"}`, `{"other":1}`, `{"sources":[{"url":" "}]}`} {
-		if got := structuredSources(json.RawMessage(raw)); got != nil {
+		if got := structuredSources(json.RawMessage(raw), maxStructuredSources); got != nil {
 			t.Errorf("structuredSources(%s) = %#v, want nil", raw, got)
+		}
+	}
+}
+
+// The limit is the result's cap: an entry-link server keeps 100 of a long
+// list's sources, every other server 20, and the positions survive the cut so
+// sources[i] still belongs to the text's item i+1.
+func TestStructuredSourcesKeepsPositionsUpToLimit(t *testing.T) {
+	sources := make([]map[string]any, 150)
+	for i := range sources {
+		sources[i] = map[string]any{"url": fmt.Sprintf("https://s.example/%d", i)}
+	}
+	raw, err := json.Marshal(map[string]any{"sources": sources})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		limit int
+		want  int
+	}{
+		{"structured", maxStructuredSources, 20},
+		{"entry links", maxEntrySources, 100},
+	} {
+		got := structuredSources(raw, c.limit)
+		if len(got) != c.want {
+			t.Fatalf("%s: %d sources, want %d", c.name, len(got), c.want)
+		}
+		for i, s := range got {
+			if want := fmt.Sprintf("https://s.example/%d", i); s.URL != want {
+				t.Fatalf("%s: source %d = %q, want %q", c.name, i, s.URL, want)
+			}
 		}
 	}
 }

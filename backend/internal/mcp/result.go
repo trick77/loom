@@ -22,6 +22,11 @@ import (
 // a misbehaving server cannot flood the sources sidebar.
 const maxStructuredSources = 20
 
+// maxEntrySources is the cap for an entry-link server: each entry of its
+// result carries a link the UI turns into a footnote, and an entry past the
+// cap would be the one line without it.
+const maxEntrySources = 100
+
 // Source is one citable item a tool result carries in
 // structuredContent.sources: the convention loom reads so any MCP server can
 // feed the sources sidebar and the model's [n] markers. URL is required; the
@@ -315,10 +320,11 @@ type toolResource struct {
 // toCallResult flattens a decoded tools/call result. A structuredContent that
 // is not an object with a sources or images array is ignored: the 2026-07-28
 // revision allows any JSON value there, and only this shape means something to
-// loom. artifacts keeps the image blocks and blob resources; false drops them
-// (a server without ServerConfig.Artifacts).
-func (r callToolResult) toCallResult(artifacts bool) CallResult {
-	out := CallResult{Text: toolContentText(r.Content), Sources: structuredSources(r.StructuredContent), Files: toolFiles(r.Content)}
+// loom. sourceLimit caps the sources it keeps (ServerConfig.sourceLimit).
+// artifacts keeps the image blocks and blob resources; false drops them (a
+// server without ServerConfig.Artifacts).
+func (r callToolResult) toCallResult(artifacts bool, sourceLimit int) CallResult {
+	out := CallResult{Text: toolContentText(r.Content), Sources: structuredSources(r.StructuredContent, sourceLimit), Files: toolFiles(r.Content)}
 	out.Items, out.Link = structuredActionResult(r.StructuredContent)
 	if artifacts {
 		// Only a server trusted with artifacts reports a cost: any other
@@ -518,7 +524,9 @@ func toolFiles(content []toolContent) []File {
 // directory, no leading dot.
 var toolFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
-func structuredSources(raw json.RawMessage) []Source {
+// structuredSources reads structuredContent.sources, keeping at most limit of
+// them: maxStructuredSources, or maxEntrySources for an entry-link server.
+func structuredSources(raw json.RawMessage, limit int) []Source {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -532,8 +540,8 @@ func structuredSources(raw json.RawMessage) []Source {
 	// text's item i+1, so dropping one would shift every later citation onto
 	// the wrong item. The consumer skips an entry it cannot register.
 	sources := payload.Sources
-	if len(sources) > maxStructuredSources {
-		sources = sources[:maxStructuredSources]
+	if len(sources) > limit {
+		sources = sources[:limit]
 	}
 	usable := false
 	for i := range sources {

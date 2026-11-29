@@ -155,8 +155,7 @@ func (s *Service) EntryLinks(server string) bool {
 	if s == nil {
 		return false
 	}
-	cfg := s.cfg.Servers[server]
-	return cfg.TrustInstructions && cfg.EntryLinks
+	return s.cfg.Servers[server].entryLinks()
 }
 
 func capInstructions(text string) string {

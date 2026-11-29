@@ -283,7 +283,7 @@ func (c *remoteClient) CallTool(ctx context.Context, name string, arguments map[
 	if result.IsError {
 		return CallResult{}, &ToolError{Tool: name, Text: toolContentText(result.Content)}
 	}
-	return result.toCallResult(c.cfg.Artifacts), nil
+	return result.toCallResult(c.cfg.Artifacts, c.cfg.sourceLimit()), nil
 }
 
 // Instructions returns the server's guidance for the model, from the last
@@ -687,7 +687,7 @@ func (c *stdioClient) CallTool(ctx context.Context, name string, arguments map[s
 	if result.IsError {
 		return CallResult{}, &ToolError{Tool: name, Text: toolContentText(result.Content)}
 	}
-	return result.toCallResult(c.cfg.Artifacts), nil
+	return result.toCallResult(c.cfg.Artifacts, c.cfg.sourceLimit()), nil
 }
 
 func (c *stdioClient) Close() error {

@@ -405,8 +405,8 @@ func itemLines(text string) []string {
 	return out
 }
 
-// Every entry is a link on its title, the ones past maxSources as well; only
-// the first maxSources with a link of their own become a source.
+// Every entry is a link on its title, and every entry of a list this short
+// with a link of its own is a source too.
 func TestListing_everyEntryIsALinkedLine(t *testing.T) {
 	l := listing{storefront: "ch"}
 	for i := range 25 {
@@ -423,7 +423,7 @@ func TestListing_everyEntryIsALinkedLine(t *testing.T) {
 			t.Errorf("line without a link: %q", line)
 		}
 	}
-	if len(res.Sources) != maxSources || res.Sources[0].URL != "https://music.apple.com/ch/song/0" {
+	if len(res.Sources) != 25 || res.Sources[0].URL != "https://music.apple.com/ch/song/0" {
 		t.Errorf("%d sources: %+v", len(res.Sources), res.Sources)
 	}
 
@@ -436,6 +436,31 @@ func TestListing_everyEntryIsALinkedLine(t *testing.T) {
 	}
 	if len(res.Sources) != 0 {
 		t.Errorf("sources: %+v", res.Sources)
+	}
+}
+
+// A long list still gives every entry its source, up to maxSources: 60
+// entries become 60 sources, and past the cap only the link in the text
+// stays.
+func TestRecentlyPlayed_sourcesFollowTheCap(t *testing.T) {
+	_, api, h := connected(t)
+	entries := func(n int) []applemusic.Item {
+		items := make([]applemusic.Item, 0, n)
+		for i := range n {
+			items = append(items, applemusic.Item{Kind: "song", Name: fmt.Sprintf("Song %d", i), Artist: "Band",
+				URL: fmt.Sprintf("https://music.apple.com/ch/song/%d", i)})
+		}
+		return items
+	}
+	api.recent = entries(60)
+	_, sc := callTool(t, h, "/mcp/library", "recently_played", `{}`)
+	if s := sources(sc); len(s) != 60 || s[59]["url"] != "https://music.apple.com/ch/song/59" {
+		t.Errorf("60 entries: %d sources: %v", len(s), s)
+	}
+	api.recent = entries(maxSources + 20)
+	_, sc = callTool(t, h, "/mcp/library", "recently_played", `{}`)
+	if s := sources(sc); len(s) != maxSources || s[0]["url"] != "https://music.apple.com/ch/song/0" {
+		t.Errorf("%d entries: %d sources, want %d", maxSources+20, len(s), maxSources)
 	}
 }
 
