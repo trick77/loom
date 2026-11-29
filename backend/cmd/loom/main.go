@@ -595,6 +595,11 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 				server.RestrictUsers, server.Users = true, existing.Users
 			}
 			server.PerUser = existing.PerUser
+			// The sidecar behind the name writes linked entries whatever
+			// endpoint the file names: an override keeps its entry links.
+			if existing.EntryLinks {
+				server.EntryLinks = true
+			}
 			// Nor when its tools are offered: an override that names no
 			// categories keeps the built-in's; "categories": [] offers it on
 			// every turn.
@@ -603,6 +608,11 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 				slog.Info("MCP servers file override keeps the built-in's categories; set \"categories\": [] to offer it on every turn",
 					"server", name, "categories", existing.Categories)
 			}
+		}
+		// The rule reaches the prompt only for a trusted server.
+		if server.EntryLinks && !server.TrustInstructions {
+			slog.Warn("MCP server sets entryLinks without trustInstructions: entryLinks has no effect, since only a trusted server's guidance and links reach the prompt",
+				"server", name)
 		}
 		// Offered where its contract is with the sidecar off too: compose's
 		// URL without a token leaves no built-in to inherit from.

@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/loom/internal/turn/turntest"
 )
 
 // A server's guidance may word citations its own way ("cite the links given");
@@ -42,7 +44,7 @@ func TestCitationRulesForbidSourceURLs(t *testing.T) {
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1"}}},
 		{Role: "tool", ToolCallID: "c1", Content: "Source [1]: A video — https://a.example\n\nnote"},
 	}
-	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, false)
+	synth, ok := buildFinalSynthesisHistory(history, 2, finalSynthesisNotesBudgetTokens, "", []webSource{{Index: 1, URL: "https://a.example", Label: "A"}}, nil)
 	if !ok || !strings.Contains(synth[len(synth)-1].Content, sourceURLRule) {
 		t.Error("final synthesis instruction lacks the no-URL citation rule")
 	}
@@ -68,5 +70,103 @@ func TestSharedPromptRulesInEveryPrompt(t *testing.T) {
 				t.Errorf("%s prompt lacks %q", c.name, rule)
 			}
 		}
+	}
+}
+
+// A flagged server names itself in the entry-link rule; the citation override
+// still closes the instructions ahead of it.
+func TestMCPServerGuidanceEntryLinks(t *testing.T) {
+	tunewire := llm.Tool{Type: "function", Function: llm.ToolFunction{Name: "tunewire__search"}}
+	applemusic := llm.Tool{Type: "function", Function: llm.ToolFunction{Name: "applemusic__search"}}
+	peeq := llm.Tool{Type: "function", Function: llm.ToolFunction{Name: "peeq__search"}}
+	for _, c := range []struct {
+		name         string
+		svc          turntest.ToolService
+		tools        []llm.Tool
+		wantRule     string
+		wantOverride bool
+	}{
+		{
+			name:         "flagged with instructions",
+			svc:          turntest.ToolService{Instructions: map[string]string{"tunewire": "Search the catalog."}, EntryLinksByServer: map[string]bool{"tunewire": true}},
+			tools:        []llm.Tool{tunewire},
+			wantRule:     entryLinkRule([]string{"tunewire"}),
+			wantOverride: true,
+		},
+		{
+			name:     "flagged without instructions",
+			svc:      turntest.ToolService{EntryLinksByServer: map[string]bool{"tunewire": true}},
+			tools:    []llm.Tool{tunewire},
+			wantRule: entryLinkRule([]string{"tunewire"}),
+		},
+		{
+			name:         "unflagged",
+			svc:          turntest.ToolService{Instructions: map[string]string{"peeq": "Search peeq."}},
+			tools:        []llm.Tool{peeq},
+			wantOverride: true,
+		},
+		{
+			name:     "two flagged, offer order",
+			svc:      turntest.ToolService{EntryLinksByServer: map[string]bool{"tunewire": true, "applemusic": true}},
+			tools:    []llm.Tool{tunewire, applemusic},
+			wantRule: entryLinkRule([]string{"tunewire", "applemusic"}),
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc := c.svc
+			svc.ToolList = c.tools
+			e := &Engine{mcp: svc}
+			run := &Run{e: e, user: testUser}
+			got := e.mcpServerGuidance(run.offer(toolGate{}), run.offered)
+			if c.wantRule == "" {
+				if strings.Contains(got, "markdown link") {
+					t.Fatalf("entry-link rule present without a flagged server:\n%s", got)
+				}
+			} else if !strings.HasSuffix(got, c.wantRule) {
+				t.Fatalf("guidance does not end with the entry-link rule:\n%s", got)
+			}
+			if strings.Contains(got, mcpCitationOverride) != c.wantOverride {
+				t.Fatalf("citation override present = %v, want %v:\n%s", strings.Contains(got, mcpCitationOverride), c.wantOverride, got)
+			}
+			if c.wantOverride && c.wantRule != "" && strings.Index(got, mcpCitationOverride) > strings.Index(got, c.wantRule) {
+				t.Fatalf("the entry-link rule precedes the citation override:\n%s", got)
+			}
+			if !c.wantOverride && c.wantRule != "" && got != c.wantRule {
+				t.Fatalf("flagged server without instructions: got %q, want the rule alone", got)
+			}
+		})
+	}
+}
+
+// A turn that offers a flagged server puts its entry-link rule into the
+// system prompt; a turn that offers none does not.
+func TestTurnCarriesEntryLinkRule(t *testing.T) {
+	tool := llm.Tool{Type: "function", Function: llm.ToolFunction{Name: "tunewire__search"}}
+	for _, c := range []struct {
+		name       string
+		entryLinks map[string]bool
+		want       bool
+	}{
+		{"flagged", map[string]bool{"tunewire": true}, true},
+		{"unflagged", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"}}
+			llmClient := &fakeToolChatClient{Results: []llm.StreamResult{{Content: "Done."}}}
+			out := runStoredTurn(t, Config{
+				LLM: llmClient,
+				MCP: fakeMCPService{ToolList: []llm.Tool{tool}, EntryLinksByServer: c.entryLinks},
+			}, store, "what should I listen to?")
+			if out.err != nil {
+				t.Fatalf("turn error: %v", out.err)
+			}
+			if len(llmClient.Histories) == 0 {
+				t.Fatal("no model call history recorded")
+			}
+			guided := strings.Contains(llmClient.Histories[0][0].Content, entryLinkRule([]string{"tunewire"}))
+			if guided != c.want {
+				t.Fatalf("entry-link rule in system prompt = %v, want %v", guided, c.want)
+			}
+		})
 	}
 }

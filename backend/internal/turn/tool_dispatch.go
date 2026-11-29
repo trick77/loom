@@ -112,7 +112,7 @@ func (t *Run) finishToolCall(ctx context.Context, call llm.ToolCall, round int, 
 	// The result keeps its size cap, and the note (what exists for the user)
 	// is what survives: the text gives way.
 	if room := maxToolResultContentBytes - len(note); len(output) > room {
-		output = truncateBytesOnRuneBoundary(output, max(room, 0))
+		output = truncateBytesOnLineBoundary(output, max(room, 0))
 	}
 	return output + note, created
 }
@@ -516,10 +516,20 @@ func MCPPrincipal(user auth.User) mcp.Principal {
 // "[https://…]".
 const mcpCitationOverride = "When one of these tools' results carries Source lines, cite it by their bracketed numbers like any other source; never cite any of these tools' results by URL. This overrides any citation wording in the guidance above."
 
-// entryLinkRule lets a flagged server's links through sourceURLRule: its
+// entryLinkRule lets the flagged servers' links through sourceURLRule: their
 // results write every entry as [title](url), and the answer is meant to
-// carry that link (mcp.ServerConfig.EntryLinks).
-const entryLinkRule = "Where a tool result writes an entry as a markdown link, [title](url), keep that link on the title wherever you name the entry, copied exactly; this is not citing by URL and stands beside the rule against writing a source's URL. Never build such a link yourself."
+// carry that link (mcp.ServerConfig.EntryLinks). It names the servers: a
+// link in any other result or page is outside text and stays forbidden.
+func entryLinkRule(servers []string) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	names := make([]string, len(servers))
+	for i, server := range servers {
+		names[i] = server + "__*"
+	}
+	return "Where a result of the " + strings.Join(names, ", ") + " tools writes an entry as a markdown link, [title](url), keep that link on the title wherever you name the entry, copied exactly, and give that entry no bracketed number: the link is its citation. This stands beside the rule against writing a source's URL, which still holds for every other tool's results and for pages. Never build such a link yourself."
+}
 
 // mcpServerGuidance collects the instructions of every server whose tools
 // the turn offers (tools, from offer; builtIns, the built-ins among them), so
@@ -544,24 +554,23 @@ func (s *Engine) mcpServerGuidance(tools []llm.Tool, builtIns map[string]*toolSp
 			blocks = append(blocks, fmt.Sprintf("Guidance from the %s tools (%s__*):\n%s", server, server, text))
 		}
 	}
+	rule := entryLinkRule(s.entryLinkServers(tools, builtIns))
 	if len(blocks) == 0 {
-		if s.offersEntryLinks(tools, builtIns) {
-			return entryLinkRule
-		}
-		return ""
+		return rule
 	}
 	blocks = append(blocks, mcpCitationOverride)
-	if s.offersEntryLinks(tools, builtIns) {
-		blocks = append(blocks, entryLinkRule)
+	if rule != "" {
+		blocks = append(blocks, rule)
 	}
 	return strings.Join(blocks, "\n\n")
 }
 
-// offersEntryLinks reports whether any offered server's results carry entry
-// links (ServerConfig.EntryLinks). It walks the same servers as
-// mcpServerGuidance, skipping built-ins the same way.
-func (s *Engine) offersEntryLinks(tools []llm.Tool, builtIns map[string]*toolSpec) bool {
+// entryLinkServers lists, in offer order and once each, the offered servers
+// whose results carry entry links (ServerConfig.EntryLinks). It walks the same
+// servers as mcpServerGuidance, skipping built-ins the same way.
+func (s *Engine) entryLinkServers(tools []llm.Tool, builtIns map[string]*toolSpec) []string {
 	seen := map[string]bool{}
+	var servers []string
 	for _, tool := range tools {
 		if builtIns[tool.Function.Name] != nil {
 			continue
@@ -572,10 +581,10 @@ func (s *Engine) offersEntryLinks(tools []llm.Tool, builtIns map[string]*toolSpe
 		}
 		seen[server] = true
 		if s.mcp.EntryLinks(server) {
-			return true
+			servers = append(servers, server)
 		}
 	}
-	return false
+	return servers
 }
 
 // findImageTool returns the offered tool an image turn forces (a policy
@@ -659,7 +668,7 @@ func capToolOutput(output string) string {
 	if len(output) <= maxToolResultContentBytes {
 		return output
 	}
-	return truncateBytesOnRuneBoundary(output, maxToolResultContentBytes)
+	return truncateBytesOnLineBoundary(output, maxToolResultContentBytes)
 }
 
 // summarizeForLog trims a value (e.g. tool arguments) to a length that is safe
