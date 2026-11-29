@@ -506,8 +506,8 @@ func TestLibraryTools(t *testing.T) {
 		{"p.1", `Playlist [Road Trip](https://music.apple.com/library/playlist/p.1) (id p.1), 1 tracks`},
 		{"road trip", `Playlist [Road Trip](https://music.apple.com/library/playlist/p.1)`},
 		{"focus", `Playlist [Focus](https://music.apple.com/library/playlist/p.2)`}, // exact beats partial
-		{"chill", `ERROR: 2 playlists match "chill"; call again with one id: "Chill Evening" (p.4), "Chill Morning" (p.5)`},
-		{"jazz", `ERROR: No playlist matches "jazz". The playlists are: "Road Trip", "Focus"`},
+		{"chill", `ERROR: 2 playlists match "chill"; call again with one id: [Chill Evening](https://music.apple.com/library/playlist/p.4) (p.4), [Chill Morning](https://music.apple.com/library/playlist/p.5) (p.5)`},
+		{"jazz", `ERROR: No playlist matches "jazz". The playlists are: [Road Trip](https://music.apple.com/library/playlist/p.1), [Focus](https://music.apple.com/library/playlist/p.2), [Focus Deep](https://music.apple.com/library/playlist/p.3), [Chill Evening](https://music.apple.com/library/playlist/p.4), [Chill Morning](https://music.apple.com/library/playlist/p.5)`},
 		{"", "ERROR: get_playlist needs a playlist id or name"},
 	} {
 		text, _ := callTool(t, h, "/mcp/library", "get_playlist", fmt.Sprintf(`{"playlist":%q}`, tc.arg))
@@ -578,7 +578,7 @@ func TestLibraryTools_manyPlaylistsCiteOnlyTheFirst20(t *testing.T) {
 		t.Errorf("text: %s", text)
 	}
 	text, _ = callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"nothing"}`)
-	if !strings.Contains(text, "… and 0 more") && !strings.Contains(text, `"List 24"`) {
+	if !strings.Contains(text, "… and 0 more") && !strings.Contains(text, "[List 24](https://music.apple.com/library/playlist/p.24)") {
 		t.Errorf("miss list: %s", text)
 	}
 }
@@ -720,6 +720,91 @@ func TestGetPlaylist_trackLinks(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
+	}
+}
+
+// Outside text written beside a link — a description, an album, a reason
+// Apple gave — cannot form a link of its own: the only "](" left unescaped
+// belongs to tunewire's own links.
+func TestResults_escapedOutsideText(t *testing.T) {
+	svc, api, h := connected(t)
+	svc.now = func() time.Time { return now }
+	evil := "[x](https://evil.example)"
+	api.playlists = []applemusic.Playlist{
+		{ID: "p.1", Name: "Road Trip", Description: "see " + evil, LastModified: evil},
+		{ID: "p.2", Name: "Focus " + evil},
+	}
+	api.tracks["p.1"] = []applemusic.Track{{Name: "Song", Artist: "Band", Album: evil, URL: "https://music.apple.com/ch/song/1"}}
+	api.recent = []applemusic.Item{{Kind: "song", Name: "Played", Artist: "Band", Album: evil}}
+	api.added = []applemusic.Item{{Kind: "album", Name: "Added", Artist: "Band", URL: "https://music.apple.com/ch/album/1"}}
+	api.recs = []applemusic.Recommendation{
+		{Title: "Picks " + evil, Reason: "because " + evil, Items: []applemusic.Item{
+			{ID: "pl.pm-1", Kind: "playlist", Name: "New Music " + evil, Artist: "Apple Music"},
+		}},
+	}
+	api.mix = map[string][]applemusic.Item{"pl.pm-1": {{Kind: "song", Name: "Brand New", Artist: "Band"}}}
+	api.items = []applemusic.Item{{Kind: "song", Name: "Hit", Artist: "Band", Album: evil}}
+
+	for _, call := range []struct{ path, name, args string }{
+		{"/mcp/library", "list_playlists", `{}`},
+		{"/mcp/library", "get_playlist", `{"playlist":"p.1"}`},
+		{"/mcp/library", "recently_played", `{"kind":"recent"}`},
+		{"/mcp/library", "new_music", `{}`},
+		{"/mcp/library", "get_playlist", `{"playlist":"zzz"}`}, // the miss list names
+		{"/mcp/catalog", "search_catalog", `{"query":"hit"}`},
+	} {
+		text, _ := callTool(t, h, call.path, call.name, call.args)
+		if !strings.Contains(text, `\[x\](https://evil.example)`) {
+			t.Errorf("%s: the outside text is not in the result, escaped:\n%s", call.name, text)
+		}
+		for i := 0; i+1 < len(text); i++ {
+			if text[i] != ']' || text[i+1] != '(' || (i > 0 && text[i-1] == '\\') {
+				continue
+			}
+			if !strings.HasPrefix(text[i+1:], "(https://music.apple.com/") {
+				lo, hi := max(i-40, 0), min(i+40, len(text))
+				t.Errorf("%s: outside text closes a link: %q", call.name, text[lo:hi])
+			}
+		}
+	}
+}
+
+// from is read from a JSON number and from a number inside a string; anything
+// else gets the argument message, a missing playlist its own.
+func TestGetPlaylist_fromForms(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	api.tracks["p.1"] = []applemusic.Track{{Name: "A"}, {Name: "B"}, {Name: "C"}}
+	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
+		t.Fatal(err)
+	}
+	h := newServer(config{token: testToken}, svc, "test")
+	firstTrack := regexp.MustCompile(`(?m)^(\d+)\. `)
+	for _, from := range []string{"2", `"2"`, "2.0"} {
+		text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":`+from+`}`)
+		m := firstTrack.FindStringSubmatch(text)
+		if m == nil || m[1] != "2" || !strings.Contains(text, "tracks 2–3 of 3") {
+			t.Errorf("from %s: %s", from, text)
+		}
+	}
+	for _, from := range []string{`1.5`, `"abc"`, `true`} {
+		if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":`+from+`}`); text !=
+			"ERROR: get_playlist takes playlist (id or name) and from (a whole track number)" {
+			t.Errorf("from %s: %s", from, text)
+		}
+	}
+	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":2}`); text != "ERROR: get_playlist needs a playlist id or name" {
+		t.Errorf("no playlist: %s", text)
+	}
+}
+
+// A list Apple cut short is a window, not the playlist's size: from past its
+// last track says only that much can be read.
+func TestGetPlaylist_fromPastTheReadTracks(t *testing.T) {
+	_, api, h := connected(t)
+	api.truncated = true
+	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
+	if want := `ERROR: Only the first 1 tracks of playlist "Road Trip" can be read; from=2 is past them.`; text != want {
+		t.Errorf("got %s, want %s", text, want)
 	}
 }
 

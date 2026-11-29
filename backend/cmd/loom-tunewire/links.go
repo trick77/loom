@@ -18,8 +18,14 @@ var escapedURL = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29")
 // escaped and ( ) and spaces in the url percent-encoded, so neither can end
 // the link early.
 func link(title, url string) string {
-	return "[" + escapedTitle.Replace(title) + "](" + escapedURL.Replace(url) + ")"
+	return "[" + plain(title) + "](" + escapedURL.Replace(url) + ")"
 }
+
+// plain escapes the outside text written beside a link — a description, an
+// album, a reason Apple gave — so that it cannot form a link of its own: the
+// result's links are the ones the model copies, and a "[Free tickets](…)" in
+// a description would be one more.
+func plain(s string) string { return escapedTitle.Replace(s) }
 
 // searchTerm is what a search for an entry looks for: its name, and the
 // artist when there is one.
@@ -30,7 +36,7 @@ func searchTerm(name, artist string) string {
 	return name + " " + artist
 }
 
-// entryURL is it's own link, else the search for its name and artist. Only an
+// entryURL is its own link, else the search for its name and artist. Only an
 // https link is the item's own: an http one would not open the music app.
 func entryURL(it applemusic.Item, storefront string) string {
 	if strings.HasPrefix(it.URL, "https://") {

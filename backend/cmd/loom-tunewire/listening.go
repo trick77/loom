@@ -95,7 +95,7 @@ func (l *listing) add(it applemusic.Item, withKind bool, tail string) {
 	}
 	text += link(title, entryURL(it, l.storefront))
 	if detail != "" {
-		text += " · " + detail
+		text += " · " + plain(detail)
 	}
 	if l.b.Len()+len(text) > trackTextBudget {
 		l.cut++
@@ -241,7 +241,7 @@ func writeRecentlyAdded(ctx context.Context, l *listing, items []applemusic.Item
 	switch {
 	case err != nil:
 		slog.WarnContext(ctx, "tunewire: recently added failed", "err", err)
-		l.line("(could not be read right now: %v)", err)
+		l.line("(could not be read right now: %s)", plain(err.Error()))
 		return err
 	case len(items) == 0:
 		l.line("(nothing added lately)")
@@ -268,7 +268,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	switch {
 	case err != nil:
 		slog.WarnContext(ctx, "tunewire: recommendations failed", "err", err)
-		l.line("(could not be read right now: %v)", err)
+		l.line("(could not be read right now: %s)", plain(err.Error()))
 		return nil, err
 	case len(recs) == 0:
 		l.line("(Apple has no picks for the user right now)")
@@ -293,7 +293,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 		if len(r.Items) > shown {
 			head += fmt.Sprintf(" (%d of %d listed)", shown, len(r.Items))
 		}
-		l.line("%s:", head)
+		l.line("%s:", plain(head))
 		for _, it := range r.Items[:shown] {
 			l.add(it, true, "")
 		}
@@ -305,7 +305,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	if l.full() {
 		// No room for the mix: say so in one line instead of a header with
 		// nothing under it.
-		l.line("(the %s's tracks did not fit; ask for section for_you alone to see them)", mix.Name)
+		l.line("(the %s's tracks did not fit; ask for section for_you alone to see them)", plain(mix.Name))
 		return nil, nil
 	}
 	tracks, err := svc.MixTracks(ctx, mix.ID)
@@ -313,7 +313,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 		res := failure(err)
 		return &res, nil
 	}
-	l.line("\nTracks in the user's %s:", mix.Name)
+	l.line("\nTracks in the user's %s:", plain(mix.Name))
 	defer l.endSection()
 	switch {
 	case errors.Is(err, applemusic.ErrNotFound):
@@ -321,7 +321,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	case err != nil:
 		// The picks are there; only the mix's tracks are missing.
 		slog.WarnContext(ctx, "tunewire: mix tracks failed", "err", err)
-		l.line("(could not be read right now: %v)", err)
+		l.line("(could not be read right now: %s)", plain(err.Error()))
 	case len(tracks) == 0:
 		l.line("(the mix is empty right now)")
 	}
