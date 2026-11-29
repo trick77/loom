@@ -6,9 +6,9 @@ import (
 	"github.com/trick77/toolkit/applemusic"
 )
 
-// escapedTitle keeps a title inside its brackets: a backslash, an opening or a
-// closing bracket would end the link early.
-var escapedTitle = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
+// escapedTitle keeps a title inside its brackets and out of autolinks: a
+// backslash, a bracket or an angle bracket would end or start a link.
+var escapedTitle = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`, `<`, `\<`)
 
 // escapedURL keeps a url inside its parentheses: a space or a parenthesis
 // would end the link early.
@@ -23,8 +23,8 @@ func link(title, url string) string {
 
 // plain escapes the outside text written beside a link — a description, an
 // album, a reason Apple gave — so that it cannot form a link of its own: the
-// result's links are the ones the model copies, and a "[Free tickets](…)" in
-// a description would be one more.
+// result's links are the ones the model copies, and a "[Free tickets](…)" or
+// an autolink "<https://…>" in a description would be one more.
 func plain(s string) string { return escapedTitle.Replace(s) }
 
 // searchTerm is what a search for an entry looks for: its name, and the

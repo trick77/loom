@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/trick77/loom/internal/loomuser"
 	"github.com/trick77/toolkit/applemusic"
@@ -202,37 +203,39 @@ func playlistSource(p applemusic.Playlist) mcpserver.Source {
 	return mcpserver.Source{URL: p.URL(), Title: p.Name, Label: label, Snippet: mcpserver.OneLine(p.Description, 200), Image: p.Artwork}
 }
 
-// trackNum is get_playlist's from: a model writes the track number as a JSON
-// number or inside a string ("174"), and both mean the same.
-type trackNum int
-
-func (n *trackNum) UnmarshalJSON(b []byte) error {
-	s := strings.TrimSpace(string(b))
+// parseFrom reads get_playlist's from: a model writes the track number as a
+// JSON number or inside a string ("174"), and both mean the same. It is parsed
+// after the playlist, so a bad from never hides a missing playlist and the key
+// order in the arguments cannot decide which message comes back.
+func parseFrom(raw json.RawMessage) (int, error) {
+	s := strings.TrimSpace(string(raw))
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = strings.TrimSpace(s[1 : len(s)-1])
 	}
 	if s == "" || s == "null" {
-		*n = 0
-		return nil
+		return 0, nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil || f > 1<<31 || f < -(1<<31) || f != float64(int(f)) {
-		return errors.New("from must be a whole track number")
+		return 0, errors.New("from must be a whole track number")
 	}
-	*n = trackNum(int(f))
-	return nil
+	return int(f), nil
 }
 
 func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcpserver.Result {
 	var a struct {
-		Playlist string   `json:"playlist"`
-		From     trackNum `json:"from"`
+		Playlist string          `json:"playlist"`
+		From     json.RawMessage `json:"from"`
 	}
 	err := mcpserver.DecodeArgs(args, &a)
 	switch {
 	case strings.TrimSpace(a.Playlist) == "":
 		return mcpserver.ErrorResult("get_playlist needs a playlist id or name")
 	case err != nil:
+		return mcpserver.ErrorResult("get_playlist takes playlist (id or name) and from (a whole track number)")
+	}
+	asked, err := parseFrom(a.From)
+	if err != nil {
 		return mcpserver.ErrorResult("get_playlist takes playlist (id or name) and from (a whole track number)")
 	}
 	p, res, ok := findPlaylist(ctx, svc, strings.TrimSpace(a.Playlist))
@@ -244,26 +247,28 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		return failure(err)
 	}
 	total := len(tracks)
-	from := max(int(a.From), 1)
+	from := max(asked, 1)
 	switch {
 	case total == 0:
 		from = 1
 	case from > total && truncated:
 		// The library holds more than these: the list is a window, not the
 		// playlist's size.
-		return mcpserver.ErrorResult(fmt.Sprintf("Only the first %d tracks of playlist %q can be read; from=%d is past them.",
-			total, plain(p.Name), from))
+		return mcpserver.ErrorResult(fmt.Sprintf("Only the first %d tracks of playlist %s can be read; from=%d is past them.",
+			total, link(p.Name, p.URL()), from))
 	case from > total:
-		return mcpserver.ErrorResult(fmt.Sprintf("Playlist %q has %s; from=%d is past its end.", plain(p.Name), plural(total, "track"), from))
+		return mcpserver.ErrorResult(fmt.Sprintf("Playlist %s has %s; from=%d is past its end.", link(p.Name, p.URL()), plural(total, "track"), from))
 	}
 	sf := svc.ownerStorefront(ctx)
 	lines := make([]string, 0, total)
+	bare := make([]string, 0, total) // the line up to its link, without the detail
 	for i, t := range tracks {
 		title := t.Name
 		if t.Artist != "" {
 			title += " — " + t.Artist
 		}
 		line := fmt.Sprintf("%d. %s", i+1, link(title, trackURL(t, sf)))
+		bare = append(bare, line)
 		if t.Album != "" {
 			line += " · " + plain(t.Album)
 		}
@@ -295,11 +300,35 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		used += len(lines[i]) + 1
 		end = i + 1
 	}
+	// One entry always goes out, however little room is left: a cut at from
+	// itself would name the same from again, and the caller could never read
+	// on. The detail after the link is what goes, cut to what fits on a rune
+	// boundary; a line still too long is written whole as long as the answer
+	// stays under the server's cap, else it goes without its detail.
+	forced := ""
+	if end < from && total > 0 {
+		if room := trackTextBudget - used - len(bare[from-1]) - 1; room >= 0 {
+			detail := strings.TrimPrefix(lines[from-1], bare[from-1])
+			forced = bare[from-1] + strings.TrimRight(cutRunes(detail, room), " ·")
+		} else if used+len(lines[from-1])+1 < textCap-200 {
+			// Not even the link fits the budget: the whole line goes out as
+			// long as it and the closing note stay under the cap.
+			forced = lines[from-1]
+		} else {
+			forced = bare[from-1]
+		}
+		end = from
+	}
 	var b strings.Builder
 	b.WriteString(playlistHeader(p, from, end, total, truncated))
 	b.WriteString(desc)
 	b.WriteString("\n\n")
-	for _, line := range lines[from-1 : end] {
+	first := from - 1
+	if forced != "" {
+		b.WriteString(forced + "\n")
+		first = from
+	}
+	for _, line := range lines[first:end] {
 		b.WriteString(line + "\n")
 	}
 	// Stop at the budget and say so, with the call that reads on: a cut
@@ -308,6 +337,20 @@ func runGetPlaylist(ctx context.Context, svc *service, args json.RawMessage) mcp
 		fmt.Fprintf(&b, "… and %d more tracks not shown; call get_playlist again with from=%d to read on.\n", total-end, end+1)
 	}
 	return mcpserver.Result{Text: b.String(), Sources: []mcpserver.Source{playlistSource(p)}}
+}
+
+// cutRunes shortens s to at most n bytes, on a rune boundary.
+func cutRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // playlistHead names the playlist and its id.
@@ -335,6 +378,10 @@ func playlistHeader(p applemusic.Playlist, from, end, total int, truncated bool)
 // trackTextBudget keeps a list's text under mcpserver's 24 KB cap, with room
 // for the closing note.
 const trackTextBudget = 22 << 10
+
+// textCap mirrors mcpserver's cap on one tool's text (kit's 24 KiB default):
+// a single oversized entry may go out past the budget, but never past this.
+const textCap = 24 << 10
 
 // libraryIDPrefix starts every library playlist id (p.…), as list_playlists
 // shows them.
