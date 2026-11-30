@@ -199,8 +199,12 @@ func TestKeepToolFilesCaps(t *testing.T) {
 	f := newSandboxFixture(t)
 	run := f.turn(f.thread)
 	big := make([]byte, maxTurnToolFileBytes/2+1)
-	if got := run.keepToolFiles([]mcp.File{{Name: "a.csv", Data: big}, {Name: "b.csv", Data: big}}); !strings.Contains(got, "a.csv") || strings.Contains(got, "b.csv") {
+	got := run.keepToolFiles([]mcp.File{{Name: "a.csv", Data: big}, {Name: "b.csv", Data: big}})
+	if !strings.Contains(got, "a.csv") || !strings.Contains(got, "not kept, over this turn's file limit: b.csv") {
 		t.Errorf("byte cap: %q", got)
+	}
+	if _, ok := run.toolFiles["b.csv"]; ok {
+		t.Error("a file dropped by the byte cap was kept")
 	}
 	// Replacing a file of the same name frees its bytes.
 	if got := run.keepToolFiles([]mcp.File{{Name: "a.csv", Data: []byte("x")}}); !strings.Contains(got, "a.csv") {

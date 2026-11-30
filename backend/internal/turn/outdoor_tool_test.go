@@ -249,7 +249,7 @@ func TestOutdoorWindowsChartFiles(t *testing.T) {
 		}
 	}
 	// The answer still reads: the note follows the JSON.
-	a := answerOf(t, strings.SplitN(out, "\n\n[run_python", 2)[0])
+	a := answerOf(t, strings.SplitN(out, "\n\n[", 2)[0])
 	if a.Date != "2026-11-09" {
 		t.Fatalf("answer = %+v", a)
 	}
@@ -268,7 +268,7 @@ func TestOutdoorWindowsChartFiles(t *testing.T) {
 		t.Fatalf("second chart asked or files replaced: %s", again)
 	}
 	r.outdoorCharted = false
-	week := answerOf(t, strings.SplitN(callOutdoor(t, r, `{"activity":"run","day":"week"}`, nil), "\n\n[run_python", 2)[0])
+	week := answerOf(t, strings.SplitN(callOutdoor(t, r, `{"activity":"run","day":"week"}`, nil), "\n\n[", 2)[0])
 	if !strings.Contains(week.Guide, `loomcharts.outdoor_week("in/outdoor_days.csv"`) ||
 		strings.Contains(week.Guide, `loomcharts.outdoor_day("in/`) {
 		t.Fatalf("week guide = %s", week.Guide)
@@ -277,7 +277,7 @@ func TestOutdoorWindowsChartFiles(t *testing.T) {
 	// asking, none drawn; files the turn's cap dropped: none named.
 	late := outdoorRun(&Engine{mcp: w.service(), places: fakePlaces{place: home}}, morning.Add(12*time.Hour))
 	late.offered[sandboxToolName] = &toolSpec{name: sandboxToolName}
-	if a := answerOf(t, strings.SplitN(callOutdoor(t, late, `{"activity":"run"}`, nil), "\n\n[run_python", 2)[0]); a.None != weather.NoneOver ||
+	if a := answerOf(t, strings.SplitN(callOutdoor(t, late, `{"activity":"run"}`, nil), "\n\n[", 2)[0]); a.None != weather.NoneOver ||
 		strings.Contains(a.Guide, "Before you answer") || !strings.Contains(a.Guide, "draw one when asked") || late.outdoorCharted {
 		t.Fatalf("over tonight = %+v", a)
 	}
@@ -287,7 +287,7 @@ func TestOutdoorWindowsChartFiles(t *testing.T) {
 	for i := range maxTurnToolFiles {
 		full.toolFiles[fmt.Sprintf("other_%d.csv", i)] = mcp.File{Name: fmt.Sprintf("other_%d.csv", i), Data: []byte("a\n")}
 	}
-	if a := answerOf(t, strings.SplitN(callOutdoor(t, full, `{"activity":"run"}`, nil), "\n\n[run_python", 2)[0]); strings.Contains(a.Guide, "loomcharts.outdoor_") {
+	if a := answerOf(t, strings.SplitN(callOutdoor(t, full, `{"activity":"run"}`, nil), "\n\n[", 2)[0]); strings.Contains(a.Guide, "loomcharts.outdoor_") {
 		t.Fatalf("chart asked without its files: %s", a.Guide)
 	}
 	// The day asked is the one outdoor_day draws by default.
