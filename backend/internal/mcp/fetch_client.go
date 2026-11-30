@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"net/url"
+	"path"
 	"strings"
 
 	"github.com/trick77/toolkit/webfetch"
@@ -111,22 +113,112 @@ func (c *fetchClient) CallTool(ctx context.Context, _ string, arguments map[stri
 	// layer treats a CallTool error on fetch__fetch as "try the browser" (turn's
 	// fetchBrowserFallback), except for a failed PDF extraction, which is
 	// marked so the fallback skips it.
-	out, err := webfetch.Fetch(ctx, url, c.options(arguments))
-	return fetchResult(url, out, err)
+	res, err := webfetch.FetchResult(ctx, url, c.options(arguments))
+	return fetchResult(url, res, err)
 }
 
 // fetchResult is a fetch's outcome as a tool result. The page cites itself,
 // as any server's result would (structuredContent.sources), its text the
 // source's snippet; a failure cites nothing, a failed PDF extraction is
-// marked for the fallback to skip.
-func fetchResult(url, out string, err error) (CallResult, error) {
+// marked for the fallback to skip. A raw data file (CSV, TSV, JSON) also
+// rides along as a file for run_python to read.
+func fetchResult(url string, res webfetch.Result, err error) (CallResult, error) {
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "Failed to extract PDF") {
 			err = PDFExtractionError{Err: err}
 		}
-		return CallResult{Text: out}, err
+		return CallResult{Text: res.Text}, err
 	}
-	return CallResult{Text: out, Sources: []Source{{URL: strings.TrimSpace(url), Snippet: out}}}, nil
+	return CallResult{
+		Text:    res.Text,
+		Sources: []Source{{URL: strings.TrimSpace(url), Snippet: res.Text}},
+		Files:   fetchedFiles(url, res),
+	}, nil
+}
+
+// fetchedFiles returns the raw data file a fetch carried, for run_python to
+// read during the turn, or nil. Only a raw body counts: a simplified page is
+// Markdown, and a PDF without extractor is handled elsewhere. The kind comes
+// from the media type, but the URL's path extension counts too: raw data hosts
+// (raw.githubusercontent.com) serve CSV as text/plain, and that body is the
+// one case that must still become a file. Per-turn caps live in turn's
+// keepToolFiles, not here.
+func fetchedFiles(rawURL string, res webfetch.Result) []File {
+	if !res.Raw || len(res.Body) == 0 {
+		return nil
+	}
+	ext, mime, ok := dataKind(res.ContentType, rawURL)
+	if !ok {
+		return nil
+	}
+	return []File{{Name: dataFileName(rawURL, ext), MimeType: mime, Data: res.Body}}
+}
+
+// dataKind maps a response's media type (or, failing that, the URL's path
+// extension) to the data file's extension and MIME type. The media type is
+// lowercased and stripped of its parameters first.
+func dataKind(contentType, rawURL string) (ext, mime string, ok bool) {
+	media := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+	switch {
+	case media == "text/csv":
+		return ".csv", "text/csv", true
+	case media == "text/tab-separated-values":
+		return ".tsv", "text/tab-separated-values", true
+	case media == "application/json", strings.HasSuffix(media, "+json"):
+		return ".json", "application/json", true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", "", false
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".csv":
+		return ".csv", "text/csv", true
+	case ".tsv":
+		return ".tsv", "text/tab-separated-values", true
+	case ".json":
+		return ".json", "application/json", true
+	}
+	return "", "", false
+}
+
+// dataFileName builds a sandbox-safe file name from a URL's last path segment:
+// the extension is stripped, every character outside [A-Za-z0-9._-] becomes
+// "_", a leading non-alphanumeric is trimmed, and the stem is cut so the whole
+// name stays within toolFileName's 100 characters. ".." never survives (it
+// would escape the sandbox's input directory), and an empty stem becomes
+// "fetched".
+func dataFileName(rawURL, ext string) string {
+	stem := ""
+	if u, err := url.Parse(rawURL); err == nil {
+		base := path.Base(u.Path)
+		stem = strings.TrimSuffix(base, path.Ext(base))
+	}
+	var b strings.Builder
+	for _, r := range stem {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	name := strings.TrimLeft(b.String(), "._-")
+	if limit := 100 - len(ext); len(name) > limit {
+		name = name[:limit]
+	}
+	name = strings.TrimRight(name, ".")
+	name = strings.ReplaceAll(name, "..", "_")
+	if name == "" {
+		name = "fetched"
+	}
+	name += ext
+	// A stem ending in "." would meet the extension's "." and leave ".."; the
+	// name must never let the sandbox climb out of its input directory.
+	for strings.Contains(name, "..") {
+		name = strings.ReplaceAll(name, "..", "_")
+	}
+	return name
 }
 
 // options maps the tool arguments onto webfetch.Options.
