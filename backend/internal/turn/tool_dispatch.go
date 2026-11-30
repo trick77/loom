@@ -175,8 +175,9 @@ const (
 // keepToolFiles holds a tool's files for run_python until the turn ends
 // (a later file of the same name replaces the earlier one) and returns the
 // line that tells the model their names; "" when there are none or this turn
-// does not offer run_python (the sidecar down). They are
-// never persisted or shown; of their content only a CSV's header line
+// does not offer run_python (the sidecar down). A file dropped by the caps is
+// named too, so the model does not pass run_python a name it cannot read. They
+// are never persisted or shown; of their content only a CSV's header line
 // (csvColumns) reaches the prompt.
 func (t *Run) keepToolFiles(files []mcp.File) string {
 	if len(files) == 0 || !t.takesToolFiles() {
@@ -185,21 +186,31 @@ func (t *Run) keepToolFiles(files []mcp.File) string {
 	if t.toolFiles == nil {
 		t.toolFiles = map[string]mcp.File{}
 	}
-	var kept []string
+	var kept, skipped []string
 	for _, f := range files {
 		old, replaces := t.toolFiles[f.Name]
 		total := t.toolFileBytes - len(old.Data) + len(f.Data)
 		if total > maxTurnToolFileBytes || (!replaces && len(t.toolFiles) == maxTurnToolFiles) {
+			skipped = append(skipped, f.Name)
 			continue
 		}
 		t.toolFiles[f.Name] = f
 		t.toolFileBytes = total
 		kept = append(kept, f.Name+csvColumns(f))
 	}
-	if len(kept) == 0 {
-		return ""
+	var b strings.Builder
+	if len(kept) > 0 {
+		b.WriteString("\n\n[run_python can read these files in this turn only (pass the name in run_python's files; in a later turn, call this tool again first): " + strings.Join(kept, ", ") + "]")
 	}
-	return "\n\n[run_python can read these files in this turn only (pass the name in run_python's files; in a later turn, call this tool again first): " + strings.Join(kept, ", ") + "]"
+	if len(skipped) > 0 {
+		if b.Len() == 0 {
+			b.WriteString("\n\n")
+		} else {
+			b.WriteByte(' ')
+		}
+		b.WriteString("[not kept, over this turn's file limit: " + strings.Join(skipped, ", ") + "]")
+	}
+	return b.String()
 }
 
 // takesToolFiles reports whether this turn keeps tool files: only one that
