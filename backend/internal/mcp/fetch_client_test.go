@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,13 @@ import (
 
 	"github.com/trick77/toolkit/webfetch"
 )
+
+// dataHash is the URL-derived suffix dataFileName appends, computed here so a
+// name's shape is asserted without hard-coding a hash.
+func dataHash(rawURL string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rawURL)))
+	return hex.EncodeToString(sum[:3])
+}
 
 func TestFetchClientAdvertisesFetchTool(t *testing.T) {
 	client := NewFetchClient("fetch", nil)
@@ -86,6 +95,9 @@ func TestFetchClientCitesThePage(t *testing.T) {
 // A raw CSV, TSV or JSON body becomes one file for run_python, named from the
 // URL or the media type; a body that is not a data file stays text only.
 func TestFetchClientHandsDataFilesOn(t *testing.T) {
+	const csvURL = "https://raw.githubusercontent.com/o/r/main/data/sales 2024.csv"
+	const spacedURL = " https://a.example/data/sales 2024.csv "
+	const pctURL = "https://a.example/data.csv"
 	longStem := strings.Repeat("a", 300)
 	cases := []struct {
 		name        string
@@ -93,47 +105,48 @@ func TestFetchClientHandsDataFilesOn(t *testing.T) {
 		res         webfetch.Result
 		wantName    string
 		wantMime    string
+		wantData    []byte // nil means the raw body
 		wantNoFiles bool
 	}{
 		{
 			// raw.githubusercontent.com serves CSV as text/plain: only the
 			// URL extension reveals the type.
 			name:     "text/plain csv by url extension",
-			url:      "https://raw.githubusercontent.com/o/r/main/data/sales 2024.csv",
+			url:      csvURL,
 			res:      webfetch.Result{Raw: true, ContentType: "text/plain", Body: []byte("a,b\n1,2\n"), Text: "a,b"},
-			wantName: "sales_2024.csv",
+			wantName: "sales_2024_" + dataHash(csvURL) + ".csv",
 			wantMime: "text/csv",
 		},
 		{
 			name:     "json media type with charset, path without extension",
 			url:      "https://a.example/api/v1/items",
 			res:      webfetch.Result{Raw: true, ContentType: "application/json; charset=utf-8", Body: []byte(`[1,2]`)},
-			wantName: "items.json",
+			wantName: "items_" + dataHash("https://a.example/api/v1/items") + ".json",
 			wantMime: "application/json",
 		},
 		{
 			name:     "json suffix media type",
 			url:      "https://a.example/x",
 			res:      webfetch.Result{Raw: true, ContentType: "application/vnd.api+json", Body: []byte(`{}`)},
-			wantName: "x.json",
+			wantName: "x_" + dataHash("https://a.example/x") + ".json",
 			wantMime: "application/json",
 		},
 		{
 			name:     "tsv media type, root path",
 			url:      "https://a.example/",
 			res:      webfetch.Result{Raw: true, ContentType: "text/tab-separated-values", Body: []byte("a\tb\n")},
-			wantName: "fetched.tsv",
+			wantName: "fetched_" + dataHash("https://a.example/") + ".tsv",
 			wantMime: "text/tab-separated-values",
 		},
 		{
 			name:        "simplified html is not a file",
-			url:         "https://a.example/data.csv",
+			url:         pctURL,
 			res:         webfetch.Result{Raw: false, ContentType: "text/csv", Body: []byte("a,b\n"), Text: "a,b"},
 			wantNoFiles: true,
 		},
 		{
 			name:        "raw with empty body is not a file",
-			url:         "https://a.example/data.csv",
+			url:         pctURL,
 			res:         webfetch.Result{Raw: true, ContentType: "text/csv", Body: nil},
 			wantNoFiles: true,
 		},
@@ -142,6 +155,50 @@ func TestFetchClientHandsDataFilesOn(t *testing.T) {
 			url:         "https://a.example/notes.txt",
 			res:         webfetch.Result{Raw: true, ContentType: "text/plain", Body: []byte("hi")},
 			wantNoFiles: true,
+		},
+		{
+			// raw=true on a github blob view returns HTML for a .csv URL: the
+			// media type, not the extension, decides.
+			name:        "html served at a .csv url is not a file",
+			url:         "https://a.example/blob/x.csv",
+			res:         webfetch.Result{Raw: true, ContentType: "text/html; charset=utf-8", Body: []byte("<html>")},
+			wantNoFiles: true,
+		},
+		{
+			name:        "pdf served at a .json url is not a file",
+			url:         "https://a.example/x.json",
+			res:         webfetch.Result{Raw: true, ContentType: "application/pdf", Body: []byte("%PDF-")},
+			wantNoFiles: true,
+		},
+		{
+			name:     "octet-stream csv by url extension",
+			url:      "https://a.example/data.csv",
+			res:      webfetch.Result{Raw: true, ContentType: "application/octet-stream", Body: []byte("a,b\n")},
+			wantName: "data_" + dataHash("https://a.example/data.csv") + ".csv",
+			wantMime: "text/csv",
+		},
+		{
+			// Windows-1252 bytes are decoded to UTF-8 for the file.
+			name:     "windows-1252 body is decoded to utf-8",
+			url:      "https://a.example/stadt.csv",
+			res:      webfetch.Result{Raw: true, ContentType: "text/csv; charset=windows-1252", Body: []byte("M\xfcnchen")},
+			wantName: "stadt_" + dataHash("https://a.example/stadt.csv") + ".csv",
+			wantMime: "text/csv",
+			wantData: []byte("München"),
+		},
+		{
+			name:     "unknown charset keeps the bytes",
+			url:      "https://a.example/stadt.csv",
+			res:      webfetch.Result{Raw: true, ContentType: "text/csv; charset=x-foo", Body: []byte("M\xfcnchen")},
+			wantName: "stadt_" + dataHash("https://a.example/stadt.csv") + ".csv",
+			wantMime: "text/csv",
+		},
+		{
+			name:     "surrounding spaces in the url",
+			url:      spacedURL,
+			res:      webfetch.Result{Raw: true, ContentType: "text/csv", Body: []byte("a,b\n")},
+			wantName: "sales_2024_" + dataHash(spacedURL) + ".csv",
+			wantMime: "text/csv",
 		},
 		{
 			name:     "dotdot path stays safe",
@@ -154,7 +211,7 @@ func TestFetchClientHandsDataFilesOn(t *testing.T) {
 			name:     "trailing dot does not create dotdot",
 			url:      "https://a.example/a..csv",
 			res:      webfetch.Result{Raw: true, ContentType: "text/csv", Body: []byte("a,b\n")},
-			wantName: "a.csv",
+			wantName: "a_" + dataHash("https://a.example/a..csv") + ".csv",
 			wantMime: "text/csv",
 		},
 		{
@@ -186,10 +243,33 @@ func TestFetchClientHandsDataFilesOn(t *testing.T) {
 			if !toolFileName.MatchString(f.Name) || strings.Contains(f.Name, "..") {
 				t.Errorf("name %q is not a safe file name", f.Name)
 			}
-			if string(f.Data) != string(tc.res.Body) {
-				t.Errorf("data = %q, want the raw body", f.Data)
+			want := tc.wantData
+			if want == nil {
+				want = tc.res.Body
+			}
+			if string(f.Data) != string(want) {
+				t.Errorf("data = %q, want %q", f.Data, want)
 			}
 		})
+	}
+
+	// The name is unique per URL and stable for the same URL.
+	first := fetchedFiles("https://a.example/2023/data.csv", webfetch.Result{Raw: true, ContentType: "text/csv", Body: []byte("x")})
+	second := fetchedFiles("https://a.example/2024/data.csv", webfetch.Result{Raw: true, ContentType: "text/csv", Body: []byte("x")})
+	again := fetchedFiles("https://a.example/2023/data.csv", webfetch.Result{Raw: true, ContentType: "text/csv", Body: []byte("x")})
+	if len(first) != 1 || len(second) != 1 {
+		t.Fatalf("expected one file each: %v %v", first, second)
+	}
+	if first[0].Name == second[0].Name {
+		t.Errorf("two URLs share a name: %q", first[0].Name)
+	}
+	for _, n := range []string{first[0].Name, second[0].Name} {
+		if !strings.HasPrefix(n, "data_") || !strings.HasSuffix(n, ".csv") {
+			t.Errorf("name %q is not data_<hash>.csv", n)
+		}
+	}
+	if first[0].Name != again[0].Name {
+		t.Errorf("same URL, different name: %q vs %q", first[0].Name, again[0].Name)
 	}
 
 	// The text stays the model-facing slice; the file carries the whole body.
