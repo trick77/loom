@@ -2,10 +2,15 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"mime"
 	"net/url"
 	"path"
 	"strings"
+
+	"golang.org/x/text/encoding/htmlindex"
 
 	"github.com/trick77/toolkit/webfetch"
 )
@@ -123,6 +128,7 @@ func (c *fetchClient) CallTool(ctx context.Context, _ string, arguments map[stri
 // marked for the fallback to skip. A raw data file (CSV, TSV, JSON) also
 // rides along as a file for run_python to read.
 func fetchResult(url string, res webfetch.Result, err error) (CallResult, error) {
+	url = strings.TrimSpace(url)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "Failed to extract PDF") {
 			err = PDFExtractionError{Err: err}
@@ -131,7 +137,7 @@ func fetchResult(url string, res webfetch.Result, err error) (CallResult, error)
 	}
 	return CallResult{
 		Text:    res.Text,
-		Sources: []Source{{URL: strings.TrimSpace(url), Snippet: res.Text}},
+		Sources: []Source{{URL: url, Snippet: res.Text}},
 		Files:   fetchedFiles(url, res),
 	}, nil
 }
@@ -147,25 +153,37 @@ func fetchedFiles(rawURL string, res webfetch.Result) []File {
 	if !res.Raw || len(res.Body) == 0 {
 		return nil
 	}
-	ext, mime, ok := dataKind(res.ContentType, rawURL)
+	rawURL = strings.TrimSpace(rawURL)
+	ext, mimeType, ok := dataKind(res.ContentType, rawURL)
 	if !ok {
 		return nil
 	}
-	return []File{{Name: dataFileName(rawURL, ext), MimeType: mime, Data: res.Body}}
+	return []File{{Name: dataFileName(rawURL, ext), MimeType: mimeType, Data: decodeBody(res.Body, res.ContentType)}}
 }
 
-// dataKind maps a response's media type (or, failing that, the URL's path
-// extension) to the data file's extension and MIME type. The media type is
-// lowercased and stripped of its parameters first.
-func dataKind(contentType, rawURL string) (ext, mime string, ok bool) {
-	media := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
-	switch {
-	case media == "text/csv":
+// dataKind maps a response's media type, or the URL's path extension, to the
+// data file's extension and MIME type. The media type decides first; the URL
+// extension only counts when the type is generic or absent, so a raw page
+// served under a .csv URL (a github blob view sends text/html with raw=true)
+// is not mistaken for a data file.
+func dataKind(contentType, rawURL string) (ext, mimeType string, ok bool) {
+	media, _, _ := mime.ParseMediaType(contentType)
+	media = strings.ToLower(strings.TrimSpace(media))
+	switch media {
+	case "text/csv":
 		return ".csv", "text/csv", true
-	case media == "text/tab-separated-values":
+	case "text/tab-separated-values":
 		return ".tsv", "text/tab-separated-values", true
-	case media == "application/json", strings.HasSuffix(media, "+json"):
+	case "application/json":
 		return ".json", "application/json", true
+	}
+	if strings.HasSuffix(media, "+json") {
+		return ".json", "application/json", true
+	}
+	switch media {
+	case "", "text/plain", "application/octet-stream", "binary/octet-stream":
+	default:
+		return "", "", false
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -182,12 +200,35 @@ func dataKind(contentType, rawURL string) (ext, mime string, ok bool) {
 	return "", "", false
 }
 
+// decodeBody converts a raw body to UTF-8 when its Content-Type names a
+// non-UTF-8, non-ASCII charset. An unknown charset or a decode error keeps the
+// bytes as the server sent them; Text, not this, is what the model reads.
+func decodeBody(body []byte, contentType string) []byte {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return body
+	}
+	charset := strings.ToLower(strings.TrimSpace(params["charset"]))
+	if charset == "" || charset == "utf-8" || charset == "us-ascii" {
+		return body
+	}
+	enc, err := htmlindex.Get(charset)
+	if err != nil {
+		return body
+	}
+	decoded, err := enc.NewDecoder().Bytes(body)
+	if err != nil {
+		return body
+	}
+	return decoded
+}
+
 // dataFileName builds a sandbox-safe file name from a URL's last path segment:
 // the extension is stripped, every character outside [A-Za-z0-9._-] becomes
-// "_", a leading non-alphanumeric is trimmed, and the stem is cut so the whole
-// name stays within toolFileName's 100 characters. ".." never survives (it
-// would escape the sandbox's input directory), and an empty stem becomes
-// "fetched".
+// "_", a leading non-alphanumeric is trimmed, and a short hash of the URL keeps
+// two same-named files apart. The stem alone is cut so the whole name stays
+// within toolFileName's 100 characters. ".." never survives (it would escape
+// the sandbox's input directory), and an empty stem becomes "fetched".
 func dataFileName(rawURL, ext string) string {
 	stem := ""
 	if u, err := url.Parse(rawURL); err == nil {
@@ -204,21 +245,17 @@ func dataFileName(rawURL, ext string) string {
 		}
 	}
 	name := strings.TrimLeft(b.String(), "._-")
-	if limit := 100 - len(ext); len(name) > limit {
+	name = strings.ReplaceAll(name, "..", "_")
+	name = strings.TrimRight(name, "._-")
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rawURL)))
+	suffix := "_" + hex.EncodeToString(sum[:3])
+	if limit := 100 - len(ext) - len(suffix); len(name) > limit {
 		name = name[:limit]
 	}
-	name = strings.TrimRight(name, ".")
-	name = strings.ReplaceAll(name, "..", "_")
 	if name == "" {
 		name = "fetched"
 	}
-	name += ext
-	// A stem ending in "." would meet the extension's "." and leave ".."; the
-	// name must never let the sandbox climb out of its input directory.
-	for strings.Contains(name, "..") {
-		name = strings.ReplaceAll(name, "..", "_")
-	}
-	return name
+	return name + suffix + ext
 }
 
 // options maps the tool arguments onto webfetch.Options.
