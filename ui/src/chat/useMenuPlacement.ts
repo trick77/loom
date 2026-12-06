@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 // Finds the nearest scrollable ancestor so we can tell whether a dropdown would
 // overflow the visible area (e.g. the sidebar's scroll <nav>, or a page's
 // overflow-y-auto column) rather than the whole viewport.
-function nearestScrollParent(el: HTMLElement): HTMLElement | null {
+export function nearestScrollParent(el: HTMLElement): HTMLElement | null {
   let parent = el.parentElement;
   while (parent !== null) {
     const overflowY = getComputedStyle(parent).overflowY;

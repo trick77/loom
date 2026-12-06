@@ -179,3 +179,51 @@ test("no longer offers archiving for chats", () => {
     screen.queryByRole("menuitem", { name: "Archive" }),
   ).not.toBeInTheDocument();
 });
+
+test("with an anchor it is portalled to the body, fixed above the drawer", () => {
+  const anchorRef = { current: null as HTMLElement | null };
+  const menuRef = { current: null as HTMLDivElement | null };
+  const onRename = vi.fn();
+  render(
+    <div data-testid="row">
+      <button ref={(node) => void (anchorRef.current = node)} type="button" />
+      <ThreadActionsMenu
+        menuKey="t1"
+        thread={threadFixture()}
+        anchorRef={anchorRef}
+        menuRef={menuRef}
+        onDelete={vi.fn()}
+        onRename={onRename}
+        onStarChange={vi.fn()}
+      />
+    </div>,
+  );
+
+  const menu = screen.getByRole("menu", { name: "Thread actions" });
+  expect(menu.parentElement).toBe(document.body);
+  expect(screen.getByTestId("row")).not.toContainElement(menu);
+  expect(menu).toHaveClass("ui-sidebar-text", "fixed", "z-[55]", "w-[168px]");
+  expect(menu).not.toHaveClass("absolute");
+  expect(menu.style.position).toBe("fixed");
+  expect(menuRef.current).toBe(menu);
+  screen.getByRole("menuitem", { name: "Rename" }).click();
+  expect(onRename).toHaveBeenCalledTimes(1);
+});
+
+test("without an anchor it stays absolutely placed in its parent", () => {
+  render(
+    <div data-testid="row">
+      <ThreadActionsMenu
+        menuKey="t1"
+        thread={threadFixture()}
+        className="right-0"
+        onDelete={vi.fn()}
+        onRename={vi.fn()}
+        onStarChange={vi.fn()}
+      />
+    </div>,
+  );
+  const menu = screen.getByRole("menu", { name: "Thread actions" });
+  expect(screen.getByTestId("row")).toContainElement(menu);
+  expect(menu).toHaveClass("absolute", "z-20", "right-0");
+});

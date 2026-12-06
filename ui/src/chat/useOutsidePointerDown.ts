@@ -22,17 +22,28 @@ export function useOutsidePointerDown(
 // useOutsideRefPointerDown is the common case: the pointer landed outside the
 // element the ref points at. A non-node target or an unmounted element counts
 // as inside, so a menu is never closed by the click that is mounting it. The
-// ref is read inside the listener, never during render.
+// ref is read inside the listener, never during render. An array of refs
+// (a row plus its menu portalled into document.body) counts as one region:
+// unmounted entries are skipped, all of them unmounted counts as inside.
+type NodeRef = { current: Node | null };
+
 export function useOutsideRefPointerDown(
   active: boolean,
-  ref: { current: Node | null },
+  ref: NodeRef | readonly NodeRef[],
   onOutside: () => void,
 ): void {
   useEffect(() => {
     if (!active) return;
+    const refs: readonly NodeRef[] = Array.isArray(ref)
+      ? ref
+      : [ref as NodeRef];
     function handlePointerDown(event: PointerEvent) {
       const target = event.target;
-      if (!(target instanceof Node) || (ref.current?.contains(target) ?? true))
+      if (!(target instanceof Node)) return;
+      const nodes = refs
+        .map((entry) => entry.current)
+        .filter((node): node is Node => node !== null);
+      if (nodes.length === 0 || nodes.some((node) => node.contains(target)))
         return;
       onOutside();
     }
