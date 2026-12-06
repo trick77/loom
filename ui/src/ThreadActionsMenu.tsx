@@ -1,7 +1,17 @@
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import type { Thread } from "./api";
 import { Icon } from "./chat/Icon";
+import { useAnchoredMenuPosition } from "./chat/useAnchoredMenuPosition";
 import { useMenuPlacement } from "./chat/useMenuPlacement";
 
 // Standard menu entry: inset with rounded corners so the hover highlight floats
@@ -32,10 +42,121 @@ export const modalDangerButtonClass =
 export const modalCancelButtonClass =
   "h-8 rounded-md bg-[rgba(255,255,255,0.10)] px-3.5 text-sm font-medium text-[#f3f0e8] transition-colors hover:bg-[rgba(255,255,255,0.14)]";
 
+const menuPanelClass =
+  "overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)]";
+
+const focusableItem = '[role="menuitem"]:not([disabled])';
+
+// AnchoredMenu renders a menu into document.body, fixed next to its anchor
+// button, so an overflow-clipped ancestor (the sidebar's scroll nav and its
+// overflow-hidden aside) cannot cut it off. z-[55]: above the mobile drawer
+// (z-50), below the search overlay (z-[60]). menuRef lets the caller count the
+// menu as inside its row for outside-click handling.
+//
+// Living at the end of body, it is out of the anchor's tab order: focus moves
+// to the first item once visible, Tab wraps inside, and focus returns to the
+// anchor when the menu closes.
+export function AnchoredMenu({
+  anchorRef,
+  menuRef,
+  label,
+  widthClass,
+  children,
+}: {
+  anchorRef: RefObject<HTMLElement | null>;
+  menuRef?: RefObject<HTMLDivElement | null>;
+  label: string;
+  widthClass: string;
+  children: ReactNode;
+}) {
+  const localRef = useRef<HTMLDivElement>(null);
+  const ref = menuRef ?? localRef;
+  const style = useAnchoredMenuPosition(true, anchorRef, ref);
+  const hidden = style?.visibility === "hidden";
+  const focusedRef = useRef(false);
+
+  // A hidden element cannot take focus: wait for the first visible placement.
+  useEffect(() => {
+    if (hidden || focusedRef.current) return;
+    focusedRef.current = true;
+    ref.current
+      ?.querySelector<HTMLElement>(focusableItem)
+      ?.focus({ preventScroll: true });
+  }, [hidden, ref]);
+
+  // Layout cleanup runs while the menu is still in the document.
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    const anchor = anchorRef.current;
+    return () => {
+      if (menu?.contains(document.activeElement))
+        anchor?.focus({ preventScroll: true });
+    };
+  }, [anchorRef, ref]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab") return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(focusableItem),
+    );
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  return createPortal(
+    <div
+      ref={ref}
+      aria-label={label}
+      className={`ui-sidebar-text fixed z-[55] ${widthClass} ${menuPanelClass}`}
+      role="menu"
+      style={style}
+      onKeyDown={handleKeyDown}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+function PlacedMenu({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const { menuRef, verticalClass } = useMenuPlacement();
+  return (
+    <div
+      ref={menuRef}
+      aria-label={label}
+      className={`ui-sidebar-text absolute z-20 ${verticalClass} w-[168px] ${menuPanelClass} ${className}`}
+      role="menu"
+    >
+      {children}
+    </div>
+  );
+}
+
+// ThreadActionsMenu with anchorRef is portalled and placed next to the anchor
+// (the sidebar rows); without it, it is absolutely positioned in its relative
+// parent via className (the thread header).
 export function ThreadActionsMenu({
   menuKey,
   thread,
   className = "left-[174px]",
+  anchorRef,
+  menuRef,
   onSelect,
   onDelete,
   onRename,
@@ -47,6 +168,62 @@ export function ThreadActionsMenu({
   menuKey: string;
   thread: Thread;
   className?: string;
+  anchorRef?: RefObject<HTMLElement | null>;
+  menuRef?: RefObject<HTMLDivElement | null>;
+  onSelect?(thread: Thread): void;
+  onDelete(thread: Thread): void;
+  onRename(thread: Thread): void;
+  onShare?(thread: Thread): void;
+  onAddToProject?(thread: Thread): void;
+  onRemoveFromProject?(thread: Thread): void;
+  onStarChange(thread: Thread, starred: boolean, menuKey: string): void;
+}) {
+  const { t } = useTranslation();
+  const items = (
+    <ThreadActionsItems
+      menuKey={menuKey}
+      thread={thread}
+      onSelect={onSelect}
+      onDelete={onDelete}
+      onRename={onRename}
+      onShare={onShare}
+      onAddToProject={onAddToProject}
+      onRemoveFromProject={onRemoveFromProject}
+      onStarChange={onStarChange}
+    />
+  );
+  if (anchorRef !== undefined) {
+    return (
+      <AnchoredMenu
+        anchorRef={anchorRef}
+        menuRef={menuRef}
+        label={t("thread.actions")}
+        widthClass="w-[168px]"
+      >
+        {items}
+      </AnchoredMenu>
+    );
+  }
+  return (
+    <PlacedMenu label={t("thread.actions")} className={className}>
+      {items}
+    </PlacedMenu>
+  );
+}
+
+function ThreadActionsItems({
+  menuKey,
+  thread,
+  onSelect,
+  onDelete,
+  onRename,
+  onShare,
+  onAddToProject,
+  onRemoveFromProject,
+  onStarChange,
+}: {
+  menuKey: string;
+  thread: Thread;
   onSelect?(thread: Thread): void;
   onDelete(thread: Thread): void;
   onRename(thread: Thread): void;
@@ -58,14 +235,8 @@ export function ThreadActionsMenu({
   const { t } = useTranslation();
   const hasProject =
     thread.projectId !== undefined && thread.projectId !== null;
-  const { menuRef, verticalClass } = useMenuPlacement();
   return (
-    <div
-      ref={menuRef}
-      aria-label={t("thread.actions")}
-      className={`ui-sidebar-text absolute z-20 ${verticalClass} w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className}`}
-      role="menu"
-    >
+    <>
       {onSelect !== undefined && (
         <>
           <button
@@ -157,7 +328,7 @@ export function ThreadActionsMenu({
         <TrashMenuIcon />
         {t("common.delete")}
       </button>
-    </div>
+    </>
   );
 }
 

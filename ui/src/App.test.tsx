@@ -2109,6 +2109,30 @@ test("closes the active sidebar chat menu when clicking outside it", async () =>
   ).not.toBeInTheDocument();
 });
 
+test("the sidebar chat menu renders outside the clipped sidebar and Escape closes it", async () => {
+  vi.stubGlobal("fetch", chatThreadFetch(null));
+
+  render(<App />);
+  const sidebar = await screen.findByRole("complementary");
+  const trigger = await within(sidebar).findByRole("button", {
+    name: "Open thread actions",
+  });
+  fireEvent.click(trigger);
+  const menu = await screen.findByRole("menu", { name: "Thread actions" });
+  expect(menu.parentElement).toBe(document.body);
+  expect(sidebar).not.toContainElement(menu);
+  await waitFor(() =>
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveFocus(),
+  );
+
+  fireEvent.keyDown(window, { key: "Escape" });
+
+  expect(
+    screen.queryByRole("menu", { name: "Thread actions" }),
+  ).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+});
+
 test("add to project stays disabled until projects exist", async () => {
   const fetchMock = chatThreadFetch(null);
   vi.stubGlobal("fetch", fetchMock);

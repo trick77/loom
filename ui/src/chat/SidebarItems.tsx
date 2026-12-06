@@ -1,8 +1,9 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type RefObject, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Project, Thread } from "../api";
 import {
+  AnchoredMenu,
   menuDeleteItemClass,
   menuIconClass,
   menuItemClass,
@@ -12,7 +13,6 @@ import {
 import { ArchiveIcon } from "../projects/ProjectActionsMenu";
 import { Icon } from "./Icon";
 import type { SidebarIconName } from "./types";
-import { useMenuPlacement } from "./useMenuPlacement";
 import { useOutsideRefPointerDown } from "./useOutsidePointerDown";
 
 export function SidebarPrimaryItem({
@@ -163,8 +163,12 @@ function SidebarThreadItem({
 }) {
   const { t } = useTranslation();
   const itemRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  // The menu is portalled out of the row: a press inside it is not outside.
+  const insideRefs = useMemo(() => [itemRef, menuRef], []);
 
-  useOutsideRefPointerDown(menuOpen, itemRef, onCloseMenu);
+  useOutsideRefPointerDown(menuOpen, insideRefs, onCloseMenu);
 
   return (
     <div ref={itemRef} className="relative">
@@ -208,6 +212,7 @@ function SidebarThreadItem({
           )}
         </button>
         <button
+          ref={buttonRef}
           aria-expanded={menuOpen}
           aria-label={t("sidebar.openThreadActions")}
           // Keep inactive rows visually quiet while preserving keyboard access
@@ -230,7 +235,8 @@ function SidebarThreadItem({
         <ThreadActionsMenu
           menuKey={menuKey}
           thread={thread}
-          className="right-4 left-auto md:left-[160px] md:right-auto"
+          anchorRef={buttonRef}
+          menuRef={menuRef}
           onDelete={onDelete}
           onRename={onRename}
           onAddToProject={onAddToProject}
@@ -268,8 +274,12 @@ export function SidebarProjectItem({
 }) {
   const { t } = useTranslation();
   const itemRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  // The menu is portalled out of the row: a press inside it is not outside.
+  const insideRefs = useMemo(() => [itemRef, menuRef], []);
 
-  useOutsideRefPointerDown(menuOpen, itemRef, onCloseMenu);
+  useOutsideRefPointerDown(menuOpen, insideRefs, onCloseMenu);
 
   return (
     <div ref={itemRef} className="relative">
@@ -296,6 +306,7 @@ export function SidebarProjectItem({
           </span>
         </button>
         <button
+          ref={buttonRef}
           aria-expanded={menuOpen}
           aria-label={t("sidebar.openProjectActions")}
           // Keep inactive rows visually quiet while preserving keyboard access
@@ -317,7 +328,8 @@ export function SidebarProjectItem({
       {menuOpen && (
         <ProjectSidebarMenu
           project={project}
-          className="right-4 left-auto"
+          anchorRef={buttonRef}
+          menuRef={menuRef}
           onStarChange={(target, starred) =>
             onStarChange(target, starred, menuKey)
           }
@@ -332,27 +344,28 @@ export function SidebarProjectItem({
 
 function ProjectSidebarMenu({
   project,
-  className = "right-0",
+  anchorRef,
+  menuRef,
   onStarChange,
   onEdit,
   onArchive,
   onDelete,
 }: {
   project: Project;
-  className?: string;
+  anchorRef: RefObject<HTMLElement | null>;
+  menuRef: RefObject<HTMLDivElement | null>;
   onStarChange(project: Project, starred: boolean): void;
   onEdit(project: Project): void;
   onArchive(project: Project): void;
   onDelete(project: Project): void;
 }) {
   const { t } = useTranslation();
-  const { menuRef, verticalClass } = useMenuPlacement();
   return (
-    <div
-      ref={menuRef}
-      aria-label={t("sidebar.projectActions")}
-      className={`ui-sidebar-text absolute z-20 ${verticalClass} w-[155px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className}`}
-      role="menu"
+    <AnchoredMenu
+      anchorRef={anchorRef}
+      menuRef={menuRef}
+      label={t("sidebar.projectActions")}
+      widthClass="w-[155px]"
     >
       <button
         className={`${menuItemClass} text-[#f3f0e8]`}
@@ -401,6 +414,6 @@ function ProjectSidebarMenu({
         <TrashMenuIcon />
         {t("common.delete")}
       </button>
-    </div>
+    </AnchoredMenu>
   );
 }
