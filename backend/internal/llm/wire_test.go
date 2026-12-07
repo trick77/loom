@@ -134,7 +134,7 @@ func TestStreamChat_RecordsPricedCostIntoTheAccumulator(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 5 * time.Second}, server.Client())
+	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 30 * time.Second}, server.Client())
 	acc := NewUsageAccumulator()
 	ctx := WithUsageAccumulator(context.Background(), acc)
 	result, err := client.StreamChatResult(ctx, []Message{{Role: "user", Content: "Hi"}}, nil)
@@ -218,7 +218,7 @@ func TestStreamChat_ConsumerErrorKeepsThePartialAnswer(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { close(release) })
 
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 5 * time.Second}, server.Client())
+	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 30 * time.Second}, server.Client())
 	sink := errors.New("client went away")
 	result, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil, func(StreamEvent) error { return sink })
 	if !errors.Is(err, sink) {

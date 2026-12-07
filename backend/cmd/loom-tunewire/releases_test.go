@@ -276,7 +276,8 @@ func TestNewReleases_boundedConcurrency(t *testing.T) {
 func TestNewReleases_partialWhenTimeRunsOut(t *testing.T) {
 	svc, api, h := connected(t)
 	svc.now = func() time.Time { return now }
-	svc.releaseBudget = 100 * time.Millisecond
+	// The one lookup that hangs waits this out; the other four must land within it.
+	svc.releaseBudget = time.Second
 	releasesFixture(api)
 	api.latestHook = func(ctx context.Context, id string) {
 		if id == "9" {

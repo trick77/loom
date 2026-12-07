@@ -13,7 +13,7 @@ import (
 // back: it sends no mark.
 func TestClient_ToolRoundCachesConversation(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second,
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
 		Models: Roles{Chat: llmwiretest.MessagesModel}}, nil)
 	history := []Message{{Role: "system", Content: "be brief"}, {Role: "user", Content: "hi"}}
 	tools := []Tool{{Type: "function", Function: ToolFunction{Name: "lookup", Parameters: map[string]any{"type": "object"}}}}

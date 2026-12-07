@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/trick77/loom/internal/artifact"
@@ -24,6 +25,15 @@ import (
 	"github.com/trick77/loom/internal/rag"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/loom/internal/turn/turntest"
+	"github.com/trick77/ship/kit/waittest"
+)
+
+// Waits on an event that must not depend on a held call. The held call gives
+// up on its own, after turn's 30s gate timeout or 10s title timeout, and a
+// longer wait would take the event it then lets through for a pass.
+const (
+	heldGateWait  = 20 * time.Second
+	heldTitleWait = 8 * time.Second
 )
 
 func TestStreamMessageEmitsDeltasAndPersistsAssistant(t *testing.T) {
@@ -243,54 +253,48 @@ func TestStreamMessageSendsReasoningTitleBeforeFirstAnswerDelta(t *testing.T) {
 	}
 }
 
+// streamPastHungTitle streams a message to a server whose reasoning-title call
+// hangs and returns what the stream sent within twice a 50ms ReasoningTitleHold.
+// It must run in a synctest bubble: on its clock that is exact on any machine,
+// and the 5s default hold, or the title call's own timeout, is far past it.
+func streamPastHungTitle(t *testing.T, llmClient fakeChatClient) string {
+	t.Helper()
+	const hold = 50 * time.Millisecond
+	gate := make(chan struct{})
+	llmClient.ReasoningTitleGate = gate
+	srv := newAuthenticatedServer(t, Deps{
+		ReasoningTitleHold: hold,
+		Thread:             &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"}},
+		LLM:                llmClient,
+	})
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`))
+	}()
+	time.Sleep(2 * hold)
+	synctest.Wait()
+	body := rec.Body.String()
+	close(gate)
+	waittest.Done(t, "stream ending after the title call", done)
+	return body
+}
+
 // A title call that hangs holds the answer for Deps.ReasoningTitleHold, then the
 // answer goes out without it.
 func TestStreamMessageAnswerNotHeldPastReasoningTitleHold(t *testing.T) {
-	gate := make(chan struct{})
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
-	}
-	streamText := "Answer."
-	srv := httptest.NewServer(newAuthenticatedServer(t, Deps{
-		ReasoningTitleHold: 50 * time.Millisecond,
-		Thread:             store,
-		LLM: fakeChatClient{
-			StreamText:         &streamText,
-			ReasoningText:      "Short thought.",
-			ReasoningTitle:     "Never arrives",
-			ReasoningTitleGate: gate,
-		},
-	}))
-	t.Cleanup(srv.Close)
-	// After srv.Close in registration order, so it runs first: the handler
-	// waits on the title before it returns, and Close waits on the handler.
-	t.Cleanup(func() { close(gate) })
-	req := authenticatedRequest(http.MethodPost, srv.URL+"/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-	req.RequestURI = ""
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	gotDelta := make(chan bool, 1)
-	go func() {
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			if scanner.Text() == "event: assistant_delta" {
-				gotDelta <- true
-				return
-			}
+	synctest.Test(t, func(t *testing.T) {
+		streamText := "Answer."
+		body := streamPastHungTitle(t, fakeChatClient{
+			StreamText:     &streamText,
+			ReasoningText:  "Short thought.",
+			ReasoningTitle: "Never arrives",
+		})
+		if !strings.Contains(body, "event: assistant_delta") {
+			t.Fatalf("no answer delta past a hung title call:\n%s", body)
 		}
-		gotDelta <- false
-	}()
-	select {
-	case ok := <-gotDelta:
-		if !ok {
-			t.Fatal("stream ended without an answer delta")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("answer held past reasoningTitleHold by a hung title call")
-	}
+	})
 }
 
 // The first sweep line comes from the question, not the reasoning, so it can
@@ -333,7 +337,7 @@ func TestStreamMessageSendsWorkingTitleWhileGatesRun(t *testing.T) {
 		if data != `data: {"title":"Checking whether 1001 is prime"}` {
 			t.Fatalf("working title event data = %q", data)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(heldGateWait):
 		t.Fatal("working title held back behind the pre-answer gates")
 	}
 }
@@ -378,7 +382,7 @@ func TestStreamMessageAnswerNotHeldByWorkingTitle(t *testing.T) {
 		if !ok {
 			t.Fatal("stream ended without an assistant message")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(heldTitleWait):
 		t.Fatal("finished answer held back by a pending working title call")
 	}
 }
@@ -449,13 +453,8 @@ func TestStreamMessageSendsReasoningTitleWhileStillReasoning(t *testing.T) {
 		}
 		gotTitle <- false
 	}()
-	select {
-	case ok := <-gotTitle:
-		if !ok {
-			t.Fatal("stream ended without a reasoning title")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("reasoning title held back until the model stopped reasoning")
+	if !waittest.Recv(t, "reasoning title while the model still reasons", gotTitle) {
+		t.Fatal("stream ended without a reasoning title")
 	}
 	release.Do(func() { close(hold) })
 	if got := <-seen; got != "The user asks why the sky is blue." {
@@ -1516,51 +1515,17 @@ func TestStreamMessageFailedTurnCostLandsOnTheUserMessage(t *testing.T) {
 // same dead upstream) must not hold the error back; its cost is booked later.
 // The first answer word waits for the title, but only for Deps.ReasoningTitleHold.
 func TestStreamMessageFailedTurnErrorDoesNotWaitForReasoningTitles(t *testing.T) {
-	gate := make(chan struct{})
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	srv := httptest.NewServer(newAuthenticatedServer(t, Deps{
-		ReasoningTitleHold: 50 * time.Millisecond,
-		Thread:             store,
-		LLM: fakeChatClient{
-			ReasoningText:      "Let me think about this.",
-			ReasoningTitle:     "Thinking",
-			ReasoningTitleGate: gate,
-			StreamErr:          errors.New("upstream exploded"),
-			StreamErrDelta:     "Partial",
-		},
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(gate) })
-
-	req := authenticatedRequest(http.MethodPost, srv.URL+"/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-	req.RequestURI = ""
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-
-	gotError := make(chan bool, 1)
-	go func() {
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			if scanner.Text() == "event: error" {
-				gotError <- true
-				return
-			}
+	synctest.Test(t, func(t *testing.T) {
+		body := streamPastHungTitle(t, fakeChatClient{
+			ReasoningText:  "Let me think about this.",
+			ReasoningTitle: "Thinking",
+			StreamErr:      errors.New("upstream exploded"),
+			StreamErrDelta: "Partial",
+		})
+		if !strings.Contains(body, "event: error") {
+			t.Fatalf("no error event past an in-flight reasoning-title call:\n%s", body)
 		}
-		gotError <- false
-	}()
-	select {
-	case ok := <-gotError:
-		if !ok {
-			t.Fatal("stream ended without an error event")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("error event held back by an in-flight reasoning-title call")
-	}
+	})
 }
 
 // The persisted stats must sum every tool round, not just the final answer turn.
@@ -1673,11 +1638,7 @@ func TestStopStreamMessageCancelsActiveAssistantTurn(t *testing.T) {
 		srv.ServeHTTP(rec, req)
 	}()
 
-	select {
-	case <-llmClient.started:
-	case <-time.After(time.Second):
-		t.Fatal("stream did not reach llm client")
-	}
+	waittest.Done(t, "stream reaching the llm client", llmClient.started)
 
 	stopRec := httptest.NewRecorder()
 	stopReq := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop", "")
@@ -1687,21 +1648,11 @@ func TestStopStreamMessageCancelsActiveAssistantTurn(t *testing.T) {
 		t.Fatalf("status = %d, want 204: %s", stopRec.Code, stopRec.Body.String())
 	}
 
-	select {
-	case <-llmClient.done:
-	case <-time.After(time.Second):
-		cancelStream()
-		t.Fatal("stop did not cancel llm context")
-	}
+	waittest.Done(t, "stop canceling the llm context", llmClient.done)
 	if !errors.Is(llmClient.cancelCause, errStreamStopRequested) {
 		t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamStopRequested)
 	}
-	select {
-	case <-streamDone:
-	case <-time.After(time.Second):
-		cancelStream()
-		t.Fatal("stream handler did not return after stop")
-	}
+	waittest.Done(t, "stream handler returning after stop", streamDone)
 }
 
 func TestActiveStreamRegistryCancelsPreviousStreamWithSupersededCause(t *testing.T) {
@@ -1797,11 +1748,7 @@ func TestStopStreamMessagePersistsPartialAssistantContent(t *testing.T) {
 		srv.ServeHTTP(rec, req)
 	}()
 
-	select {
-	case <-llmClient.started:
-	case <-time.After(time.Second):
-		t.Fatal("stream did not reach llm client")
-	}
+	waittest.Done(t, "stream reaching the llm client", llmClient.started)
 
 	stopRec := httptest.NewRecorder()
 	stopReq := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop", "")
@@ -1810,11 +1757,7 @@ func TestStopStreamMessagePersistsPartialAssistantContent(t *testing.T) {
 		t.Fatalf("status = %d, want 204: %s", stopRec.Code, stopRec.Body.String())
 	}
 
-	select {
-	case <-streamDone:
-	case <-time.After(time.Second):
-		t.Fatal("stream handler did not return after stop")
-	}
+	waittest.Done(t, "stream handler returning after stop", streamDone)
 	if store.AssistantContent != "Partial answer" {
 		t.Fatalf("assistantContent = %q, want partial answer", store.AssistantContent)
 	}
@@ -2542,15 +2485,11 @@ func TestPrepareTurnRunsImageGateAndClassifierConcurrently(t *testing.T) {
 	}()
 	select {
 	case <-classifyEntered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(heldGateWait):
 		t.Fatal("the classifier did not start while the image-intent gate was pending")
 	}
 	close(imageGate)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("turn did not finish")
-	}
+	waittest.Done(t, "turn finishing", done)
 	if got := store.UpdateThreadInput.Category; got == nil || *got != "coding" {
 		t.Fatalf("persisted category = %v, want the classifier's", got)
 	}
@@ -2608,15 +2547,11 @@ func TestPrepareTurnLoadsContextsConcurrently(t *testing.T) {
 	}()
 	select {
 	case <-fullTextEntered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(heldGateWait):
 		t.Fatal("the attached document was not loaded while the drift classifier was still pending")
 	}
 	close(classifyGate)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("turn did not finish")
-	}
+	waittest.Done(t, "turn finishing", done)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "event: assistant_message") {
 		t.Fatalf("status = %d body:\n%s", rec.Code, rec.Body.String())
 	}

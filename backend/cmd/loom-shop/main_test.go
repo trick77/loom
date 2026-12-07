@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef"
@@ -530,13 +531,8 @@ func TestFindReplyOpenStream(t *testing.T) {
 		}
 		done <- err
 	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("waited for the stream to close")
+	if err := waittest.Recv(t, "the answer of a stream that stays open", done); err != nil {
+		t.Fatal(err)
 	}
 }
 

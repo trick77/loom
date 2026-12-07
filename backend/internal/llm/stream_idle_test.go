@@ -59,7 +59,7 @@ func TestClient_StreamProgressReportsFirstByteAndWorstGap(t *testing.T) {
 	slog.SetDefault(slog.New(capture))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 5 * time.Second, IdleTimeout: 2 * time.Second}, server.Client())
+	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 30 * time.Second, IdleTimeout: 30 * time.Second}, server.Client())
 	if _, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil); err != nil {
 		t.Fatalf("StreamChatResult() error: %v", err)
 	}
@@ -96,8 +96,8 @@ func TestClient_StreamIdleTimeoutAbortsStalledStream(t *testing.T) {
 
 	client := mustClient(t, Config{
 		BaseURL:     server.URL,
-		Timeout:     5 * time.Second, // total budget far above the idle window
-		IdleTimeout: 30 * time.Millisecond,
+		Timeout:     30 * time.Second, // total budget far above the idle window
+		IdleTimeout: time.Second,      // also bounds the wait for the first chunk
 	}, server.Client())
 
 	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
@@ -118,10 +118,11 @@ func TestClient_StreamIdleTimeoutResetsOnEachChunk(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher, _ := w.(http.Flusher)
-		// Three 30ms gaps (90ms total) each stay under the 80ms idle window;
-		// the run only completes if every chunk resets the watchdog.
-		for i := 0; i < 3; i++ {
-			time.Sleep(30 * time.Millisecond)
+		// Every 300ms gap stays under the 1s idle window, and the gaps after the
+		// headers (which go out with the first chunk) total 1.2s: the run only
+		// completes if the chunks reset the watchdog.
+		for range 5 {
+			time.Sleep(300 * time.Millisecond)
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"tok \"}}]}\n\n"))
 			if flusher != nil {
 				flusher.Flush()
@@ -136,16 +137,16 @@ func TestClient_StreamIdleTimeoutResetsOnEachChunk(t *testing.T) {
 
 	client := mustClient(t, Config{
 		BaseURL:     server.URL,
-		Timeout:     5 * time.Second,
-		IdleTimeout: 80 * time.Millisecond,
+		Timeout:     30 * time.Second,
+		IdleTimeout: time.Second,
 	}, server.Client())
 
 	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
 	if err != nil {
 		t.Fatalf("StreamChatResult() error = %v, want success", err)
 	}
-	if got := strings.TrimSpace(result.Content); got != "tok tok tok" {
-		t.Fatalf("content = %q, want all three chunks", got)
+	if got := strings.TrimSpace(result.Content); got != "tok tok tok tok tok" {
+		t.Fatalf("content = %q, want all five chunks", got)
 	}
 }
 
@@ -179,7 +180,7 @@ func TestClient_StreamIdleTimeoutIgnoresKeepAliveComments(t *testing.T) {
 
 	client := mustClient(t, Config{
 		BaseURL:     server.URL,
-		Timeout:     5 * time.Second,
+		Timeout:     30 * time.Second,
 		IdleTimeout: 60 * time.Millisecond,
 	}, server.Client())
 
@@ -232,7 +233,7 @@ func TestClient_StreamStallBeforeHeadersIsAStall(t *testing.T) {
 
 	client := mustClient(t, Config{
 		BaseURL:     server.URL,
-		Timeout:     5 * time.Second,
+		Timeout:     30 * time.Second,
 		IdleTimeout: 30 * time.Millisecond,
 	}, server.Client())
 

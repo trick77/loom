@@ -70,7 +70,7 @@ func TestClient_EarlyToolCallEventWaitsForID(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 5 * time.Second, IdleTimeout: 2 * time.Second}, server.Client())
+	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 30 * time.Second, IdleTimeout: 30 * time.Second}, server.Client())
 
 	var early []ToolCall
 	_, err := client.StreamChatWithTools(

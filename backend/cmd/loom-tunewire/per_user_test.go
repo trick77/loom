@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trick77/ship/kit/waittest"
 	"github.com/trick77/toolkit/applemusic"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -133,13 +134,8 @@ func TestService_tokenChangesLockPerUser(t *testing.T) {
 		_, err := svc.ClearToken("bob")
 		cleared <- err
 	}()
-	select {
-	case err := <-cleared:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("bob's disconnect waited on alice's check")
+	if err := waittest.Recv(t, "bob's disconnect during alice's check", cleared); err != nil {
+		t.Fatal(err)
 	}
 	close(release)
 	if err := <-done; err != nil {

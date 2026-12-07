@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestRemoteClientListsAndCallsTools(t *testing.T) {
@@ -575,7 +577,8 @@ func runMCPTestHelper(t *testing.T) {
 					continue
 				}
 				if inner, ok := args["arguments"].(map[string]any); ok && inner["text"] == "slow" {
-					time.Sleep(300 * time.Millisecond)
+					// Far past the deadline of the call queued behind this one.
+					time.Sleep(2 * time.Second)
 				}
 				if inner, ok := args["arguments"].(map[string]any); ok && inner["text"] == "count" {
 					_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
@@ -654,7 +657,15 @@ func TestStdioClientCancelWhileQueuedSparesRunningCall(t *testing.T) {
 		_, err := client.CallTool(context.Background(), "echo", map[string]any{"text": "slow"})
 		running <- err
 	}()
-	time.Sleep(100 * time.Millisecond) // the slow call holds the process
+	// A call holds callMu from before its request goes out until its reply is in.
+	callMu := &client.(*stdioClient).callMu
+	waittest.For(t, "the slow call holding the process", func() bool {
+		if callMu.TryLock() {
+			callMu.Unlock()
+			return false
+		}
+		return true
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -770,7 +781,8 @@ func TestStdioClientCommandFailure(t *testing.T) {
 
 func TestStdioClientCallHonorsContextAndCloseDoesNotDeadlock(t *testing.T) {
 	if os.Getenv("BACKEND_MCP_HANG_HELPER") == "1" {
-		time.Sleep(10 * time.Second)
+		// Past the wait for Close below, which must not just outlast the process.
+		time.Sleep(2 * waittest.HangGuard)
 		return
 	}
 	client := NewStdioClient("hang", ServerConfig{
@@ -793,11 +805,7 @@ func TestStdioClientCallHonorsContextAndCloseDoesNotDeadlock(t *testing.T) {
 		_ = client.Close()
 		close(done)
 	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Close() did not return")
-	}
+	waittest.Done(t, "Close() returning", done)
 }
 
 var _ = exec.Command

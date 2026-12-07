@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../api";
@@ -57,9 +57,7 @@ describe("ShareDialog", () => {
     fireEvent.click(screen.getByText("Create public link"));
 
     expect(createShare).toHaveBeenCalledWith("th1");
-    await vi.waitFor(() =>
-      expect(onShareChange).toHaveBeenCalledWith(sharedInfo),
-    );
+    await waitFor(() => expect(onShareChange).toHaveBeenCalledWith(sharedInfo));
   });
 
   it("shows an error when creating the share fails", async () => {
@@ -86,7 +84,7 @@ describe("ShareDialog", () => {
     fireEvent.click(screen.getByText("Keep private"));
 
     expect(disableShare).toHaveBeenCalledWith("th1");
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(onShareChange).toHaveBeenCalledWith({
         ...sharedInfo,
         shared: false,
@@ -132,9 +130,7 @@ describe("ShareDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     expect(updateShare).toHaveBeenCalledWith("th1");
-    await vi.waitFor(() =>
-      expect(onShareChange).toHaveBeenCalledWith(refreshed),
-    );
+    await waitFor(() => expect(onShareChange).toHaveBeenCalledWith(refreshed));
   });
 
   it("copies the absolute share URL to the clipboard", async () => {

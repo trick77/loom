@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestServeReturnsListenerError(t *testing.T) {
@@ -21,20 +24,14 @@ func TestServeReturnsListenerError(t *testing.T) {
 	_ = ln.Close() // Serve on a closed listener fails at once.
 
 	srv := httpx.NewServer(ln.Addr().String(), http.NewServeMux())
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	ctx := waittest.Context(t)
 
 	done := make(chan error, 1)
 	cancelBase := testBase(t, srv)
 	go func() { done <- serve(ctx, srv, ln, background.New(ctx), cancelBase, func(context.Context) {}) }()
 
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("serve() error = nil, want listener failure")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("serve() did not return after the listener failed")
+	if err := waittest.Recv(t, "serve() returning after the listener failed", done); err == nil {
+		t.Fatal("serve() error = nil, want listener failure")
 	}
 }
 
@@ -80,22 +77,13 @@ func TestServeShutdownCancelsRequestsThenDrainsBackground(t *testing.T) {
 			_ = resp.Body.Close()
 		}
 	}()
-	select {
-	case <-requestStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("request never reached the handler")
-	}
+	waittest.Done(t, "the request reaching the handler", requestStarted)
 
 	cancel()
 	close(backgroundRelease)
 
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Fatalf("serve() error = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve() did not return after the signal")
+	if err := waittest.Recv(t, "serve() returning after the signal", served); err != nil {
+		t.Fatalf("serve() error = %v", err)
 	}
 	if !errors.Is(<-requestCause, errServerShuttingDown) {
 		t.Fatal("request context was not canceled with the shutdown cause")
@@ -137,11 +125,7 @@ func TestServeWaitsForWorkersToStop(t *testing.T) {
 			cancel()
 		}
 
-		select {
-		case <-served:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("serve() did not return (listener fails: %v)", listenerFails)
-		}
+		waittest.Done(t, fmt.Sprintf("serve() returning (listener fails: %v)", listenerFails), served)
 		if !stopped.Load() {
 			t.Fatalf("serve() returned while a worker was still running (listener fails: %v)", listenerFails)
 		}
@@ -157,10 +141,16 @@ func TestServeShutdownLetsShortRequestsFinish(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	requestStarted := make(chan struct{})
+	shutdownBegun := make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /short", func(w http.ResponseWriter, r *http.Request) {
 		close(requestStarted)
-		time.Sleep(200 * time.Millisecond)
+		// In flight until the shutdown is underway, then done well inside the grace.
+		select {
+		case <-shutdownBegun:
+		case <-r.Context().Done():
+		}
+		time.Sleep(50 * time.Millisecond)
 		if r.Context().Err() != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -168,6 +158,8 @@ func TestServeShutdownLetsShortRequestsFinish(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	srv := httpx.NewServer(ln.Addr().String(), mux)
+	// Shutdown may be called twice, and calls this each time.
+	srv.RegisterOnShutdown(sync.OnceFunc(func() { close(shutdownBegun) }))
 	ctx, cancel := context.WithCancel(context.Background())
 	bg := background.New(context.Background())
 
@@ -184,23 +176,14 @@ func TestServeShutdownLetsShortRequestsFinish(t *testing.T) {
 		_ = resp.Body.Close()
 		status <- resp.StatusCode
 	}()
-	select {
-	case <-requestStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("request never reached the handler")
-	}
+	waittest.Done(t, "the request reaching the handler", requestStarted)
 
 	cancel()
 
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Fatalf("serve() error = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve() did not return after the signal")
+	if err := waittest.Recv(t, "serve() returning after the signal", served); err != nil {
+		t.Fatalf("serve() error = %v", err)
 	}
-	if got := <-status; got != http.StatusOK {
+	if got := waittest.Recv(t, "the in-flight request finishing", status); got != http.StatusOK {
 		t.Fatalf("in-flight request status = %d, want 200 (it was cancelled instead of allowed to finish)", got)
 	}
 }

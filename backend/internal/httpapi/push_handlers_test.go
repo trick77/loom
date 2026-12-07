@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/webpush"
@@ -24,7 +23,6 @@ type fakePush struct {
 	sent []pushSent
 	gone map[string]bool
 	err  error
-	done chan struct{}
 }
 
 type pushSent struct {
@@ -40,9 +38,6 @@ func (f *fakePush) Send(_ context.Context, sub webpush.Subscription, msg webpush
 	var p pushPayload
 	_ = json.Unmarshal(msg.Payload, &p)
 	f.sent = append(f.sent, pushSent{endpoint: sub.Endpoint, payload: p})
-	if f.done != nil {
-		defer func() { f.done <- struct{}{} }()
-	}
 	if f.gone[sub.Endpoint] {
 		return webpush.ErrGone
 	}
@@ -223,7 +218,7 @@ func TestPushTestReportsAFailedDelivery(t *testing.T) {
 }
 
 func TestNotifyPushesToEveryDeviceAndDropsGoneOnes(t *testing.T) {
-	push := &fakePush{done: make(chan struct{}, 4)}
+	push := &fakePush{}
 	f := newPushFixture(t, push)
 	st := webpush.NewStore(f.db)
 	ctx := context.Background()
@@ -245,13 +240,7 @@ func TestNotifyPushesToEveryDeviceAndDropsGoneOnes(t *testing.T) {
 		Kind: schedule.KindScheduleRun, ScheduleID: &sid, ThreadID: &tid,
 		Title: "Cinema scout", Body: strings.Repeat("é", 1000),
 	})
-	for range 2 {
-		select {
-		case <-push.done:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("pushes did not arrive: %v", push.sentTo())
-		}
-	}
+	drainBackground(t, s)
 	got := push.sentTo()
 	if len(got) != 2 || slices.Contains(got, stale) {
 		t.Fatalf("sent to %v", got)
@@ -263,17 +252,10 @@ func TestNotifyPushesToEveryDeviceAndDropsGoneOnes(t *testing.T) {
 	if n := len([]rune(p.Body)); n > maxPushBody {
 		t.Errorf("body is %d runes, cap %d", n, maxPushBody)
 	}
-	// The gone laptop is dropped once the fan-out ends.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		list, _ := st.List(ctx, testUser.ID)
-		if len(list) == 1 && list[0].Endpoint == phone && list[0].LastSuccessAt != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("subscriptions after fan-out: %+v", list)
-		}
-		time.Sleep(10 * time.Millisecond)
+	// The gone laptop is dropped.
+	list, _ := st.List(ctx, testUser.ID)
+	if len(list) != 1 || list[0].Endpoint != phone || list[0].LastSuccessAt == nil {
+		t.Fatalf("subscriptions = %+v, want only the phone, with a success", list)
 	}
 }
 

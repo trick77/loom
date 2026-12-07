@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/sidecar"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestConfig(t *testing.T) {
@@ -518,7 +519,7 @@ func TestSave_slowWriteBlocksNoOtherUser(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(waittest.HangGuard):
 		t.Error("another user's lookup waited for A's write")
 	}
 	close(release)

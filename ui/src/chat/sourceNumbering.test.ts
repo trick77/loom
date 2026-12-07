@@ -591,14 +591,15 @@ describe("citeEntryLinks", () => {
     });
 
     // A wall of brackets must not send the link regex into quadratic backtracking.
-    // The "](" keeps the cheap pre-check from short-circuiting the scan.
-    it("scans a 20 kB line of brackets quickly", () => {
-      const content = `${"[".repeat(20_000)}](not-a-link)`;
+    // The "](" keeps the cheap pre-check from short-circuiting the scan. At this
+    // length a quadratic scan takes 30 s or more, a linear one a few milliseconds.
+    it("scans a 300 kB line of brackets quickly", () => {
+      const content = `${"[".repeat(300_000)}](not-a-link)`;
       const started = performance.now();
 
       citeEntryLinks(content, linked([{ index: 3, url: U, entry: true }]));
 
-      expect(performance.now() - started).toBeLessThan(200);
+      expect(performance.now() - started).toBeLessThan(2000);
     });
   });
 

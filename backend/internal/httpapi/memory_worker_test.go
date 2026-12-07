@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // projectStore is a fake holding one project with the given memory and count.
@@ -169,11 +170,7 @@ func TestRefreshMemoryIfDue_SingleFlightPerScope(t *testing.T) {
 
 	first := make(chan error, 1)
 	go func() { first <- refresh() }()
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("first refresh never reached the model")
-	}
+	waittest.Done(t, "first refresh reaching the model", entered)
 
 	// While the first refresh is inside the model call, four more turns fire.
 	var wg sync.WaitGroup

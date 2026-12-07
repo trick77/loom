@@ -1,10 +1,16 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import * as api from "../api";
 import { makeSchedule } from "../test/schedules";
-import { SchedulesPage } from "./SchedulesPage";
+import { RUNNING_POLL_MS, SchedulesPage } from "./SchedulesPage";
 
 vi.mock("../api", async () => {
   const actual = await vi.importActual<typeof import("../api")>("../api");
@@ -144,15 +150,21 @@ test("toggles, runs now, opens the thread and deletes", async () => {
 });
 
 test("a running schedule's row refreshes until its run lands", async () => {
-  vi.mocked(api.listSchedules)
-    .mockResolvedValueOnce([makeSchedule({ running: true, lastRun: null })])
-    .mockResolvedValue([makeSchedule()]);
-  render(<SchedulesPage {...props()} />);
-  expect(await screen.findByText("running")).toBeInTheDocument();
-  expect(
-    await screen.findByText("reported", {}, { timeout: 8000 }),
-  ).toBeInTheDocument();
-}, 10000);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.mocked(api.listSchedules)
+      .mockResolvedValueOnce([makeSchedule({ running: true, lastRun: null })])
+      .mockResolvedValue([makeSchedule()]);
+    render(<SchedulesPage {...props()} />);
+    expect(await screen.findByText("running")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RUNNING_POLL_MS);
+    });
+    expect(await screen.findByText("reported")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 test("a busy run now shows the server's message", async () => {
   vi.mocked(api.listSchedules).mockResolvedValue([makeSchedule()]);
@@ -193,11 +205,7 @@ test("creates a schedule with the slot the preview showed", async () => {
     target: { value: "once a week" },
   });
   expect(
-    await screen.findByText(
-      /Weekly on Thursday at 14:37/,
-      {},
-      { timeout: 3000 },
-    ),
+    await screen.findByText(/Weekly on Thursday at 14:37/),
   ).toBeInTheDocument();
   expect(screen.getByText("37 14 * * 4")).toBeInTheDocument();
 
@@ -233,17 +241,13 @@ test("the form explains an interval it cannot schedule", async () => {
   fireEvent.click(screen.getByRole("button", { name: /New schedule/ }));
   const when = screen.getByPlaceholderText("e.g. once a week");
   fireEvent.change(when, { target: { value: "every 5 minutes" } });
-  expect(
-    await screen.findByText("Too often", {}, { timeout: 3000 }),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Too often")).toBeInTheDocument();
   fireEvent.change(when, { target: { value: "when it rains" } });
   expect(
-    await screen.findByText("Not a time I can schedule", {}, { timeout: 3000 }),
+    await screen.findByText("Not a time I can schedule"),
   ).toBeInTheDocument();
   fireEvent.change(when, { target: { value: "daily" } });
-  expect(
-    await screen.findByText(/could not be read/, {}, { timeout: 3000 }),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

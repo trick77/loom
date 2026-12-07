@@ -7,11 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/ship/kit/sse"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // A message queued after a stop waits until the stopped turn has ended, then
@@ -33,18 +33,13 @@ func TestMessageQueuedAfterAStopRunsOnceTheStoppedTurnEnded(t *testing.T) {
 	}
 	waitRecorder(t, done)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	// Attaching follows a running turn, so a turn that hangs needs the guard.
+	guard := waittest.Context(t)
+	waittest.For(t, "queued message answered", func() bool {
 		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", ""))
-		if rec.Code == http.StatusNoContent && len(store.Queue.Snapshot()) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("queued message never answered")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", "").WithContext(guard))
+		return rec.Code == http.StatusNoContent && len(store.Queue.Snapshot()) == 0
+	})
 	var order []string
 	for _, m := range store.Messages {
 		order = append(order, string(m.Role)+":"+m.Content)
@@ -78,11 +73,7 @@ func TestHandOffDuringShutdownDoesNotHang(t *testing.T) {
 		c.endWith("done", struct{}{})
 		close(ended)
 	}()
-	select {
-	case <-ended:
-	case <-time.After(2 * time.Second):
-		t.Fatal("hand-off hung during shutdown")
-	}
+	waittest.Done(t, "hand-off ending during shutdown", ended)
 	if len(store.Queue.Snapshot()) != 1 {
 		t.Fatal("the queued message must stay for the next boot")
 	}

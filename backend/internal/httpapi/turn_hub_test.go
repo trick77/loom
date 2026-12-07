@@ -7,9 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/trick77/ship/kit/sse"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // recordingEventWriter collects what a follower writes, and the size of each
@@ -57,11 +57,7 @@ func TestTurnHubReplaysTheLogThenFollowsLive(t *testing.T) {
 	_ = hub.SendJSON("done", struct{}{})
 	hub.close()
 
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("follow did not return after close")
-	}
+	waittest.Done(t, "follow returning after close", done)
 	want := `user_message {"id":"m1"}|delta "Hel"|delta "lo"|done {}`
 	if got := w.got(); got != want {
 		t.Fatalf("events = %s, want %s", got, want)
@@ -121,11 +117,7 @@ func TestTurnHubFollowStopsWhenItsContextEnds(t *testing.T) {
 		hub.follow(ctx, &recordingEventWriter{}, false)
 	}()
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("follow did not return after its context ended")
-	}
+	waittest.Done(t, "follow returning after its context ended", done)
 }
 
 // A replay merges consecutive deltas: a long turn is thousands of tiny events,
