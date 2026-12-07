@@ -265,7 +265,7 @@ func TestDocgenToolsWidenToolCallIdleTimeout(t *testing.T) {
 		flusher, _ := w.(http.Flusher)
 		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"x","arguments":"{\"a\""}}]}}]}` + "\n\n"))
 		flusher.Flush()
-		time.Sleep(400 * time.Millisecond)
+		time.Sleep(2 * time.Second)
 		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":1}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -274,8 +274,8 @@ func TestDocgenToolsWidenToolCallIdleTimeout(t *testing.T) {
 		BaseURL:     server.URL,
 		Registry:    llmwiretest.Registry(),
 		Models:      llm.Roles{Chat: llmwiretest.ChatModel},
-		Timeout:     5 * time.Second,
-		IdleTimeout: 100 * time.Millisecond,
+		Timeout:     30 * time.Second,
+		IdleTimeout: time.Second, // also bounds the wait for the first fragment
 	}, server.Client())
 	if err != nil {
 		t.Fatal(err)

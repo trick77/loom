@@ -30,7 +30,7 @@ func captureReasoning(ctx context.Context, t *testing.T) (sent string, thinkingS
 	}))
 	t.Cleanup(server.Close)
 
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 5 * time.Second}, server.Client())
+	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 30 * time.Second}, server.Client())
 	result, err := client.StreamChatWithTools(ctx, []Message{{Role: "user", Content: "hi"}}, nil, func(StreamEvent) error { return nil })
 	if err != nil {
 		t.Fatalf("StreamChatWithTools() error: %v", err)

@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/classifier"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/turn/turntest"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // When the model batches more calls of one tool than its per-round cap allows,
@@ -135,7 +136,7 @@ func TestTurnRunsARoundsFetchesConcurrentlyInCallOrder(t *testing.T) {
 				inFlight.Done()
 				select {
 				case <-allStarted:
-				case <-time.After(2 * time.Second):
+				case <-time.After(waittest.HangGuard):
 					serial.Store(true)
 				}
 				url, _ := args["url"].(string)

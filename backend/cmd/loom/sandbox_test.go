@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/config"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestSandboxForConfigUnsetIsNil(t *testing.T) {
@@ -17,11 +18,7 @@ func TestSandboxForConfigUnsetIsNil(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() { watch(context.Background()); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("watch must return at once without a sandbox")
-	}
+	waittest.Done(t, "watch returning without a sandbox", done)
 }
 
 func TestSandboxForConfigWatchesTheSidecar(t *testing.T) {
@@ -34,15 +31,13 @@ func TestSandboxForConfigWatchesTheSidecar(t *testing.T) {
 		t.Fatal("want an unprobed client")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() { watch(ctx); close(done) }()
-	deadline := time.Now().Add(2 * time.Second)
-	for !runner.Available() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waittest.For(t, "the healthy sidecar becoming available", runner.Available)
 	cancel()
-	<-done
+	waittest.Done(t, "watch returning after cancel", done)
 	if !runner.Available() {
-		t.Fatal("healthy sidecar never became available")
+		t.Fatal("stopping the watch withdrew the sidecar")
 	}
 }

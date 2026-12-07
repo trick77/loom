@@ -52,7 +52,7 @@ func TestResolveRoles_DeepModel(t *testing.T) {
 // answer budget so the model's thinking allowance comes on top.
 func TestClient_DeepTurnRoutesAndAsksDeep(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second,
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
 		Models: Roles{Chat: testModel, Deep: llmwiretest.MessagesModel}}, nil)
 	ctx := WithInferenceMetadata(context.Background(), InferenceMetadata{Deep: true})
 
@@ -82,7 +82,7 @@ func TestClient_DeepTurnRoutesAndAsksDeep(t *testing.T) {
 	if srv.Last().Model() != testModel {
 		t.Fatalf("model = %q, want the chat model", srv.Last().Model())
 	}
-	plain := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second}, nil)
+	plain := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second}, nil)
 	if _, err := plain.StreamChatWithTools(ctx, []Message{{Role: "user", Content: "hi"}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestToWireMessages_CarriesResponseItems(t *testing.T) {
 // balanced level, only a turn that asked for deep thinks longer.
 func TestClient_DeepModelSameAsChatAsksDeepOnlyWhenPicked(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second,
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
 		Models: Roles{Chat: testModel, Deep: testModel}}, nil)
 	if _, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, nil); err != nil {
 		t.Fatal(err)

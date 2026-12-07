@@ -12,7 +12,7 @@ import (
 // outbound request carries that widened budget instead of the client default.
 func TestClient_StreamWidensBudgetFromContext(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second}, nil)
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second}, nil)
 	ctx := WithInferenceMetadata(context.Background(), InferenceMetadata{MaxCompletionTokens: 4096})
 
 	if _, err := client.StreamChatWithTools(ctx, []Message{{Role: "user", Content: "hi"}}, nil, func(StreamEvent) error { return nil }); err != nil {
@@ -26,7 +26,7 @@ func TestClient_StreamWidensBudgetFromContext(t *testing.T) {
 // A normal turn uses the client's default completion budget.
 func TestClient_StreamUsesTheDefaultBudget(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second}, nil)
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second}, nil)
 
 	if _, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, func(StreamEvent) error { return nil }); err != nil {
 		t.Fatalf("StreamChatWithTools() error: %v", err)

@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestRunSendsJobAndDecodesResult(t *testing.T) {
@@ -126,19 +128,14 @@ func TestWatchRecoversQuicklyAfterAFailedRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go c.Watch(ctx, time.Hour)
-	deadline := time.Now().Add(time.Second)
-	for !c.Available() && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waittest.For(t, "the first probe", c.Available)
 	if _, err := c.Run(context.Background(), Request{Code: "x"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("run: %v", err)
 	}
-	deadline = time.Now().Add(time.Second)
-	for !c.Available() && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !c.Available() || runs.Load() != 1 {
-		t.Fatalf("tool not back within a second (runs %d)", runs.Load())
+	// On the up interval it would be back only in an hour.
+	waittest.For(t, "the tool coming back after the failed run", c.Available)
+	if n := runs.Load(); n != 1 {
+		t.Fatalf("%d runs, want 1", n)
 	}
 }
 
@@ -205,13 +202,10 @@ func TestWatchStopsWithContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { c.Watch(ctx, 10*time.Millisecond); close(done) }()
-	time.Sleep(50 * time.Millisecond)
+	defer cancel()
+	waittest.For(t, "the first probe", c.Available)
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Watch did not return")
-	}
+	waittest.Done(t, "Watch returning after cancel", done)
 	if !c.Available() {
 		t.Fatal("not available after probes")
 	}

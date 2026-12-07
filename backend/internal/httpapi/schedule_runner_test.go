@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/trick77/loom/internal/inference"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/schedule"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func fetchCall(id, url string) llm.ToolCall {
@@ -63,6 +65,15 @@ func newRunnerSchedule(t *testing.T, f *scheduleFixture) schedule.Schedule {
 		t.Fatal(err)
 	}
 	return sch
+}
+
+// drainBackground waits for everything s started in the background (runs, push
+// fan-outs) to finish. s starts nothing in the background after it.
+func drainBackground(t *testing.T, s *server) {
+	t.Helper()
+	if err := s.background.Stop(waittest.HangGuard); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // lastRunThread is the thread the schedule's latest run started.
@@ -497,11 +508,7 @@ func TestDeletingARunThreadStopsTheRun(t *testing.T) {
 	if _, err := s.deleteThreadWithData(context.Background(), testUser.ID, threadID); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-finished:
-	case <-time.After(threadDeleteStopTimeout):
-		t.Fatal("the run kept going after its thread was deleted")
-	}
+	waittest.Done(t, "run ending after its thread was deleted", finished)
 	if !errors.Is(blocking.cancelCause, errStreamThreadDeleted) {
 		t.Fatalf("run canceled by %v", blocking.cancelCause)
 	}
@@ -568,25 +575,52 @@ func TestScheduledRunTimeoutAfterAnEditStartsTheCountAnew(t *testing.T) {
 	}
 }
 
+// clockedChatClient runs onToolRound before each tool round's answer.
+type clockedChatClient struct {
+	*fakeToolChatClient
+	onToolRound func()
+}
+
+func (c *clockedChatClient) StreamChatWithTools(ctx context.Context, history []llm.Message, tools []llm.Tool, onEvent func(llm.StreamEvent) error) (llm.StreamResult, error) {
+	if len(tools) > 0 {
+		c.onToolRound()
+	}
+	return c.fakeToolChatClient.StreamChatWithTools(ctx, history, tools, onEvent)
+}
+
 // A tool still running at the soft deadline is cut too, so the final answer
 // keeps its time.
 func TestScheduledRunSoftDeadlineCutsARunningTool(t *testing.T) {
 	ctx := context.Background()
 	f := newScheduleFixture(t)
-	client := researchClient("Nothing new.")
+	// The run's clock jumps to just before the soft deadline while the model
+	// asks for the tool, so the setup never races the deadline and the tool
+	// always meets it; the cut tool then moves it to the deadline.
+	const softDeadline = time.Minute
+	start := time.Now()
+	var elapsed atomic.Int64
+	var toolCalls atomic.Int32
 	deps := f.deps
-	deps.LLM = client
+	deps.LLM = &clockedChatClient{fakeToolChatClient: researchClient("Nothing new."), onToolRound: func() {
+		elapsed.Store(int64(softDeadline - 100*time.Millisecond))
+	}}
 	deps.MCP = &fakeMCPService{ToolList: webTools(), CallFunc: func(ctx context.Context, _ string, _ map[string]any) (string, error) {
+		toolCalls.Add(1)
 		<-ctx.Done()
+		elapsed.Store(int64(softDeadline))
 		return "", ctx.Err()
 	}}
 	s := newServer(deps)
-	s.runTimeout, s.runSoftDeadline = 10*time.Second, 300*time.Millisecond
+	s.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	s.runTimeout, s.runSoftDeadline = waittest.HangGuard, softDeadline
 	sch := newRunnerSchedule(t, f)
 	s.runSchedule(ctx, sch, timedRun)
 	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
 	if len(runs) != 1 || runs[0].Status != schedule.StatusNothingNew || runs[0].MessageID == nil {
 		t.Fatalf("run = %+v, want an answer after the cut tool", runs)
+	}
+	if got := toolCalls.Load(); got != 1 {
+		t.Fatalf("tool calls = %d, want the one that was cut", got)
 	}
 }
 
@@ -698,8 +732,17 @@ func TestScheduledRunSoftDeadlineCutsTheRunningRound(t *testing.T) {
 		fakeToolChatClient: &fakeToolChatClient{Results: researchRound("Nothing new."), Plain: "Nothing new."},
 		blockRound:         2,
 	}
-	s := pacedServer(t, f, client, &fakeMCPService{ToolList: webTools(), Result: "page"})
-	s.runTimeout, s.runSoftDeadline = 10*time.Second, 300*time.Millisecond
+	// The run's clock jumps to just before the soft deadline in round 1's tool
+	// call, so round 1 never races the deadline and round 2 always meets it.
+	const softDeadline = time.Minute
+	start := time.Now()
+	var elapsed atomic.Int64
+	s := pacedServer(t, f, client, &fakeMCPService{ToolList: webTools(), CallFunc: func(context.Context, string, map[string]any) (string, error) {
+		elapsed.Store(int64(softDeadline - 100*time.Millisecond))
+		return "page", nil
+	}})
+	s.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	s.runTimeout, s.runSoftDeadline = waittest.HangGuard, softDeadline
 	sch := newRunnerSchedule(t, f)
 	s.runSchedule(ctx, sch, timedRun)
 
@@ -1194,20 +1237,17 @@ func TestScheduleWorkerStartsDueRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	(&ScheduleWorker{s: s}).startDue(ctx)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-		got, _ := f.store.GetSchedule(ctx, testUser.ID, sch.ID)
-		if len(runs) == 1 && runs[0].Status != schedule.StatusRunning && !got.Running {
-			if got.NextRunAt == nil || !got.NextRunAt.After(time.Now()) {
-				t.Fatalf("next run = %v, want a future slot", got.NextRunAt)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the due run did not finish: %+v", runs)
-		}
-		time.Sleep(20 * time.Millisecond)
+	drainBackground(t, s)
+	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
+	if len(runs) != 1 || runs[0].Status == schedule.StatusRunning {
+		t.Fatalf("runs = %+v, want one finished", runs)
+	}
+	got, _ := f.store.GetSchedule(ctx, testUser.ID, sch.ID)
+	if got.Running {
+		t.Fatalf("schedule still claimed after its run: %+v", got)
+	}
+	if got.NextRunAt == nil || !got.NextRunAt.After(time.Now()) {
+		t.Fatalf("next run = %v, want a future slot", got.NextRunAt)
 	}
 }
 
@@ -1221,11 +1261,7 @@ func TestScheduleWorkerRunResetsAndStops(t *testing.T) {
 		close(done)
 	}()
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the worker did not stop")
-	}
+	waittest.Done(t, "worker stopping", done)
 	// Without schedules the worker returns at once.
 	(&ScheduleWorker{s: newServer(Deps{Thread: &fakeThreadStore{}})}).Run(context.Background())
 }
@@ -1242,22 +1278,16 @@ func TestRunScheduleEndpoint(t *testing.T) {
 	if rec := f.do(t, "POST", "/api/schedules/"+sch.ID+"/run", ""); rec.Code != 202 {
 		t.Fatalf("run now = %d %s", rec.Code, rec.Body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		runs, _ := f.store.ListRuns(context.Background(), testUser.ID, sch.ID, 5)
-		if len(runs) == 1 && runs[0].Status != schedule.StatusRunning {
-			if runs[0].Status != schedule.StatusNothingNew || runs[0].ThreadID == nil {
-				t.Fatalf("run = %+v, want nothing new with its thread kept", runs[0])
-			}
-			if _, found, _ := f.chat.GetThread(context.Background(), testUser.ID, *runs[0].ThreadID); !found {
-				t.Fatal("run now dropped its thread")
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("run now did not finish")
-		}
-		time.Sleep(20 * time.Millisecond)
+	var runs []schedule.Run
+	waittest.For(t, "run now finishing", func() bool {
+		runs, _ = f.store.ListRuns(context.Background(), testUser.ID, sch.ID, 5)
+		return len(runs) == 1 && runs[0].Status != schedule.StatusRunning
+	})
+	if runs[0].Status != schedule.StatusNothingNew || runs[0].ThreadID == nil {
+		t.Fatalf("run = %+v, want nothing new with its thread kept", runs[0])
+	}
+	if _, found, _ := f.chat.GetThread(context.Background(), testUser.ID, *runs[0].ThreadID); !found {
+		t.Fatal("run now dropped its thread")
 	}
 }
 
@@ -1323,16 +1353,10 @@ func TestScheduleToolRunStartsARun(t *testing.T) {
 	if got := (scheduleToolRunner{s: s}).disabledNote(schedule.Schedule{DisabledReason: schedule.DisabledUnread}); !strings.Contains(got, "5 runs in a row went unread") {
 		t.Fatalf("note for unread runs = %q", got)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-		if len(runs) == 1 && runs[0].Status == schedule.StatusNothingNew && runs[0].ThreadID != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the started run did not finish: %+v", runs)
-		}
-		time.Sleep(20 * time.Millisecond)
+	drainBackground(t, s)
+	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
+	if len(runs) != 1 || runs[0].Status != schedule.StatusNothingNew || runs[0].ThreadID == nil {
+		t.Fatalf("runs = %+v, want one with nothing new and its thread kept", runs)
 	}
 }
 

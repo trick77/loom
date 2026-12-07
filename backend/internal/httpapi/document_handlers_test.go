@@ -8,13 +8,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/loom/internal/documents"
 	"github.com/trick77/loom/internal/rag"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func multipartUpload(t *testing.T, filename, content string, fields map[string]string) *http.Request {
@@ -206,7 +206,7 @@ func TestHandleIndexDocument_runsIngestInBackgroundGroup(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if err := bg.Stop(time.Second); err != nil {
+	if err := bg.Stop(waittest.HangGuard); err != nil {
 		t.Fatalf("Stop() error = %v (the ingest was not tracked by the group)", err)
 	}
 	select {

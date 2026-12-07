@@ -125,7 +125,7 @@ func TestWithSwitchNote_GoesOnTheLastUserMessage(t *testing.T) {
 // the chat model itself sees no switch.
 func TestClient_SwitchedTurnTellsTheModel(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second,
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
 		Models: Roles{Chat: testModel, Deep: llmwiretest.MessagesModel}}, nil)
 	history := []Message{
 		{Role: "system", Content: "sys"},
@@ -147,7 +147,7 @@ func TestClient_SwitchedTurnTellsTheModel(t *testing.T) {
 		t.Fatalf("same model: request %s carries a switch note", body)
 	}
 
-	same := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second,
+	same := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
 		Models: Roles{Chat: testModel, Deep: testModel}}, nil)
 	if _, err := same.StreamChatWithTools(deep, history, nil, nil); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestClient_SwitchedTurnTellsTheModel(t *testing.T) {
 func TestClient_PartialResultNamesItsModel(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
 	srv.SetReply("a long answer")
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 5 * time.Second}, nil)
+	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second}, nil)
 	stop := errors.New("client gone")
 	res, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil,
 		func(ev StreamEvent) error {

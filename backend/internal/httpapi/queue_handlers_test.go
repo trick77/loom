@@ -12,6 +12,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // gatedChatClient holds its first answer call until release is closed, so a
@@ -60,22 +61,12 @@ func startStream(srv http.Handler, body string) <-chan *httptest.ResponseRecorde
 
 func waitRecorder(t *testing.T, done <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 	t.Helper()
-	select {
-	case rec := <-done:
-		return rec
-	case <-time.After(10 * time.Second):
-		t.Fatal("stream did not finish")
-		return nil
-	}
+	return waittest.Recv(t, "stream finishing", done)
 }
 
 func waitEntered(t *testing.T, c gatedChatClient) {
 	t.Helper()
-	select {
-	case <-c.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("turn never reached the model")
-	}
+	waittest.Done(t, "turn reaching the model", c.entered)
 }
 
 func queueRequest(t *testing.T, srv http.Handler, content, sendID string) *httptest.ResponseRecorder {
@@ -131,22 +122,18 @@ func TestQueueOnAnIdleThreadStartsATurn(t *testing.T) {
 		t.Fatalf("queue status = %d, want 202: %s", rec.Code, rec.Body.String())
 	}
 	// The started turn is followed like any other: attach until it ends.
+	// Attaching follows a running turn, so a turn that hangs needs the guard.
+	guard := waittest.Context(t)
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", ""))
+	srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", "").WithContext(guard))
 	if rec.Code == http.StatusOK && !strings.Contains(rec.Body.String(), "event: done") {
 		t.Fatalf("attach body without done:\n%s", rec.Body.String())
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	waittest.For(t, "started turn finishing", func() bool {
 		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", ""))
-		if rec.Code == http.StatusNoContent {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("started turn never finished")
-		}
-	}
+		srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", "").WithContext(guard))
+		return rec.Code == http.StatusNoContent
+	})
 	if len(store.Messages) != 2 || store.Messages[0].Content != "Late question" || store.Messages[1].Role != chat.RoleAssistant {
 		t.Fatalf("messages = %+v, want the queued question answered", store.Messages)
 	}
@@ -269,14 +256,10 @@ func TestResumeQueuedTurnsAnswersMessagesLeftByARestart(t *testing.T) {
 	}
 	s := newServer(Deps{Thread: store, LLM: fakeChatClient{}, Users: fakeUserStore{user: testUser, ok: true}})
 	s.resumeQueuedTurns(context.Background())
-	deadline := time.Now().Add(5 * time.Second)
-	for s.activeStreams.lookup(testUser.ID, "thr_1") != nil || len(store.Queue.Snapshot()) != 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("resumed turn never finished")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := s.background.Stop(5 * time.Second); err != nil {
+	waittest.For(t, "resumed turn finishing", func() bool {
+		return s.activeStreams.lookup(testUser.ID, "thr_1") == nil && len(store.Queue.Snapshot()) == 0
+	})
+	if err := s.background.Stop(waittest.HangGuard); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.Messages) != 2 || store.Messages[0].Content != "left over" {

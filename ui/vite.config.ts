@@ -83,6 +83,9 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // Above asyncUtilTimeout (src/test/setup.ts).
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     coverage: {
       provider: "v8",
       // lcov is what ship check reads (the UI floor and the patch gate; its

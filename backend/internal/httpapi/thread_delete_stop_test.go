@@ -7,9 +7,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // startBlockedStream kicks off a streaming turn that parks inside the llm client
@@ -24,108 +27,120 @@ func startBlockedStream(t *testing.T, srv http.Handler, llmClient *blockingChatC
 		req := authenticatedRequest(http.MethodPost, "/api/threads/"+threadID+"/messages:stream", `{"content":"Hi"}`)
 		srv.ServeHTTP(rec, req)
 	}()
-	select {
-	case <-llmClient.started:
-	case <-time.After(time.Second):
-		t.Fatal("stream did not reach llm client")
-	}
+	// A failed test ends with the stream still running, which in a synctest
+	// bubble is a panic that takes the whole package's results with it.
+	t.Cleanup(func() {
+		select {
+		case <-streamDone:
+			return
+		default:
+		}
+		srv.ServeHTTP(httptest.NewRecorder(), authenticatedRequest(http.MethodPost, "/api/threads/"+threadID+"/messages:stop", ""))
+		waittest.Done(t, "stream handler returning at the end of the test", streamDone)
+	})
+	waittest.Done(t, "stream reaching the llm client", llmClient.started)
 	return streamDone
+}
+
+// slowUnwindClient keeps a canceled turn unwinding for a moment, so a delete
+// that does not wait for it returns while the turn is still registered.
+type slowUnwindClient struct{ *blockingChatClient }
+
+func (c slowUnwindClient) StreamChatWithTools(ctx context.Context, history []llm.Message, tools []llm.Tool, onEvent func(llm.StreamEvent) error) (llm.StreamResult, error) {
+	result, err := c.blockingChatClient.StreamChatWithTools(ctx, history, tools, onEvent)
+	time.Sleep(100 * time.Millisecond)
+	return result, err
+}
+
+// serveDelete serves a delete of thr_1 or its project and checks that no turn
+// is running on the thread once it returns. Call it in a synctest bubble: the
+// delete stops waiting after threadDeleteStopTimeout, and on the bubble's clock
+// only a turn that really stalls takes that long, never a loaded machine.
+func serveDelete(t *testing.T, srv http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	get := httptest.NewRecorder()
+	srv.ServeHTTP(get, authenticatedRequest(http.MethodGet, "/api/threads/thr_1", ""))
+	if get.Code != http.StatusOK {
+		t.Fatalf("get thread status = %d: %s", get.Code, get.Body.String())
+	}
+	if strings.Contains(get.Body.String(), `"streaming":true`) {
+		t.Fatal("delete returned before the turn unwound")
+	}
+	return rec
 }
 
 // Deleting a thread must terminate a turn still generating on it — otherwise the
 // handler keeps calling the model and its tools against a thread that no longer
 // exists — and must wait for that turn to unwind before removing the rows.
 func TestDeleteThreadCancelsActiveAssistantTurn(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: llmClient})
-	streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeThreadStore{
+			Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
+		}
+		llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
+		srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: slowUnwindClient{llmClient}})
+		streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
 
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodDelete, "/api/threads/thr_1", ""))
+		rec := serveDelete(t, srv, authenticatedRequest(http.MethodDelete, "/api/threads/thr_1", ""))
 
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
-	}
-	select {
-	case <-llmClient.done:
-	case <-time.After(time.Second):
-		t.Fatal("delete did not cancel the llm context")
-	}
-	if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
-		t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
-	}
-	// The delete waited for the turn, so the handler is already unwinding: a short
-	// window is enough. A plain delete without the wait would still have the turn
-	// running here.
-	select {
-	case <-streamDone:
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("delete returned before the stream handler unwound")
-	}
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
+		}
+		waittest.Done(t, "delete canceling the llm context", llmClient.done)
+		if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
+			t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
+		}
+		waittest.Done(t, "stream handler returning after the delete", streamDone)
+	})
 }
 
 func TestBulkDeleteThreadsCancelsActiveAssistantTurn(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: llmClient})
-	streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeThreadStore{
+			Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
+		}
+		llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
+		srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: slowUnwindClient{llmClient}})
+		streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
 
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1","thr_2"]}`))
+		rec := serveDelete(t, srv, authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1","thr_2"]}`))
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	select {
-	case <-llmClient.done:
-	case <-time.After(time.Second):
-		t.Fatal("bulk delete did not cancel the llm context")
-	}
-	if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
-		t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
-	}
-	select {
-	case <-streamDone:
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("bulk delete returned before the stream handler unwound")
-	}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		waittest.Done(t, "bulk delete canceling the llm context", llmClient.done)
+		if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
+			t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
+		}
+		waittest.Done(t, "stream handler returning after the bulk delete", streamDone)
+	})
 }
 
 // Threads cascade with their project, so deleting one must terminate the turns
 // running on them just like deleting a thread does.
 func TestDeleteProjectCancelsActiveAssistantTurns(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread:  chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-		Project: chat.Project{ID: "prj_1", UserID: testUser.ID, Name: "Project"},
-	}
-	llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: llmClient})
-	streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeThreadStore{
+			Thread:  chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
+			Project: chat.Project{ID: "prj_1", UserID: testUser.ID, Name: "Project"},
+		}
+		llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
+		srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: slowUnwindClient{llmClient}})
+		streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
 
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodDelete, "/api/projects/prj_1", ""))
+		rec := serveDelete(t, srv, authenticatedRequest(http.MethodDelete, "/api/projects/prj_1", ""))
 
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
-	}
-	select {
-	case <-llmClient.done:
-	case <-time.After(time.Second):
-		t.Fatal("project delete did not cancel the llm context")
-	}
-	if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
-		t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
-	}
-	select {
-	case <-streamDone:
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("project delete returned before the stream handler unwound")
-	}
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
+		}
+		waittest.Done(t, "project delete canceling the llm context", llmClient.done)
+		if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
+			t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
+		}
+		waittest.Done(t, "stream handler returning after the project delete", streamDone)
+	})
 }
 
 // Titling an untitled thread runs inline on the cancel path with a detached
@@ -205,9 +220,9 @@ func TestStopAndWaitBlocksUntilTheStreamUnregisters(t *testing.T) {
 	}()
 
 	start := time.Now()
-	registry.stopAndWait(testUser.ID, "thr_1", errStreamThreadDeleted, time.Second)
+	registry.stopAndWait(testUser.ID, "thr_1", errStreamThreadDeleted, waittest.HangGuard)
 
-	if elapsed := time.Since(start); elapsed >= time.Second {
+	if elapsed := time.Since(start); elapsed >= waittest.HangGuard {
 		t.Fatalf("stopAndWait took %s, want a return on unregister rather than the timeout", elapsed)
 	}
 	if !errors.Is(context.Cause(ctx), errStreamThreadDeleted) {
@@ -227,7 +242,7 @@ func TestStopAndWaitStillWaitsForAStreamAlreadyStopped(t *testing.T) {
 
 	const (
 		unwindDelay = 20 * time.Millisecond
-		waitWindow  = 5 * time.Second
+		waitWindow  = waittest.HangGuard
 	)
 
 	// start is read before the goroutine is spawned: taken after, the sleep could
@@ -262,11 +277,7 @@ func TestStopAndWaitGivesUpAfterTheTimeout(t *testing.T) {
 		registry.stopAndWait(testUser.ID, "thr_1", errStreamThreadDeleted, 20*time.Millisecond)
 	}()
 
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("stopAndWait did not return after its timeout")
-	}
+	waittest.Done(t, "stopAndWait returning after its timeout", done)
 }
 
 // The registry is keyed by (user, thread), so one user's delete can never reach
@@ -311,23 +322,14 @@ func TestStopEndsTheStreamWithDone(t *testing.T) {
 		srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`))
 		body <- rec.Body.String()
 	}()
-	select {
-	case <-llmClient.started:
-	case <-time.After(time.Second):
-		t.Fatal("stream did not reach llm client")
-	}
+	waittest.Done(t, "stream reaching the llm client", llmClient.started)
 
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop", ""))
 	if rec.Code != http.StatusNoContent && rec.Code != http.StatusOK {
 		t.Fatalf("stop status = %d: %s", rec.Code, rec.Body.String())
 	}
-	select {
-	case got := <-body:
-		if !strings.Contains(got, "event: done") {
-			t.Fatalf("stopped stream has no terminal event:\n%s", got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("stream did not end after the stop")
+	if got := waittest.Recv(t, "stream ending after the stop", body); !strings.Contains(got, "event: done") {
+		t.Fatalf("stopped stream has no terminal event:\n%s", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // heldChatClient streams a first reasoning delta, reports that the turn is
@@ -38,20 +39,12 @@ func (f *heldChatClient) StreamChatWithTools(ctx context.Context, history []llm.
 
 func (f *heldChatClient) waitStarted(t *testing.T) {
 	t.Helper()
-	select {
-	case <-f.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the turn never reached the model")
-	}
+	waittest.Done(t, "turn reaching the model", f.started)
 }
 
 func waitClosed(t *testing.T, done <-chan struct{}, what string) {
 	t.Helper()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("%s did not return", what)
-	}
+	waittest.Done(t, what+" returning", done)
 }
 
 // firstWriteRecorder closes wrote on the first body write. It is read only
@@ -245,11 +238,7 @@ func TestStreamMessageTurnStopsWhenTheServerShutsDown(t *testing.T) {
 		defer close(done)
 		srv.ServeHTTP(httptest.NewRecorder(), authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`))
 	}()
-	select {
-	case <-llmClient.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the turn never reached the model")
-	}
+	waittest.Done(t, "turn reaching the model", llmClient.started)
 	errShutdown := errors.New("server shutting down")
 	shutDown(errShutdown)
 	waitClosed(t, llmClient.done, "the model call")
@@ -349,11 +338,7 @@ func TestStreamMessageStoresTheSendIDAndStopsByIt(t *testing.T) {
 		defer close(done)
 		srv.ServeHTTP(httptest.NewRecorder(), authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi","clientMessageId":"send_1"}`))
 	}()
-	select {
-	case <-llmClient.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the turn never reached the model")
-	}
+	waittest.Done(t, "turn reaching the model", llmClient.started)
 	other := httptest.NewRecorder()
 	srv.ServeHTTP(other, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop?sendId=send_other", ""))
 	if other.Code != http.StatusConflict {
@@ -399,20 +384,16 @@ func TestStreamMessageUnregistersBeforeWaitingOnAStalledClient(t *testing.T) {
 	}()
 	// The turn finishes on its own while the client is stuck on its first
 	// write; from then on nothing is running on the thread.
-	deadline := time.Now().Add(2 * time.Second)
-	streaming := func() bool {
+	release := sync.OnceFunc(func() { close(rec.release) })
+	t.Cleanup(release)
+	// Attaching follows a registered turn, so one that stays needs the guard.
+	guard := waittest.Context(t)
+	waittest.For(t, "finished turn unregistering behind a stalled client", func() bool {
 		r := httptest.NewRecorder()
-		srv.ServeHTTP(r, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", ""))
-		return r.Code != http.StatusNoContent
-	}
-	for streaming() {
-		if time.Now().After(deadline) {
-			close(rec.release)
-			t.Fatal("the finished turn stayed registered behind a stalled client")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	close(rec.release)
+		srv.ServeHTTP(r, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", "").WithContext(guard))
+		return r.Code == http.StatusNoContent
+	})
+	release()
 	waitClosed(t, done, "the stream handler")
 	if store.AssistantContent != "Hello" {
 		t.Fatalf("assistant content = %q, want the saved answer", store.AssistantContent)

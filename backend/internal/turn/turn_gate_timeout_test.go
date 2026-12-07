@@ -7,6 +7,7 @@ import (
 
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/turn/turntest"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // hangingIntentChatClient answers every helper call except the image-intent gate,
@@ -46,26 +47,25 @@ func TestClassifyImageTurnGivesUpOnAStalledGate(t *testing.T) {
 		done <- s.classifyImageTurn(context.Background(), llm.InferenceMetadata{UserID: "user-1", Username: "jan", ThreadID: "thread-1"}, "draw a red fox", false, nil)
 	}()
 
-	select {
-	case <-chat.entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the gate was never called")
-	}
+	waittest.Done(t, "the gate call", chat.entered)
 
+	// Well below the default, or an ignored TurnGateTimeout would pass.
+	var route imageRouting
 	select {
-	case route := <-done:
-		if route.generate || route.reuseSource || route.typography {
-			t.Fatalf("a timed-out gate must route as non-image, got %+v", route)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("classifyImageTurn did not give up on the stalled gate; it inherits the turn's unbounded context")
+	case route = <-done:
+	case <-time.After(defaultTurnGateTimeout - 10*time.Second):
+		t.Fatal("classifyImageTurn did not give up on the stalled gate at its configured timeout")
+	}
+	if route.generate || route.reuseSource || route.typography {
+		t.Fatalf("a timed-out gate must route as non-image, got %+v", route)
 	}
 }
 
 // TestClassifyImageTurnDoesNotOutliveTheTurn keeps the bound from becoming a
 // floor: a caller whose own context is already done must not wait for it.
 func TestClassifyImageTurnDoesNotOutliveTheTurn(t *testing.T) {
-	s, chat := serverWithHangingIntentGate(t, time.Minute)
+	// Past the wait below, or the gate's own timeout would pass for the cancel.
+	s, chat := serverWithHangingIntentGate(t, 2*waittest.HangGuard)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan imageRouting, 1)
@@ -73,16 +73,8 @@ func TestClassifyImageTurnDoesNotOutliveTheTurn(t *testing.T) {
 		done <- s.classifyImageTurn(ctx, llm.InferenceMetadata{UserID: "user-1", Username: "jan", ThreadID: "thread-1"}, "draw a red fox", false, nil)
 	}()
 
-	select {
-	case <-chat.entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the gate was never called")
-	}
+	waittest.Done(t, "the gate call", chat.entered)
 	cancel()
 
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("classifyImageTurn kept waiting after the turn was canceled")
-	}
+	waittest.Done(t, "classifyImageTurn returning after the turn was canceled", done)
 }

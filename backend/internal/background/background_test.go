@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/trick77/ship/kit/waittest"
 )
 
 type bgKey struct{}
@@ -29,7 +31,7 @@ func TestBackgroundStopDrainsTasksWithoutCancellingThem(t *testing.T) {
 		close(release)
 	}()
 
-	if err := bg.Stop(time.Second); err != nil {
+	if err := bg.Stop(waittest.HangGuard); err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
 	if got := finished.Load(); got != 2 {
@@ -74,7 +76,7 @@ func TestBackgroundRecoversPanic(t *testing.T) {
 	bg := New(context.Background())
 	bg.Spawn(context.Background(), "boom", func(context.Context) { panic("boom") })
 
-	if err := bg.Stop(time.Second); err != nil {
+	if err := bg.Stop(waittest.HangGuard); err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
 }
@@ -104,7 +106,7 @@ func TestBackgroundTaskKeepsParentValuesNotItsCancellation(t *testing.T) {
 	if <-canceledByParent {
 		t.Fatal("task was canceled by the parent request context")
 	}
-	if err := bg.Stop(time.Second); err != nil {
+	if err := bg.Stop(waittest.HangGuard); err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
 }
@@ -114,7 +116,7 @@ func TestBackgroundTaskKeepsParentValuesNotItsCancellation(t *testing.T) {
 // while Stop waits on it would panic.
 func TestBackgroundSpawnAfterStopIsDropped(t *testing.T) {
 	bg := New(context.Background())
-	if err := bg.Stop(time.Second); err != nil {
+	if err := bg.Stop(waittest.HangGuard); err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
 	ran := make(chan struct{}, 1)

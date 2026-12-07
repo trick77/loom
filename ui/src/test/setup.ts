@@ -6,7 +6,9 @@ import { configure } from "@testing-library/react";
 // The chat shell and the secondary views are lazy chunks. Their first import
 // in a test file can take longer than Testing Library's default one-second
 // findBy/waitFor timeout, most visibly under coverage instrumentation in CI.
-configure({ asyncUtilTimeout: 5000 });
+// Only a guard against a hang, so a loaded machine never turns a test red; it
+// must stay below test.testTimeout (vite.config.ts) for its message to show.
+configure({ asyncUtilTimeout: 30_000 });
 
 // Initialize the i18n singleton for every test, mirroring runtime where main.tsx
 // imports it before any component renders. Without this, components using

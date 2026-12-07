@@ -17,6 +17,7 @@ import (
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/weather"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // todayForecastJSON is a forecast from 08:00 on 9 November in Zurich through
@@ -114,7 +115,7 @@ func newTodayFixture(t *testing.T, withPlace bool) *todayFixture {
 	// test's database goes.
 	bg := background.New(context.Background())
 	f.deps.Background = bg
-	t.Cleanup(func() { _ = bg.Stop(10 * time.Second) })
+	t.Cleanup(func() { _ = bg.Stop(waittest.HangGuard) })
 	geo := f.geo.call
 	f.deps.MCP = fakeMCPService{
 		Available: map[string]bool{weather.GeocodeTool: true, weather.ForecastTool: true, weather.AirQualityTool: true},

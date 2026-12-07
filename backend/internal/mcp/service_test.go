@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 func TestServiceMapsToolsAndRoutesCalls(t *testing.T) {
@@ -143,16 +143,19 @@ func TestRequiredServiceDoesNotRetryRejectedCredentials(t *testing.T) {
 		}
 		ctx, cancel := context.Background(), context.CancelFunc(func() {})
 		if tc.deadline {
-			ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+			ctx, cancel = context.WithTimeout(ctx, waittest.HangGuard)
 		}
-		start := time.Now()
 		_, err := NewRequiredServiceFromClients(ctx, map[string]Client{"obscura": client})
+		waitedOut := ctx.Err()
 		cancel()
+		if waitedOut != nil {
+			t.Fatalf("%s: returned only once the deadline had passed", name)
+		}
 		if err == nil || !strings.Contains(err.Error(), "refused loom's credentials") {
 			t.Fatalf("%s: err = %v, want a credentials error", name, err)
 		}
-		if client.listToolsCalls != 1 || time.Since(start) > time.Second {
-			t.Fatalf("%s: %d ListTools calls in %s, want one, no retry until the deadline", name, client.listToolsCalls, time.Since(start))
+		if client.listToolsCalls != 1 {
+			t.Fatalf("%s: %d ListTools calls, want one, no retry until the deadline", name, client.listToolsCalls)
 		}
 	}
 }
@@ -169,10 +172,8 @@ func TestRequiredServiceRetriesDiscoveryUntilStartupContextDeadline(t *testing.T
 		err:                   errors.New("connection refused"),
 		failuresBeforeSuccess: 2,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	service, err := NewRequiredServiceFromClients(ctx, map[string]Client{
+	// Any deadline turns the retries on; this one is far past the two it takes.
+	service, err := NewRequiredServiceFromClients(waittest.Context(t), map[string]Client{
 		"obscura": client,
 	})
 	if err != nil {
