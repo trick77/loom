@@ -50,8 +50,8 @@ github.com/stretchr/testify v1.4.0/go.mod h1:j7eGeouHqKxXV5pUuKE4zz7dFj8WfuZ+81P
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/tetratelabs/wazero v1.12.0 h1:DuWcpNu/FzgEXgGBDp8J1Spc+CWOvvtvVyjKlaZopYU=
 github.com/tetratelabs/wazero v1.12.0/go.mod h1:LvKtzl2RqO4gyF27BiXU+nKAjcV8f38U+kP/q2vgxh0=
-github.com/trick77/ship/kit v0.23.1 h1:WcA2XqMaEAVIPl4YAM3nbbJ+eK6Wu+pjDuldlU3zcw0=
-github.com/trick77/ship/kit v0.23.1/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
+github.com/trick77/ship/kit v0.24.1 h1:n5rUa7TMqzx2rIPItGdCuEOtJFERhwp9MZEDfkWOOEU=
+github.com/trick77/ship/kit v0.24.1/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
 github.com/trick77/ship/kit/auth v0.4.4 h1:rlhY5UZvOH+iqIw023tNVIiXRk203U2BIJz8obRYW54=
 github.com/trick77/ship/kit/auth v0.4.4/go.mod h1:6bTBWGfkO9/kvep3Xm+J4ExMYbWNbsQeIcKc9r8A3Ec=
 github.com/trick77/toolkit v0.15.0 h1:h/F4BMQb/4YfnsOc8sajgxxNR0PhOgg3CYJ7VdcK1ec=
