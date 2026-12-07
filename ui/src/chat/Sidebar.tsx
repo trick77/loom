@@ -360,14 +360,18 @@ export const Sidebar = memo(function Sidebar({
             </>
           )}
         </nav>
-        <div className="relative shrink-0 border-t border-[#343432] px-3 py-3">
+        <div
+          className={`relative shrink-0 border-t border-[#343432] py-3 ${
+            railCollapsed ? "px-1" : "px-3"
+          }`}
+        >
           {/* The whole row (avatar circle + name) is the menu trigger, so clicking
               the round user circle opens the account menu too - and it works while
               the rail is collapsed, where only the avatar is shown. */}
           <button
-            className={`flex w-full items-center rounded-md ${
-              railCollapsed ? "justify-center p-1" : "gap-3 px-1.5 py-1"
-            }`}
+            className={`flex w-full items-center rounded-md transition-colors hover:bg-[#2a2a28] ${
+              railCollapsed ? "justify-center p-0.5" : "gap-3 px-1.5 py-1"
+            } ${userMenuOpen ? "bg-[#2a2a28]" : ""}`}
             type="button"
             aria-label={t("sidebar.accountMenu")}
             aria-haspopup="menu"
@@ -385,6 +389,7 @@ export const Sidebar = memo(function Sidebar({
                 </div>
               </div>
             )}
+            {!railCollapsed && <AccountChevron />}
           </button>
           {userMenuOpen && (
             <>
@@ -413,6 +418,27 @@ export const Sidebar = memo(function Sidebar({
     </>
   );
 });
+
+// Up-down chevron: the account menu opens upwards, so a single down chevron
+// would point the wrong way.
+function AccountChevron() {
+  return (
+    <svg
+      data-account-chevron=""
+      className="h-4 w-4 shrink-0 text-[#8f8b82]"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M8 9.5l4-4 4 4" />
+      <path d="M8 14.5l4 4 4-4" />
+    </svg>
+  );
+}
 
 function roleLabel(_role: User["role"]): string {
   return i18n.t("sidebar.plan");
