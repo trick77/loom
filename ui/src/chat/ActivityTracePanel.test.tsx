@@ -38,9 +38,9 @@ test("renders a run_python step with its output and the code on request", () => 
 
   const toggle = within(trace).getByRole("button", { name: "Show code" });
   fireEvent.click(toggle);
-  expect(trace.querySelector(".ui-activity-code code")).toHaveTextContent(
-    "print(df['Umsatz'].sum())",
-  );
+  const code = trace.querySelector(".ui-activity-code");
+  expect(code).toHaveTextContent("print(df['Umsatz'].sum())");
+  expect(code).toHaveClass("ui-disclose-in");
   fireEvent.click(within(trace).getByRole("button", { name: "Hide code" }));
   expect(trace.querySelector(".ui-activity-code")).toBeNull();
 });
