@@ -8,11 +8,16 @@ import { NotificationBell } from "../notifications/NotificationBell";
 import { UserMenu } from "./UserMenu";
 import { Icon } from "./Icon";
 import type { RouteState } from "./routing";
+import { insideSelector, useOutsidePointerDown } from "./useOutsidePointerDown";
 import {
   SidebarPrimaryItem,
   SidebarProjectItem,
   SidebarSection,
 } from "./SidebarItems";
+
+// inAccountMenu claims the account row (trigger included) and the language
+// flyout, which is portalled to body. Module scope keeps the listener stable.
+const inAccountMenu = insideSelector("[data-account-menu]");
 
 // Memoized: the shell re-renders on every keystroke and streamed token, and
 // nothing the sidebar shows changes then. Every prop the shell passes must keep
@@ -108,6 +113,9 @@ export const Sidebar = memo(function Sidebar({
 }) {
   const { t } = useTranslation();
   const openIdeas = useOpenIdeasCount();
+  // A press anywhere outside the account row and its menu (flyout included)
+  // dismisses it, and the press still reaches its target.
+  useOutsidePointerDown(userMenuOpen, inAccountMenu, onCloseUserMenu);
   const addToProject = projectsAvailable ? onAddThreadToProject : undefined;
   return (
     <>
@@ -361,6 +369,7 @@ export const Sidebar = memo(function Sidebar({
           )}
         </nav>
         <div
+          data-account-menu=""
           className={`relative shrink-0 border-t border-[#343432] py-3 ${
             railCollapsed ? "px-1" : "px-3"
           }`}
@@ -392,19 +401,12 @@ export const Sidebar = memo(function Sidebar({
             {!railCollapsed && <AccountChevron />}
           </button>
           {userMenuOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-20"
-                aria-hidden="true"
-                onClick={onCloseUserMenu}
-              />
-              <UserMenu
-                className="bottom-full left-3 mb-2"
-                onClose={onCloseUserMenu}
-                onSettings={onOpenSettings}
-                onLogout={onLogout}
-              />
-            </>
+            <UserMenu
+              className="bottom-full left-3 mb-2"
+              onClose={onCloseUserMenu}
+              onSettings={onOpenSettings}
+              onLogout={onLogout}
+            />
           )}
         </div>
       </aside>
