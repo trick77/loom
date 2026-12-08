@@ -231,6 +231,29 @@ body.resizing * {
   }
 }
 
+/* A pressed button dims. Never a scale: a shrunk button loses a click begun
+   on its edge, and a menu would be placed from the scaled rect. The dim waits
+   for a pointer that can hover: on touch a press starts every scroll, so a
+   full-width row would flicker while the finger moves. */
+@layer base {
+  button:not(:disabled):not([aria-disabled="true"]) {
+    transition: filter var(--ui-dur-fast);
+  }
+  @media (hover: hover) {
+    button:not(:disabled):not([aria-disabled="true"]):active {
+      filter: brightness(0.9);
+    }
+  }
+}
+/* Unlayered on purpose: transition-colors replaces the property list, and a
+   layered rule cannot append to it. The list is the utility's own plus filter. */
+button.transition-colors {
+  transition-property:
+    color, background-color, border-color, outline-color, text-decoration-color,
+    fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to,
+    filter;
+}
+
 /* Every scrollable surface wears the same slim scrollbar, so the transcript,
    composer, sidebar, settings and list pages all match in colour and width.
    Without this the unstyled containers fall through to the browser default, which
@@ -623,7 +646,9 @@ body {
   padding: 0.125rem 0 0.25rem;
   color: #858178;
   text-align: left;
-  transition: color 0.16s ease;
+  transition:
+    color 0.16s ease,
+    filter var(--ui-dur-fast);
 }
 
 .ui-activity-trace-toggle:hover {
@@ -858,7 +883,9 @@ body {
   margin-top: 0.5rem;
   font-size: 0.8125rem;
   color: var(--color-muted);
-  transition: color 0.16s ease;
+  transition:
+    color 0.16s ease,
+    filter var(--ui-dur-fast);
 }
 
 .ui-activity-reasoning-more:hover {
@@ -1695,7 +1722,8 @@ a.ui-activity-tool-url:hover {
   transition:
     opacity 0.12s ease,
     background-color 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    filter var(--ui-dur-fast);
 }
 
 .ui-codeblock .ui-codeblock-copy:hover {

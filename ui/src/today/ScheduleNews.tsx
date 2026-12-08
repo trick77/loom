@@ -58,13 +58,17 @@ export function ScheduleNews({
                 className="mt-2 h-2 w-2 shrink-0 rounded-full bg-unread"
               />
               {/* The title's button stretches over the whole text: a click
-                  on the title, the time or the summary opens the thread. */}
+                  on the title, the time or the summary opens the thread. It
+                  stays unfiltered while pressed (active:filter-none): a filter
+                  would make the pressed button the containing block of its
+                  stretched hit area, which would shrink onto the title and
+                  lose the mouse-up. */}
               <div className="group relative flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-baseline gap-x-2.5">
                   <h3 className="text-[15px] font-medium text-ink">
                     {run.threadId !== null ? (
                       <button
-                        className="cursor-pointer text-left group-hover:underline after:absolute after:inset-0"
+                        className="cursor-pointer text-left group-hover:underline after:absolute after:inset-0 active:filter-none"
                         onClick={() => onOpenThread(run.threadId as string)}
                         type="button"
                       >

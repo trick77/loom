@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Later enter effects add their class here: each must switch off under
@@ -70,6 +71,64 @@ describe("enter effects", () => {
     for (const body of [...keyframes, ...ruleBodies(".ui-dialog-in")]) {
       expect(body).not.toMatch(/opacity\s*:/);
       expect(body).not.toMatch(/\b(forwards|both)\b/);
+    }
+  });
+});
+
+describe("pressed buttons", () => {
+  const PRESSED = 'button:not(:disabled):not([aria-disabled="true"]):active';
+
+  it("dims without scaling", () => {
+    const bodies = ruleBodies(PRESSED);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatch(/filter:\s*brightness\(0\.9\)/);
+    expect(bodies[0]).not.toMatch(/\b(transform|scale)\s*:/);
+    // On touch :active starts on every scroll, not on a press.
+    const hover = blockBodies(css, /@media\s*\(hover:\s*hover\)\s*\{/g);
+    expect(hover.some((body) => body.includes(PRESSED))).toBe(true);
+  });
+
+  it("has no other :active rule that transforms or scales", () => {
+    const activeRules = [...css.matchAll(/([^{}]*:active[^{}]*)\{([^{}]*)\}/g)];
+    expect(activeRules.length).toBeGreaterThan(0);
+    for (const [, , declarations] of activeRules) {
+      expect(declarations).not.toMatch(/\b(transform|scale)\s*:/);
+    }
+  });
+
+  // transitionProperties returns the transition-property list of the rule that
+  // starts at the match, trimmed per property.
+  function transitionProperties(inSource: string, selector: string): string[] {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const bodies = blockBodies(inSource, new RegExp(`${escaped}\\s*\\{`, "g"));
+    expect(bodies).toHaveLength(1);
+    const declared = bodies[0].match(/transition-property:\s*([^;]*);/);
+    expect(declared).not.toBeNull();
+    return declared![1].split(",").map((part) => part.trim());
+  }
+
+  it("appends filter to Tailwind's own transition-colors property list", async () => {
+    // Compiled here, not copied: a Tailwind update that changes the utility
+    // must not leave the companion rule behind.
+    const { compile } = await import("tailwindcss");
+    // The test already reads src/index.css relative to ui/, so ui/ is cwd.
+    const base = resolve(process.cwd(), "node_modules/tailwindcss");
+    const compiler = await compile("@tailwind utilities;", { base });
+    const tailwind = transitionProperties(
+      compiler.build(["transition-colors"]),
+      ".transition-colors",
+    );
+
+    const properties = transitionProperties(css, "button.transition-colors");
+    // Appended last, so the utility's own transitions keep their order.
+    expect(properties).toEqual([...tailwind, "filter"]);
+  });
+
+  it("keeps the transition-colors companion unlayered", () => {
+    const layers = blockBodies(css, /@layer\s+\w+\s*\{/g);
+    expect(layers.length).toBeGreaterThan(0);
+    for (const body of layers) {
+      expect(body).not.toContain("button.transition-colors");
     }
   });
 });
