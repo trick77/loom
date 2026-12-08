@@ -1,4 +1,11 @@
-import { useCallback, useId, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { dropLocated, type Attribution } from "../api";
@@ -16,6 +23,46 @@ const failureText: Record<LocateFailure, string> = {
   noTown: "today.location.chipNoTown",
   retry: "today.location.chipRetry",
 };
+
+// placePopover keeps the popover inside the viewport. The compact one is
+// centered under its chip, the header one flush with the chip's right edge;
+// either is shifted sideways where that would leave the viewport (the chip can
+// sit at the end of the sun line, or wrap alone to the left of the heading).
+// The class positions the box, so the shift is a margin, and the growing origin
+// moves with it: the popover still unfolds from the point under its chip.
+function placePopover(
+  anchor: RefObject<HTMLDivElement | null>,
+  popover: RefObject<HTMLDivElement | null>,
+  compact: boolean,
+) {
+  const anchorEl = anchor.current;
+  const popoverEl = popover.current;
+  if (anchorEl === null || popoverEl === null) return;
+  const width = popoverEl.offsetWidth;
+  const viewport = document.documentElement.clientWidth;
+  const margin = 16;
+  const rect = anchorEl.getBoundingClientRect();
+  // The left edge the class gives the box.
+  const natural = compact
+    ? rect.left + rect.width / 2 - width / 2
+    : rect.right - width;
+  const room = viewport - margin - width;
+  const clamped =
+    room < margin ? margin : Math.min(Math.max(natural, margin), room);
+  const shift = clamped - natural;
+  if (compact) {
+    popoverEl.style.marginLeft = shift === 0 ? "" : `${shift}px`;
+    popoverEl.style.marginRight = "";
+    popoverEl.style.transformOrigin =
+      shift === 0 ? "" : `calc(50% - ${shift}px) top`;
+  } else {
+    // A negative right margin moves the right-aligned box to the right.
+    popoverEl.style.marginRight = shift === 0 ? "" : `${-shift}px`;
+    popoverEl.style.marginLeft = "";
+    popoverEl.style.transformOrigin =
+      shift === 0 ? "" : `calc(100% - ${shift}px) top`;
+  }
+}
 
 // LocationChip names the place the weather is for. A click says where loom
 // got it; the browser's position can replace a place from memory (stale or
@@ -39,6 +86,7 @@ export function LocationChip({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const dialogId = useId();
   const { locating, failure, locate, clearFailure } =
     useLocate(onSessionExpired);
@@ -60,6 +108,23 @@ export function LocationChip({
       : dropFailed
         ? t("today.location.dropFailed")
         : "";
+
+  // The popover is placed after every render while open, not only when it
+  // opens: a reload changes what stands next to the chip (a longer place, a
+  // "Tomorrow" label) and reflows its line, so the old shift would no longer
+  // fit. The margins move the absolutely placed box, and the element has no
+  // style prop, so a rerender leaves them alone.
+  useLayoutEffect(() => {
+    if (!open) return;
+    placePopover(ref, popoverRef, compact);
+  });
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => placePopover(ref, popoverRef, compact);
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, compact]);
 
   async function takeCurrent() {
     setDropFailed(false);
@@ -107,13 +172,14 @@ export function LocationChip({
         <div
           aria-label={t("today.location.title")}
           className={`absolute top-[38px] z-10 flex ${
-            // The compact chip sits mid-line, on a phone mid-screen: centered
-            // under it the popover fits; the header chip sits at the right.
+            // Centered under the compact chip, flush right under the header
+            // chip; the effect shifts either one back inside the viewport.
             compact
               ? "left-1/2 -translate-x-1/2 origin-top"
               : "right-0 origin-top-right"
           } w-[min(320px,calc(100vw-32px))] flex-col gap-2.5 rounded-2xl border border-[rgba(226,225,218,0.15)] bg-active p-4 text-sm text-ink-warm shadow-[0_12px_32px_rgba(0,0,0,0.4)] ui-pop-in`}
           id={dialogId}
+          ref={popoverRef}
           role="dialog"
         >
           <div className="font-medium text-ink">
