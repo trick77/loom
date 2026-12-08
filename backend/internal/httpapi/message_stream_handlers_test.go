@@ -164,25 +164,91 @@ func TestStreamMessageGeneratesTitleWhenThreadTitleIsFirstPrompt(t *testing.T) {
 	}
 }
 
-// A run thread is titled with its schedule's name; a follow-up that happens to
-// match it leaves the name alone.
-func TestStreamMessageKeepsARunThreadsScheduleName(t *testing.T) {
-	scheduleID := "sch_1"
+// runThreadDeps wires a schedule store holding one schedule and a thread store
+// holding thr_1, a thread of that schedule's run titled title.
+func runThreadDeps(t *testing.T, title string, replied bool) (Deps, *fakeThreadStore) {
+	t.Helper()
+	f := newScheduleFixture(t)
+	sch := newRunnerSchedule(t, f)
 	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Weather", ScheduleID: &scheduleID},
+		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: title, ScheduleID: &sch.ID, ScheduleReplied: replied},
 	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{Title: "Rain forecast"},
-	})
+	deps := f.deps
+	deps.Thread = store
+	deps.LLM = fakeChatClient{Title: "Rain forecast"}
+	return deps, store
+}
+
+// The first reply in a run's thread names it from the user's ask, like a new
+// thread's first message.
+func TestStreamMessageNamesARunThreadOnTheFirstReply(t *testing.T) {
+	deps, store := runThreadDeps(t, "Cinema scout", false)
+	srv := newAuthenticatedServer(t, deps)
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"weather"}`))
+	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"will it rain?"}`))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(rec.Body.String(), "Rain forecast") || store.Thread.Title != "Weather" {
-		t.Fatalf("a run thread was retitled: %q\n%s", store.Thread.Title, rec.Body.String())
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: thread") || !strings.Contains(body, `"title":"Rain forecast"`) {
+		t.Fatalf("SSE body missing the generated title:\n%s", body)
+	}
+	if store.Thread.Title != "Rain forecast" {
+		t.Fatalf("stored title = %q, want Rain forecast", store.Thread.Title)
+	}
+}
+
+// A later reply names a run's thread that still carries its schedule's name,
+// so a title call that failed on the first reply is retried.
+func TestStreamMessageNamesARunThreadOnALaterReply(t *testing.T) {
+	deps, store := runThreadDeps(t, "Cinema scout", true)
+	srv := newAuthenticatedServer(t, deps)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"will it rain?"}`))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: thread") || !strings.Contains(body, `"title":"Rain forecast"`) {
+		t.Fatalf("SSE body missing the generated title:\n%s", body)
+	}
+	if store.Thread.Title != "Rain forecast" {
+		t.Fatalf("stored title = %q, want Rain forecast", store.Thread.Title)
+	}
+}
+
+// Once the user renamed it, a run's thread keeps its title; with scheduled
+// tasks off there is no schedule name to compare, and a reply matching the
+// title by chance does not name it like a plain thread.
+func TestStreamMessageKeepsARunThreadsTitle(t *testing.T) {
+	cases := []struct {
+		name      string
+		title     string
+		content   string
+		schedules bool
+	}{
+		{"renamed", "My film list", "will it rain?", true},
+		{"schedules off", "Cinema scout", "cinema scout", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, store := runThreadDeps(t, tc.title, false)
+			if !tc.schedules {
+				deps.Schedules, deps.ScheduleLLM = nil, nil
+			}
+			srv := newAuthenticatedServer(t, deps)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"`+tc.content+`"}`))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), "Rain forecast") || store.Thread.Title != tc.title {
+				t.Fatalf("a run thread was retitled: %q\n%s", store.Thread.Title, rec.Body.String())
+			}
+		})
 	}
 }
 

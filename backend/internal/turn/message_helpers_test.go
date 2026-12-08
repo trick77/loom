@@ -131,6 +131,33 @@ func TestShouldGenerateThreadTitle_PromptTitleCapitalizedOrVerbatim(t *testing.T
 	}
 }
 
+// A reply names a run's thread while it carries the title the run gave it,
+// the default title when the schedule's name was empty; a renamed thread keeps
+// its title.
+func TestShouldNameRunThread(t *testing.T) {
+	scheduleID := "sch_1"
+	cases := []struct {
+		name         string
+		thread       chat.Thread
+		scheduleName string
+		want         bool
+	}{
+		{"first reply with the run title", chat.Thread{Title: "Weather", ScheduleID: &scheduleID}, "Weather", true},
+		{"lower-case name stored capitalized", chat.Thread{Title: "Weather report", ScheduleID: &scheduleID}, "weather report", true},
+		{"later reply still unnamed", chat.Thread{Title: "Weather", ScheduleID: &scheduleID, ScheduleReplied: true}, "Weather", true},
+		{"empty name stored as the default", chat.Thread{Title: chat.DefaultThreadTitle, ScheduleID: &scheduleID}, " \n\t ", true},
+		{"renamed", chat.Thread{Title: "My forecast", ScheduleID: &scheduleID}, "Weather", false},
+		{"no schedule", chat.Thread{Title: "Weather"}, "Weather", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ShouldNameRunThread(tc.thread, tc.scheduleName); got != tc.want {
+				t.Fatalf("ShouldNameRunThread(%+v, %q) = %v, want %v", tc.thread, tc.scheduleName, got, tc.want)
+			}
+		})
+	}
+}
+
 // The cost is persisted only when a call in the turn was priced; an unpriced
 // turn leaves the column NULL rather than storing a free-looking zero.
 func TestMessageMetricsWithCost_UnpricedStaysNil(t *testing.T) {

@@ -391,6 +391,25 @@ func ShouldGenerateThreadTitle(currentTitle, firstPrompt string) bool {
 	return currentTitle == normalized || currentTitle == chat.CapitalizeThreadTitle(normalized)
 }
 
+// ShouldNameRunThread reports whether the turn answering a message in a
+// scheduled run's thread should name it. A reply turns the run's thread into
+// the user's own, so it gets a title from that ask like a new thread, for as
+// long as it carries the title the run gave it: once named, or renamed by the
+// user, the title differs and is kept. A title call that failed is thereby
+// retried on the next reply. The run's title is the schedule's name as
+// CreateThread stores it, the default title for a name that normalizes to
+// nothing.
+func ShouldNameRunThread(thread chat.Thread, scheduleName string) bool {
+	if thread.ScheduleID == nil {
+		return false
+	}
+	runTitle := chat.CapitalizeThreadTitle(chat.NormalizeThreadTitle(scheduleName))
+	if runTitle == "" {
+		runTitle = chat.DefaultThreadTitle
+	}
+	return thread.Title == runTitle
+}
+
 // systemPromptForUser ends in the date only, never the time: the line sits
 // ahead of every block, so a value changing each turn would cost the cached
 // prompt prefix. The time a scheduled run needs is in its own block.
