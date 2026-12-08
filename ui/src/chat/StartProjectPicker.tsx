@@ -297,7 +297,7 @@ export function StartProjectPicker({
                 {sortOpen && (
                   <div
                     aria-label={t("projects.startPicker.sortLabel")}
-                    className="absolute right-0 top-full z-10 mt-1 w-[180px] rounded-xl bg-popover p-1.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_18px_32px_rgba(0,0,0,0.38)]"
+                    className="absolute right-0 top-full z-10 mt-1 w-[180px] rounded-xl bg-popover p-1.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-top-right"
                     role="menu"
                   >
                     <div
@@ -397,7 +397,7 @@ function PlacedPopover({
   return (
     <div
       ref={menuRef}
-      className={`${className} ${dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}
+      className={`${className} ${dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5"} ui-pop-fade`}
       role="dialog"
       {...rest}
     >

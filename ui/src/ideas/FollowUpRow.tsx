@@ -165,7 +165,7 @@ export function FollowUpRow({
           {menuOpen && (
             <div
               role="menu"
-              className="absolute left-0 top-full z-40 mt-1 w-[200px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)]"
+              className="absolute left-0 top-full z-40 mt-1 w-[200px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-top-left"
             >
               {dueAhead !== null &&
                 offsets.map((days) => (

@@ -66,7 +66,7 @@ export function ModelPicker({
         <div
           role="menu"
           aria-label={t("composer.models")}
-          className="ui-sidebar-text absolute bottom-full right-0 z-30 mb-2 w-[264px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)]"
+          className="ui-sidebar-text absolute bottom-full right-0 z-30 mb-2 w-[264px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-bottom-right"
         >
           {slots.map((slot) => (
             <button

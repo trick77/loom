@@ -127,7 +127,7 @@ export function ProjectsPage({
               {sortOpen && (
                 <div
                   aria-label={t("projects.page.sortOptionsLabel")}
-                  className="ui-sidebar-text absolute right-0 top-full z-20 mt-1 w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)]"
+                  className="ui-sidebar-text absolute right-0 top-full z-20 mt-1 w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-top-right"
                   role="menu"
                 >
                   {(["recent", "edited", "created"] as const).map((option) => (

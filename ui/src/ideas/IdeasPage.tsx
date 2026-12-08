@@ -524,7 +524,7 @@ function IdeaMenu({
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
-  const { menuRef, verticalClass } = useMenuPlacement();
+  const { menuRef, dropUp, verticalClass } = useMenuPlacement();
   useOutsideRefPointerDown(open, ref, () => onOpenChange(false));
   useEscapeKey(() => onOpenChange(false), { active: open });
   const item = (
@@ -561,7 +561,7 @@ function IdeaMenu({
         <div
           ref={menuRef}
           role="menu"
-          className={`ui-sidebar-text absolute right-0 z-20 w-[176px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${verticalClass}`}
+          className={`ui-sidebar-text absolute right-0 z-20 w-[176px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${verticalClass} ${dropUp ? "origin-bottom-right" : "origin-top-right"} ui-pop-in`}
         >
           {item(t(done ? "ideas.reopen" : "ideas.done"), "check", onDone)}
           {item(t("ideas.edit"), "edit", onEdit)}

@@ -195,6 +195,10 @@ html {
 :root {
   --ui-sidebar-pref: 362px;
   --ui-sidebar-w: clamp(280px, var(--ui-sidebar-pref), min(520px, 40vw));
+  /* Enter effects. Not named --ease-out: that would shadow Tailwind's token. */
+  --ui-dur-fast: 0.2s;
+  --ui-dur: 0.24s;
+  --ui-ease-settle: cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
 /* The shell grid animates its columns so the collapse toggle glides. During a
@@ -1513,6 +1517,29 @@ a.ui-activity-tool-url:hover {
 @media (prefers-reduced-motion: reduce) {
   .ui-drawer,
   .ui-drawer-backdrop {
+    animation: none;
+  }
+}
+
+/* A menu or popover opening: it fades, and grows from the side it opens from
+   (the site sets transform-origin). No fill mode: nothing stays a stacking
+   context once it ended. */
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.ui-pop-in {
+  animation: ui-pop-in var(--ui-dur-fast) var(--ui-ease-settle);
+}
+/* A surface whose side is not known when it mounts only fades. */
+.ui-pop-fade {
+  animation: ui-fade-in var(--ui-dur-fast) var(--ui-ease-settle);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-pop-in,
+  .ui-pop-fade {
     animation: none;
   }
 }

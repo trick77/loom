@@ -138,7 +138,7 @@ export function ScheduleMenu({
       {open && (
         <div
           role="menu"
-          className="ui-sidebar-text absolute right-0 top-full z-20 mt-1 w-[200px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)]"
+          className="ui-sidebar-text absolute right-0 top-full z-20 mt-1 w-[200px] rounded-[10px] border border-[#454540] bg-[#363632] p-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-top-right"
         >
           {item(t("schedules.runNow"), "play", onRunNow)}
           {item(t("schedules.edit"), "edit", onEdit)}

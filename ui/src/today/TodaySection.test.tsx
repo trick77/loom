@@ -274,6 +274,7 @@ test("the place chip explains the memory; without locating, the chat changes it"
   const dialog = screen.getByRole("dialog", {
     name: "Location for weather and sun",
   });
+  expect(dialog).toHaveClass("ui-pop-in", "origin-top-right");
   expect(dialog).toHaveTextContent(
     "Known location from your memories: Zürich.",
   );

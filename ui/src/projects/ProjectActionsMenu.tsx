@@ -28,12 +28,12 @@ export function ProjectActionsMenu({
   onDelete(project: Project): void;
 }) {
   const { t } = useTranslation();
-  const { menuRef, verticalClass } = useMenuPlacement();
+  const { menuRef, dropUp, verticalClass } = useMenuPlacement();
   return (
     <div
       ref={menuRef}
       aria-label={t("projects.actions.menuLabel")}
-      className={`ui-sidebar-text absolute z-20 ${verticalClass} w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className}`}
+      className={`ui-sidebar-text absolute z-20 ${dropUp ? "origin-bottom" : "origin-top"} ${verticalClass} w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className} ui-pop-in`}
       role="menu"
     >
       <button
