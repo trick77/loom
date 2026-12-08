@@ -392,7 +392,7 @@ export const Sidebar = memo(function Sidebar({
             </div>
             {!railCollapsed && (
               <div className="min-w-0 flex-1 text-left">
-                <div className="truncate text-[#c7c5bd]">{displayName}</div>
+                <div className="truncate text-ink-bright">{displayName}</div>
                 <div className="truncate font-normal text-[#8f8b82]">
                   {roleLabel(user.role)}
                 </div>
