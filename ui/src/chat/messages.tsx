@@ -566,7 +566,7 @@ function PlainCodeBlock({
         title={copied ? t("messages.copied") : t("messages.copyCode")}
       >
         {copied ? (
-          <CheckIcon className="h-4 w-4" />
+          <CheckIcon className="ui-swap-in h-4 w-4" />
         ) : (
           <Icon name="copy" size="1rem" />
         )}
@@ -866,7 +866,7 @@ function MessageActions({
       aria-label={copyState === "failed" ? t("messages.copyFailed") : copyLabel}
     >
       {copied ? (
-        <CheckIcon className="h-[1rem] w-[1rem]" />
+        <CheckIcon className="ui-swap-in h-[1rem] w-[1rem]" />
       ) : (
         <Icon name="copy" size="1rem" />
       )}

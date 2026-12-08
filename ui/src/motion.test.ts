@@ -9,6 +9,7 @@ const ENTER_CLASSES = [
   "ui-pop-fade",
   "ui-scrim-in",
   "ui-dialog-in",
+  "ui-swap-in",
 ];
 
 const css = readFileSync("src/index.css", "utf8");

@@ -108,14 +108,15 @@ describe("SharedChatsPanel", () => {
     vi.spyOn(api, "getMyShares").mockResolvedValue([active]);
     render(<SharedChatsPanel />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    const button = await screen.findByRole("button", { name: "Copy link" });
+    expect(button.querySelector(".ui-swap-in")).toBeNull();
+    fireEvent.click(button);
 
     expect(writeText).toHaveBeenCalledWith(
       `${window.location.origin}/share/tok1`,
     );
-    expect(
-      await screen.findByRole("button", { name: "Copied" }),
-    ).toBeInTheDocument();
+    const copied = await screen.findByRole("button", { name: "Copied" });
+    expect(copied.querySelector(".ui-swap-in")).not.toBeNull();
   });
 
   it("reports a clipboard failure instead of claiming success", async () => {

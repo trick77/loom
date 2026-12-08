@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { Message } from "../api";
@@ -527,6 +533,28 @@ test("the copied indicator's timer is cleared on unmount", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("the copy confirmation fades in only while it shows", async () => {
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    configurable: true,
+  });
+  render(
+    <MessageBubble
+      message={assistantMessage()}
+      retryMessage={null}
+      onRetry={vi.fn()}
+    />,
+  );
+
+  const button = screen.getByRole("button", { name: "Copy response" });
+  expect(button.querySelector(".ui-swap-in")).toBeNull();
+  fireEvent.click(button);
+
+  await waitFor(() =>
+    expect(button.querySelector(".ui-swap-in")).not.toBeNull(),
+  );
 });
 
 const LONG_URL =

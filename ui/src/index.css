@@ -1577,11 +1577,17 @@ a.ui-activity-tool-url:hover {
 .ui-dialog-in {
   animation: ui-dialog-in var(--ui-dur-fast) var(--ui-ease-settle);
 }
+/* A copy button's confirmation. Only the copied state carries it: an idle
+   icon or label never fades in on mount. */
+.ui-swap-in {
+  animation: ui-fade-in var(--ui-dur-fast) var(--ui-ease-settle);
+}
 @media (prefers-reduced-motion: reduce) {
   .ui-pop-in,
   .ui-pop-fade,
   .ui-scrim-in,
-  .ui-dialog-in {
+  .ui-dialog-in,
+  .ui-swap-in {
     animation: none;
   }
 }

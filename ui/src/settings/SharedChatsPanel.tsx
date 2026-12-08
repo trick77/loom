@@ -90,9 +90,11 @@ export function SharedChatsPanel() {
                 className="shrink-0 rounded-md border border-[#3a3a36] px-2.5 py-1 text-xs text-[#d5d2c9] transition-colors hover:bg-[#2a2a28]"
                 onClick={() => void copy(item)}
               >
-                {copiedId === item.shareId
-                  ? t("settings.copied")
-                  : t("settings.copyLink")}
+                {copiedId === item.shareId ? (
+                  <span className="ui-swap-in">{t("settings.copied")}</span>
+                ) : (
+                  t("settings.copyLink")
+                )}
               </button>
             )}
             {item.shared && (
