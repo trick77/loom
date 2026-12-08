@@ -620,9 +620,11 @@ test("unread runs open their thread or are marked read", () => {
   );
   // The text opens the thread; no separate link.
   expect(within(news).queryByRole("button", { name: /Open/ })).toBeNull();
-  fireEvent.click(
-    within(cards[0]).getByRole("button", { name: "Tech briefing" }),
-  );
+  const title = within(cards[0]).getByRole("button", { name: "Tech briefing" });
+  // Its ::after stretches over the card; a filter while pressed would shrink
+  // that hit area onto the title.
+  expect(title).toHaveClass("active:filter-none");
+  fireEvent.click(title);
   expect(handlers.onOpenThread).toHaveBeenCalledWith("th1");
   fireEvent.click(
     within(cards[1]).getByRole("button", { name: "Mark as read" }),
