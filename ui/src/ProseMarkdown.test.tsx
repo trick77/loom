@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { ProseMarkdown } from "./chat/messages";
 
@@ -23,12 +23,19 @@ test("copies the code text to the clipboard and shows feedback", async () => {
   vi.stubGlobal("navigator", { clipboard: { writeText } });
 
   render(<ProseMarkdown>{codeSample}</ProseMarkdown>);
-  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+  const button = screen.getByRole("button", { name: "Copy code" });
+  expect(button.querySelector(".ui-swap-in")).toBeNull();
+
+  fireEvent.click(button);
 
   expect(writeText).toHaveBeenCalledWith("const answer = 42;\n");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument(),
-  );
+  expect(
+    (
+      await screen.findByRole("button", {
+        name: "Copied",
+      })
+    ).querySelector(".ui-swap-in"),
+  ).not.toBeNull();
 
   vi.unstubAllGlobals();
 });

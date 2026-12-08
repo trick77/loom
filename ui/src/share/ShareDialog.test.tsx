@@ -144,12 +144,13 @@ describe("ShareDialog", () => {
     const expected = `${window.location.origin}/share/tok123`;
     expect(screen.getByTitle(expected)).toHaveTextContent(expected);
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    const button = screen.getByRole("button", { name: "Copy link" });
+    expect(button.querySelector(".ui-swap-in")).toBeNull();
+    fireEvent.click(button);
 
     expect(writeText).toHaveBeenCalledWith(expected);
-    expect(
-      await screen.findByRole("button", { name: "Copied" }),
-    ).toBeInTheDocument();
+    const copied = await screen.findByRole("button", { name: "Copied" });
+    expect(copied.querySelector(".ui-swap-in")).not.toBeNull();
   });
 
   it("keeps an already-absolute share URL untouched and reports copy failures", async () => {

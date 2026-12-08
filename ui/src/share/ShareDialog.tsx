@@ -180,7 +180,11 @@ export function ShareDialog({
               disabled={busy}
               onClick={() => void copyLink()}
             >
-              {copied ? t("share.copied") : t("share.copyLink")}
+              {copied ? (
+                <span className="ui-swap-in">{t("share.copied")}</span>
+              ) : (
+                t("share.copyLink")
+              )}
             </button>
           </div>
         )}
