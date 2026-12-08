@@ -142,6 +142,7 @@ export function UserMenu({
         flyoutPos &&
         createPortal(
           <div
+            data-account-menu=""
             className={`fixed z-[100] ${panelClass} ui-pop-fade`}
             style={{ top: flyoutPos.top, left: flyoutPos.left }}
             role="menu"
