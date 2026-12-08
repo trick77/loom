@@ -126,6 +126,8 @@ export function AnchoredMenu({
   );
 }
 
+// The thread header offsets this menu by its own width (ThreadPanel's
+// `left-[max(0px,calc(100%-168px))]`): change both numbers together.
 function PlacedMenu({
   label,
   className,

@@ -2047,6 +2047,14 @@ test("active chat header chevron opens the shared chat actions menu", async () =
   );
 
   const menu = await screen.findByRole("menu", { name: "Thread actions" });
+  // Right edge under the chevron, never left of the title's start: the offset
+  // has to be the menu's own width, else a narrow title clips it.
+  const menuWidth = [...menu.classList]
+    .map((name) => /^w-\[(\d+)px\]$/.exec(name)?.[1])
+    .find((px) => px !== undefined);
+  expect(menuWidth).toBeDefined();
+  expect(menu).toHaveClass(`left-[max(0px,calc(100%-${menuWidth}px))]`);
+  expect(menu).not.toHaveClass("right-0");
   expect(
     within(menu).getByRole("menuitem", { name: /^Star$/ }),
   ).toBeInTheDocument();

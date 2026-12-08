@@ -662,7 +662,11 @@ export function ThreadPanel({
               <ThreadActionsMenu
                 menuKey={headerMenuKey}
                 thread={thread}
-                className="right-0"
+                // Right edge under the chevron, but never left of the title:
+                // under a title narrower than the menu it would be clipped.
+                // The 168px is PlacedMenu's width in ThreadActionsMenu.tsx;
+                // App.test.tsx holds the two together.
+                className="left-[max(0px,calc(100%-168px))]"
                 onDelete={onDeleteThread}
                 onRename={onRenameThread}
                 onShare={() => {
