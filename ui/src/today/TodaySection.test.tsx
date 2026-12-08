@@ -49,6 +49,86 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "geolocation");
 });
 
+// jsdom lays nothing out: the tests below fake the chip's rect, the popover's
+// width and the viewport, and put the originals back for every other test.
+const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetWidth",
+);
+const boundingRectDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "getBoundingClientRect",
+);
+const clientWidthDescriptor = Object.getOwnPropertyDescriptor(
+  document.documentElement,
+  "clientWidth",
+);
+
+function restoreProperty(
+  target: object,
+  key: string,
+  descriptor: PropertyDescriptor | undefined,
+) {
+  if (descriptor !== undefined) Object.defineProperty(target, key, descriptor);
+  else Reflect.deleteProperty(target, key);
+}
+
+afterEach(() => {
+  restoreProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
+  restoreProperty(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+    boundingRectDescriptor,
+  );
+  restoreProperty(
+    document.documentElement,
+    "clientWidth",
+    clientWidthDescriptor,
+  );
+});
+
+// stubLayout gives the chip its rect, the popover its width and the page its
+// viewport; the returned width can change to play a resize.
+function stubLayout(
+  anchor: HTMLElement,
+  layout: {
+    left: number;
+    width: number;
+    popoverWidth: number;
+    viewport: number;
+  },
+) {
+  const view = { width: layout.viewport };
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute("role") === "dialog" ? layout.popoverWidth : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value(this: HTMLElement) {
+      const known = this === anchor;
+      return {
+        bottom: 0,
+        height: 0,
+        left: known ? layout.left : 0,
+        right: known ? layout.left + layout.width : 0,
+        top: 0,
+        width: known ? layout.width : 0,
+        x: known ? layout.left : 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    },
+  });
+  Object.defineProperty(document.documentElement, "clientWidth", {
+    configurable: true,
+    get: () => view.width,
+  });
+  return view;
+}
+
 const askOnly = {
   weather: null,
   sun: null,
@@ -283,6 +363,152 @@ test("the place chip explains the memory; without locating, the chat changes it"
   expect(within(dialog).queryAllByRole("button")).toHaveLength(0);
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+// The compact chip on the sun line: its popover must not leave a phone's
+// viewport.
+const compactToday = { weather: null, runs: [] };
+
+function openCompactChip(layout: {
+  left: number;
+  width: number;
+  popoverWidth: number;
+  viewport: number;
+}) {
+  show(compactToday);
+  const chip = screen.getByRole("button", { name: "Zürich" });
+  const view = stubLayout(chip.parentElement!, layout);
+  fireEvent.click(chip);
+  return {
+    dialog: screen.getByRole("dialog", {
+      name: "Location for weather and sun",
+    }),
+    view,
+  };
+}
+
+test("at the right end of a phone the compact popover moves left just enough", () => {
+  // Centered it would start at 170, its right edge 116px past the allowed
+  // 374; the rightmost allowed left edge is 390 - 16 - 320 = 54. The box
+  // moves by -116, and its origin follows so it unfolds under the chip.
+  const { dialog } = openCompactChip({
+    left: 290,
+    width: 80,
+    popoverWidth: 320,
+    viewport: 390,
+  });
+  expect(dialog.style.marginLeft).toBe("-116px");
+  expect(dialog.style.marginRight).toBe("");
+  // jsdom serializes the double minus of the negative shift as a plus.
+  expect(dialog.style.transformOrigin).toBe("calc(50% + 116px) top");
+});
+
+test("near the left edge the compact popover moves right to the margin", () => {
+  // Centered it would start at -116; the leftmost allowed left edge is 16.
+  const { dialog } = openCompactChip({
+    left: 4,
+    width: 80,
+    popoverWidth: 320,
+    viewport: 390,
+  });
+  expect(dialog.style.marginLeft).toBe("132px");
+});
+
+test("mid-screen on a wide page the compact popover stays centered", () => {
+  const { dialog } = openCompactChip({
+    left: 600,
+    width: 80,
+    popoverWidth: 320,
+    viewport: 1440,
+  });
+  expect(dialog.style.marginLeft).toBe("");
+});
+
+test("a resize recomputes the compact popover's margin", async () => {
+  const { dialog, view } = openCompactChip({
+    left: 600,
+    width: 80,
+    popoverWidth: 320,
+    viewport: 1440,
+  });
+  expect(dialog.style.marginLeft).toBe("");
+  // Same chip, a phone: the rightmost allowed left edge is 54 now.
+  view.width = 390;
+  fireEvent.resize(window);
+  await waitFor(() => expect(dialog.style.marginLeft).toBe("-426px"));
+});
+
+test("a reload that moves the compact chip re-places its popover", async () => {
+  const layout = { left: 130, width: 80, popoverWidth: 320, viewport: 390 };
+  const { rerender } = render(
+    <TodaySection today={todayFixture(compactToday)} {...handlers} />,
+  );
+  const chip = screen.getByRole("button", { name: "Zürich" });
+  stubLayout(chip.parentElement!, layout);
+  fireEvent.click(chip);
+  const dialog = screen.getByRole("dialog", {
+    name: "Location for weather and sun",
+  });
+  // Centered it would start at 10: a small nudge right to the margin.
+  expect(dialog.style.marginLeft).toBe("6px");
+  // A reload brings a longer place: the chip moves left in its line, and the
+  // shift follows without a resize.
+  layout.left = 4;
+  rerender(
+    <TodaySection
+      today={todayFixture({
+        ...compactToday,
+        location: {
+          name: "Zürich, Kreis 4",
+          country: "Switzerland",
+          kind: "home",
+        },
+      })}
+      {...handlers}
+    />,
+  );
+  await waitFor(() => expect(dialog.style.marginLeft).toBe("132px"));
+  expect(dialog.style.transformOrigin).toBe("calc(50% - 132px) top");
+});
+
+// The header chip in the weather heading: the same clamp, flush right.
+test("a header chip wrapped to the left of a narrow page keeps its popover inside", () => {
+  show();
+  const chip = screen.getByRole("button", { name: "Zürich" });
+  stubLayout(chip.parentElement!, {
+    left: 16,
+    width: 80,
+    popoverWidth: 288,
+    viewport: 320,
+  });
+  fireEvent.click(chip);
+  const dialog = screen.getByRole("dialog", {
+    name: "Location for weather and sun",
+  });
+  // Right-aligned it would start at 96 - 288 = -192; the leftmost allowed is
+  // 16, so it moves 208 right. A negative right margin moves the box.
+  expect(dialog.style.marginRight).toBe("-208px");
+  expect(dialog.style.marginLeft).toBe("");
+  expect(dialog.style.transformOrigin).toBe("calc(100% - 208px) top");
+});
+
+test("at the right of a wide page the header popover needs no shift", () => {
+  show();
+  const chip = screen.getByRole("button", { name: "Zürich" });
+  stubLayout(chip.parentElement!, {
+    left: 1200,
+    width: 80,
+    popoverWidth: 288,
+    viewport: 1440,
+  });
+  fireEvent.click(chip);
+  const dialog = screen.getByRole("dialog", {
+    name: "Location for weather and sun",
+  });
+  expect(dialog).toHaveClass("origin-top-right");
+  expect(dialog.style.marginRight).toBe("");
+  expect(dialog.style.marginLeft).toBe("");
+  expect(dialog.style.transformOrigin).toBe("");
 });
 
 test("a place from memory gives way to the current location, without chat", async () => {
