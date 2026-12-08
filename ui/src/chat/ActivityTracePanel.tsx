@@ -222,7 +222,7 @@ function CodeRunDetails({
               : t("activityTrace.showCode")}
           </button>
           {showCode && (
-            <div className="ui-activity-code">
+            <div className="ui-activity-code ui-disclose-in">
               <Markdown rehypePlugins={codeRehypePlugins}>
                 {fencedPython(code)}
               </Markdown>

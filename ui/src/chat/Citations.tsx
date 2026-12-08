@@ -311,7 +311,10 @@ export function MessageCitations({
         })}
       </div>
       {open !== null && (
-        <div className="rounded-ui border border-[#4b4a46] bg-[#222220] px-3 py-2 text-[#c8c4ba]">
+        <div
+          key={open.filename}
+          className="rounded-ui border border-[#4b4a46] bg-[#222220] px-3 py-2 text-[#c8c4ba] ui-disclose-in"
+        >
           <div className="mb-1 flex items-center justify-between">
             <span className="truncate text-[#e8e4da]">{open.filename}</span>
             <span className="text-[#858178]">

@@ -10,6 +10,7 @@ const ENTER_CLASSES = [
   "ui-scrim-in",
   "ui-dialog-in",
   "ui-swap-in",
+  "ui-disclose-in",
 ];
 
 const css = readFileSync("src/index.css", "utf8");
@@ -71,6 +72,20 @@ describe("enter effects", () => {
     expect(keyframes[0]).not.toMatch(/opacity\s*:/);
     for (const body of [...keyframes, ...ruleBodies(".ui-dialog-in")]) {
       expect(body).not.toMatch(/opacity\s*:/);
+      expect(body).not.toMatch(/\b(forwards|both)\b/);
+    }
+  });
+
+  it("settles an opened disclosure with opacity and transform only, without a fill mode", () => {
+    const keyframes = blockBodies(css, /@keyframes\s+ui-disclose-in\s*\{/g);
+    expect(keyframes).toHaveLength(1);
+    // A height or margin here would animate the transcript's layout, not just
+    // the revealed box.
+    const declared = [...keyframes[0].matchAll(/([\w-]+)\s*:/g)].map(
+      ([, property]) => property,
+    );
+    expect(declared).toEqual(["opacity", "transform"]);
+    for (const body of [...keyframes, ...ruleBodies(".ui-disclose-in")]) {
       expect(body).not.toMatch(/\b(forwards|both)\b/);
     }
   });

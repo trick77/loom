@@ -273,6 +273,51 @@ describe("MessageCitations", () => {
     expect(screen.queryByText("Retention is 45 days.")).not.toBeInTheDocument();
   });
 
+  it("renders a fresh settling panel when another document is opened", () => {
+    const docs: Citation[] = [
+      {
+        documentId: "d1",
+        filename: "runbook.md",
+        snippet: "Retention is 45 days.",
+        score: 1,
+        index: 1,
+      },
+      {
+        documentId: "d2",
+        filename: "handbook.md",
+        snippet: "Escalations go to on-call.",
+        score: 0.8,
+        index: 2,
+      },
+    ];
+    render(
+      <MessageCitations
+        citations={docs}
+        display={
+          new Map([
+            [1, 1],
+            [2, 2],
+          ])
+        }
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /runbook\.md/ }));
+    const first = screen
+      .getByText("Retention is 45 days.")
+      .closest(".ui-disclose-in");
+    expect(first).toHaveClass("ui-disclose-in");
+
+    fireEvent.click(screen.getByRole("button", { name: /handbook\.md/ }));
+    const second = screen
+      .getByText("Escalations go to on-call.")
+      .closest(".ui-disclose-in");
+    expect(second).toHaveClass("ui-disclose-in");
+    // A switch between documents must remount the panel, so the new content
+    // settles in instead of swapping silently inside a settled box.
+    expect(second).not.toBe(first);
+  });
+
   it("omits the number on a document that was not cited", () => {
     const doc: Citation = {
       documentId: "d1",

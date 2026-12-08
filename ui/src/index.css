@@ -1582,12 +1582,24 @@ a.ui-activity-tool-url:hover {
 .ui-swap-in {
   animation: ui-fade-in var(--ui-dur-fast) var(--ui-ease-settle);
 }
+/* The content of an opened disclosure settles in. Opacity and transform
+   only: the height around it never moves. */
+@keyframes ui-disclose-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.ui-disclose-in {
+  animation: ui-disclose-in var(--ui-dur) var(--ui-ease-settle);
+}
 @media (prefers-reduced-motion: reduce) {
   .ui-pop-in,
   .ui-pop-fade,
   .ui-scrim-in,
   .ui-dialog-in,
-  .ui-swap-in {
+  .ui-swap-in,
+  .ui-disclose-in {
     animation: none;
   }
 }
