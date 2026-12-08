@@ -856,11 +856,11 @@ test("a PDF row previews on click, also on empty row space", async () => {
     .closest("li")
     ?.querySelector(".ui-artifacts-row-surface");
   fireEvent.click(rowSurface!);
-  expect(
-    await screen.findByRole("dialog", {
-      name: "Preview quarterly-board-update.pdf",
-    }),
-  ).toBeInTheDocument();
+  const pdfDialog = await screen.findByRole("dialog", {
+    name: "Preview quarterly-board-update.pdf",
+  });
+  expect(pdfDialog).toHaveClass("ui-scrim-in");
+  expect(pdfDialog.querySelector(".ui-dialog-in")).toBeNull();
   // The preview is rendered from the fetched blob, not the attachment-disposition URL.
   await waitFor(() => {
     expect(downloadArtifactMock).toHaveBeenCalledWith(

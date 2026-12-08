@@ -31,10 +31,10 @@ export function ProjectPickerDialog({
       : t("projects.picker.selectedCount", { count: threads.length });
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px] ui-scrim-in">
       <section
         aria-label={title}
-        className="w-full max-w-[460px] rounded-[10px] border border-[#55524b] bg-[#383834] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+        className="w-full max-w-[460px] rounded-[10px] border border-[#55524b] bg-[#383834] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ui-dialog-in"
         role="dialog"
       >
         <div className="flex items-center justify-between gap-4">

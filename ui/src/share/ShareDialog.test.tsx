@@ -36,6 +36,9 @@ describe("ShareDialog", () => {
     expect(
       screen.getByRole("heading", { name: "Share chat" }),
     ).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Share chat" });
+    expect(dialog).toHaveClass("ui-scrim-in");
+    expect(dialog.firstElementChild).toHaveClass("ui-dialog-in");
     expect(
       screen.getByText("Only messages up to this point will be shared."),
     ).toBeInTheDocument();

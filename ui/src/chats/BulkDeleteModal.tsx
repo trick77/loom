@@ -23,7 +23,7 @@ export function BulkDeleteModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px] md:pr-4 md:pl-[378px]"
+      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px] md:pr-4 md:pl-[378px] ui-scrim-in"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
       }}
@@ -31,7 +31,7 @@ export function BulkDeleteModal({
       <div
         aria-modal="true"
         role="dialog"
-        className="w-full max-w-[390px] rounded-xl border border-[#4b4a46] bg-[#2a2a28] p-[18px] shadow-[0_28px_70px_rgba(0,0,0,0.55)]"
+        className="w-full max-w-[390px] rounded-xl border border-[#4b4a46] bg-[#2a2a28] p-[18px] shadow-[0_28px_70px_rgba(0,0,0,0.55)] ui-dialog-in"
       >
         <h2 className="font-sans text-[22px] font-semibold leading-7 text-[#f3f0e8]">
           {t("chats.bulkDelete.title", { count })}

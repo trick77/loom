@@ -86,14 +86,14 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4 backdrop-blur-[2px] ui-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-label={t("settings.title")}
       onClick={onClose}
     >
       <div
-        className="flex h-[560px] w-full max-w-[960px] overflow-hidden rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_24px_60px_rgba(0,0,0,0.5)]"
+        className="flex h-[560px] w-full max-w-[960px] overflow-hidden rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_24px_60px_rgba(0,0,0,0.5)] ui-dialog-in"
         onClick={(event) => event.stopPropagation()}
       >
         <nav className="w-[220px] shrink-0 border-r border-[#343432] bg-[#21211f] p-3">

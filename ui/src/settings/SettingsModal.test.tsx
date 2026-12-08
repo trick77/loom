@@ -17,6 +17,9 @@ describe("SettingsModal", () => {
     render(<SettingsModal onClose={() => {}} appleMusic={false} />);
 
     expect(screen.getByRole("button", { name: "Usage" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(dialog).toHaveClass("ui-scrim-in");
+    expect(dialog.firstElementChild).toHaveClass("ui-dialog-in");
     expect(
       screen.queryByRole("button", { name: "Apple Music" }),
     ).not.toBeInTheDocument();

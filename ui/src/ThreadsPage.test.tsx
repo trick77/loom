@@ -335,6 +335,8 @@ test("bulk delete confirms then calls the API with the selected ids", async () =
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
   const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveClass("ui-dialog-in");
+  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
   await waitFor(() => {

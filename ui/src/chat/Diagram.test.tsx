@@ -253,6 +253,8 @@ describe("the diagram card", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Flow diagram" });
     expect(dialog).toBeInTheDocument();
+    expect(dialog).not.toHaveClass("ui-dialog-in");
+    expect(screen.getByTestId("diagram-backdrop")).toHaveClass("ui-scrim-in");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

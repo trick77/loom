@@ -51,6 +51,9 @@ describe("SearchModal", () => {
     render(<SearchModal onClose={vi.fn()} onSelectThread={vi.fn()} />);
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("ui-dialog-in", "origin-top");
+    expect(dialog.parentElement).toHaveClass("ui-scrim-in");
     const input = screen.getByRole("textbox", { name: "Search chats" });
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute("placeholder", "Search chats…");

@@ -99,7 +99,7 @@ export function SearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] grid items-start justify-items-center bg-[rgba(0,0,0,0.5)] px-4 pt-[12vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] grid items-start justify-items-center bg-[rgba(0,0,0,0.5)] px-4 pt-[12vh] backdrop-blur-[2px] ui-scrim-in"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -108,7 +108,7 @@ export function SearchModal({
         aria-labelledby={titleID}
         aria-modal="true"
         role="dialog"
-        className="flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-[#4b4a46] bg-[#2a2a28] shadow-[0_28px_70px_rgba(0,0,0,0.55)]"
+        className="flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-[#4b4a46] bg-[#2a2a28] shadow-[0_28px_70px_rgba(0,0,0,0.55)] ui-dialog-in origin-top"
         onKeyDown={handleKeyDown}
       >
         <h2 id={titleID} className="sr-only">
