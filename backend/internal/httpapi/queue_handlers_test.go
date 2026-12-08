@@ -139,6 +139,26 @@ func TestQueueOnAnIdleThreadStartsATurn(t *testing.T) {
 	}
 }
 
+// The first reply reaching a run's thread through the queue names the thread
+// like one sent directly.
+func TestQueuedFirstReplyNamesARunThread(t *testing.T) {
+	deps, store := runThreadDeps(t, "Cinema scout", false)
+	srv := newAuthenticatedServer(t, deps)
+
+	if rec := queueRequest(t, srv, "will it rain?", "send-9"); rec.Code != http.StatusAccepted {
+		t.Fatalf("queue status = %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+	guard := waittest.Context(t)
+	waittest.For(t, "started turn finishing", func() bool {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/threads/thr_1/messages:attach", "").WithContext(guard))
+		return rec.Code == http.StatusNoContent
+	})
+	if store.Thread.Title != "Rain forecast" {
+		t.Fatalf("stored title = %q, want Rain forecast", store.Thread.Title)
+	}
+}
+
 func TestStopReturnsQueuedMessagesAndRunsNoFollowUp(t *testing.T) {
 	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"}}
 	llmClient := newGatedChatClient()

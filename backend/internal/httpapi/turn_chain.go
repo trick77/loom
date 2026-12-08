@@ -11,6 +11,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/turn"
 )
 
@@ -239,6 +240,28 @@ func (q queueInbox) Consume(ctx context.Context) ([]chat.Message, error) {
 	})
 }
 
+// needsTitle reports whether the turn answering userMessage should name
+// thread. A plain thread is named while it carries the title it was created
+// with. A scheduled run's thread is named by a reply while it still carries
+// its schedule's name. ctx must survive a canceled stream: the check runs
+// after the answer.
+func (c *turnChain) needsTitle(ctx context.Context, thread chat.Thread, userMessage chat.Message) bool {
+	if thread.ScheduleID == nil {
+		return turn.ShouldGenerateThreadTitle(thread.Title, chat.WithoutOutsideText(userMessage))
+	}
+	if c.s.schedules == nil {
+		return false
+	}
+	sch, err := c.s.schedules.GetSchedule(ctx, c.user.ID, *thread.ScheduleID)
+	if err != nil {
+		if !errors.Is(err, schedule.ErrNotFound) {
+			slog.Warn("schedule lookup for thread title failed", "thread_id", thread.ID, "err", err)
+		}
+		return false
+	}
+	return turn.ShouldNameRunThread(thread, sch.Name)
+}
+
 // runTurn answers one question into the hub, up to and including its
 // assistant_message (or its failure); the terminal event is the chain's.
 func (c *turnChain) runTurn(in turnInput) {
@@ -309,9 +332,7 @@ func (c *turnChain) runTurn(in turnInput) {
 	// never produce an answer use. Detached so a canceled or failed turn still
 	// names the thread.
 	titleThread := func(assistantMessage string) {
-		// A scheduled run's thread carries its schedule's name, which a
-		// follow-up may match by chance.
-		if thread.ScheduleID != nil || !turn.ShouldGenerateThreadTitle(thread.Title, chat.WithoutOutsideText(userMessage)) {
+		if !c.needsTitle(context.WithoutCancel(streamCtx), thread, userMessage) {
 			return
 		}
 		// The thread is being deleted, so there is nothing left to name: the title
