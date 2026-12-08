@@ -331,7 +331,7 @@ export function Composer({
           }}
         />
         {showSuggestions && (
-          <div className="absolute bottom-full left-3 z-10 mb-2 w-[280px] overflow-hidden rounded-xl border border-[#4b4a46] bg-[#2f2f2c] py-1 shadow-[0_14px_28px_rgba(0,0,0,0.32)]">
+          <div className="absolute bottom-full left-3 z-10 mb-2 w-[280px] overflow-hidden rounded-xl border border-[#4b4a46] bg-[#2f2f2c] py-1 shadow-[0_14px_28px_rgba(0,0,0,0.32)] ui-pop-in origin-bottom-left">
             {suggestions.map((command, index) => (
               <button
                 key={command.name}

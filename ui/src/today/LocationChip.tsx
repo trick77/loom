@@ -109,8 +109,10 @@ export function LocationChip({
           className={`absolute top-[38px] z-10 flex ${
             // The compact chip sits mid-line, on a phone mid-screen: centered
             // under it the popover fits; the header chip sits at the right.
-            compact ? "left-1/2 -translate-x-1/2" : "right-0"
-          } w-[min(320px,calc(100vw-32px))] flex-col gap-2.5 rounded-2xl border border-[rgba(226,225,218,0.15)] bg-active p-4 text-sm text-ink-warm shadow-[0_12px_32px_rgba(0,0,0,0.4)]`}
+            compact
+              ? "left-1/2 -translate-x-1/2 origin-top"
+              : "right-0 origin-top-right"
+          } w-[min(320px,calc(100vw-32px))] flex-col gap-2.5 rounded-2xl border border-[rgba(226,225,218,0.15)] bg-active p-4 text-sm text-ink-warm shadow-[0_12px_32px_rgba(0,0,0,0.4)] ui-pop-in`}
           id={dialogId}
           role="dialog"
         >

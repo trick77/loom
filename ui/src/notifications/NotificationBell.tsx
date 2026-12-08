@@ -316,7 +316,7 @@ export function NotificationBell({
             role="dialog"
             aria-label={t("notifications.title")}
             style={n.panelStyle}
-            className="fixed z-50 w-[400px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl border border-[#454540] bg-[#363632] font-sans text-[14px] shadow-[0_24px_48px_rgba(0,0,0,0.5)]"
+            className="fixed z-50 w-[400px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl border border-[#454540] bg-[#363632] font-sans text-[14px] shadow-[0_24px_48px_rgba(0,0,0,0.5)] ui-pop-in origin-top-left"
           >
             <div className="flex items-center justify-between px-3.5 pb-2 pt-3">
               <span className="text-[15px] font-medium text-[#f4f0e8]">

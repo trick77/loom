@@ -1,9 +1,40 @@
 import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { ThreadActionsMenu } from "./ThreadActionsMenu";
 import type { Thread } from "./api";
+
+const offsetParentDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetParent",
+);
+const offsetHeightDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetHeight",
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (offsetParentDescriptor !== undefined) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetParent",
+      offsetParentDescriptor,
+    );
+  } else {
+    delete (HTMLElement.prototype as { offsetParent?: unknown }).offsetParent;
+  }
+  if (offsetHeightDescriptor !== undefined) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetHeight",
+      offsetHeightDescriptor,
+    );
+  } else {
+    delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+  }
+});
 
 function threadFixture(): Thread {
   return {
@@ -204,6 +235,8 @@ test("with an anchor it is portalled to the body, fixed above the drawer", () =>
   expect(screen.getByTestId("row")).not.toContainElement(menu);
   expect(menu).toHaveClass("ui-sidebar-text", "fixed", "z-[55]", "w-[168px]");
   expect(menu).not.toHaveClass("absolute");
+  expect(menu).toHaveClass("ui-pop-fade");
+  expect(menu).not.toHaveClass("ui-pop-in");
   expect(menu.style.position).toBe("fixed");
   expect(menuRef.current).toBe(menu);
   screen.getByRole("menuitem", { name: "Rename" }).click();
@@ -226,4 +259,51 @@ test("without an anchor it stays absolutely placed in its parent", () => {
   const menu = screen.getByRole("menu", { name: "Thread actions" });
   expect(screen.getByTestId("row")).toContainElement(menu);
   expect(menu).toHaveClass("absolute", "z-20", "right-0");
+  expect(menu).toHaveClass("ui-pop-in", "origin-top");
+  expect(menu).not.toHaveClass("ui-pop-fade");
+});
+
+test("grows from the bottom when placement drops the menu up", () => {
+  vi.spyOn(window, "innerHeight", "get").mockReturnValue(480);
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.parentElement;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get() {
+      return 268;
+    },
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function () {
+      return {
+        top: 260,
+        bottom: 288,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: 0,
+      } as DOMRect;
+    },
+  );
+
+  render(
+    <div data-testid="row">
+      <ThreadActionsMenu
+        menuKey="t1"
+        thread={threadFixture()}
+        onDelete={vi.fn()}
+        onRename={vi.fn()}
+        onStarChange={vi.fn()}
+      />
+    </div>,
+  );
+
+  expect(screen.getByRole("menu", { name: "Thread actions" })).toHaveClass(
+    "ui-pop-in",
+    "origin-bottom",
+  );
 });

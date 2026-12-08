@@ -86,7 +86,9 @@ export function UserMenu({
       aria-label={t("userMenu.label")}
       className={`absolute z-30 ${className}`}
     >
-      <div className={panelClass} role="menu">
+      {/* Fade only: the language flyout is placed from a row's rect in here,
+          and a panel still scaling in would hand it a scaled one. */}
+      <div className={`${panelClass} ui-pop-fade`} role="menu">
         <button
           className={`${menuItemClass} text-[#f3f0e8]`}
           role="menuitem"
@@ -140,7 +142,7 @@ export function UserMenu({
         flyoutPos &&
         createPortal(
           <div
-            className={`fixed z-[100] ${panelClass}`}
+            className={`fixed z-[100] ${panelClass} ui-pop-fade`}
             style={{ top: flyoutPos.top, left: flyoutPos.left }}
             role="menu"
             aria-label={t("userMenu.language")}

@@ -115,7 +115,7 @@ export function AnchoredMenu({
     <div
       ref={ref}
       aria-label={label}
-      className={`ui-sidebar-text fixed z-[55] ${widthClass} ${menuPanelClass}`}
+      className={`ui-sidebar-text fixed z-[55] ${widthClass} ${menuPanelClass} ui-pop-fade`}
       role="menu"
       style={style}
       onKeyDown={handleKeyDown}
@@ -135,12 +135,12 @@ function PlacedMenu({
   className: string;
   children: ReactNode;
 }) {
-  const { menuRef, verticalClass } = useMenuPlacement();
+  const { menuRef, dropUp, verticalClass } = useMenuPlacement();
   return (
     <div
       ref={menuRef}
       aria-label={label}
-      className={`ui-sidebar-text absolute z-20 ${verticalClass} w-[168px] ${menuPanelClass} ${className}`}
+      className={`ui-sidebar-text absolute z-20 ${dropUp ? "origin-bottom" : "origin-top"} ${verticalClass} w-[168px] ${menuPanelClass} ${className} ui-pop-in`}
       role="menu"
     >
       {children}

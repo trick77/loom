@@ -103,7 +103,7 @@ export function ArtifactActionsMenu({
     <div
       ref={menuRef}
       aria-label={t("artifacts.menuLabel")}
-      className={`ui-sidebar-text absolute right-3 ${dropUp ? "bottom-11" : "top-11"} z-20 w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className}`}
+      className={`ui-sidebar-text absolute right-3 ${dropUp ? "origin-bottom-right bottom-11" : "origin-top-right top-11"} z-20 w-[168px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ${className} ui-pop-in`}
       role="menu"
     >
       <button

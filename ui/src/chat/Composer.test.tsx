@@ -617,3 +617,22 @@ test("auto-grow keeps the composer's height while it measures", () => {
   expect(textarea.closest("form")?.style.minHeight).toBe("");
   expect(textarea.style.height).toBe("80px");
 });
+
+test("grows the slash suggestions from the composer's bottom-left", () => {
+  const { container } = render(
+    <Composer
+      variant="thread"
+      draft="/"
+      isSending={false}
+      placeholder="Write a message..."
+      onDraftChange={() => undefined}
+      onSend={() => undefined}
+      onStop={() => undefined}
+    />,
+  );
+
+  expect(screen.getByText("/mcp")).toBeInTheDocument();
+  expect(container.querySelector(".ui-pop-in")).toHaveClass(
+    "origin-bottom-left",
+  );
+});
