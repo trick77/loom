@@ -280,7 +280,7 @@ export function ScheduleEditDialog({
 
   return (
     <div
-      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(10,10,9,0.62)] px-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(10,10,9,0.62)] px-4 backdrop-blur-[2px] ui-scrim-in"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -293,7 +293,7 @@ export function ScheduleEditDialog({
             ? "schedules.form.titleNew"
             : "schedules.form.titleEdit",
         )}
-        className="max-h-[92svh] w-full max-w-[640px] overflow-y-auto rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_30px_70px_rgba(0,0,0,0.5)]"
+        className="max-h-[92svh] w-full max-w-[640px] overflow-y-auto rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_30px_70px_rgba(0,0,0,0.5)] ui-dialog-in"
       >
         <div className="flex items-center justify-between px-[22px] pb-1 pt-[18px]">
           <h2 className="font-serif text-[22px] font-medium leading-7 text-[#f4f0e8]">

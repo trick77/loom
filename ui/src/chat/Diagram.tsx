@@ -218,7 +218,7 @@ function DiagramShell({
   return (
     <div
       data-testid="diagram-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] backdrop-blur-[2px] sm:p-6 ui-scrim-in"
       onClick={onClose}
     >
       <div

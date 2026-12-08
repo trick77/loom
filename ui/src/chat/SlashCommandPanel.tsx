@@ -31,14 +31,14 @@ export function SlashCommandPanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4 backdrop-blur-[2px] ui-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-label={t(`slash.titles.${command}`)}
       onClick={onClose}
     >
       <div
-        className="flex max-h-[80vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_24px_60px_rgba(0,0,0,0.5)]"
+        className="flex max-h-[80vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl border border-[#343432] bg-[#262624] shadow-[0_24px_60px_rgba(0,0,0,0.5)] ui-dialog-in"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-none items-center justify-between border-b border-[#343432] px-5 py-3.5">

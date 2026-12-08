@@ -293,6 +293,8 @@ test("new idea needs a reason, then lands on top", async () => {
   await screen.findByText("Vibe Kanban");
   fireEvent.click(screen.getByRole("button", { name: "New idea" }));
   const dialog = screen.getByRole("dialog", { name: "New idea" });
+  expect(dialog).toHaveClass("ui-dialog-in");
+  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
   const save = within(dialog).getByRole("button", { name: "Save" });
   expect(save).toBeDisabled();
   fireEvent.change(within(dialog).getByLabelText("Title"), {

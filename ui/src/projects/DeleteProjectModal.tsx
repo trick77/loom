@@ -23,10 +23,10 @@ export function DeleteProjectModal({
   useEscapeKey(onCancel);
   const { t } = useTranslation();
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px] ui-scrim-in">
       <section
         aria-label={t("projects.deleteModal.label")}
-        className="w-full max-w-[460px] rounded-[10px] border border-[#55524b] bg-[#383834] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+        className="w-full max-w-[460px] rounded-[10px] border border-[#55524b] bg-[#383834] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ui-dialog-in"
         role="dialog"
       >
         <h2 className="font-sans text-[22px] font-semibold text-[#f4f0e8]">

@@ -108,7 +108,7 @@ export function IdeaEditDialog({
 
   return (
     <div
-      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(10,10,9,0.62)] px-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-40 grid place-items-center bg-[rgba(10,10,9,0.62)] px-4 backdrop-blur-[2px] ui-scrim-in"
       // Closes only on a click that also started on the backdrop: a text
       // selection dragged out of a field must not throw the draft away.
       onPointerDown={(event) => {
@@ -124,7 +124,7 @@ export function IdeaEditDialog({
         role="dialog"
         aria-modal="true"
         aria-label={heading}
-        className="max-h-[92svh] w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[#343432] bg-popover p-[18px] shadow-[0_30px_70px_rgba(0,0,0,0.5)]"
+        className="max-h-[92svh] w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[#343432] bg-popover p-[18px] shadow-[0_30px_70px_rgba(0,0,0,0.5)] ui-dialog-in"
         onSubmit={(event) => {
           event.preventDefault();
           void save();

@@ -1537,9 +1537,24 @@ a.ui-activity-tool-url:hover {
 .ui-pop-fade {
   animation: ui-fade-in var(--ui-dur-fast) var(--ui-ease-settle);
 }
+/* A dialog: the scrim fades, the box on it only grows. The box fades with
+   its scrim already; a fade of its own would square it. */
+.ui-scrim-in {
+  animation: ui-fade-in var(--ui-dur-fast) var(--ui-ease-settle);
+}
+@keyframes ui-dialog-in {
+  from {
+    transform: scale(0.96);
+  }
+}
+.ui-dialog-in {
+  animation: ui-dialog-in var(--ui-dur-fast) var(--ui-ease-settle);
+}
 @media (prefers-reduced-motion: reduce) {
   .ui-pop-in,
-  .ui-pop-fade {
+  .ui-pop-fade,
+  .ui-scrim-in,
+  .ui-dialog-in {
     animation: none;
   }
 }

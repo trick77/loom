@@ -195,9 +195,9 @@ test("run now, edit and delete", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
   expect(await screen.findByText(/Run started/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
-  expect(
-    await screen.findByRole("dialog", { name: "Edit schedule" }),
-  ).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Edit schedule" });
+  expect(dialog).toHaveClass("ui-dialog-in");
+  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);

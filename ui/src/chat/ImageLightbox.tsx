@@ -25,7 +25,7 @@ export function ImageLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-6 backdrop-blur-[2px] ui-scrim-in"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

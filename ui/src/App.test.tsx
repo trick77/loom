@@ -329,6 +329,42 @@ test("inactive sidebar project actions stay hidden until hover or keyboard focus
   expect(actionButton).toHaveClass("[@media(hover:none)]:visible");
 });
 
+test("project archive and delete dialogs fade their scrim and grow the box", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/me")
+        return Response.json({ id: "u1", username: "jan", role: "user" });
+      if (url === "/api/projects") return Response.json([projectFixture()]);
+      if (url === "/api/threads?limit=30")
+        return Response.json({ items: [], nextCursor: null });
+      throw new Error(`unexpected fetch ${url}`);
+    }),
+  );
+
+  render(<App />);
+
+  const openActions = await screen.findByRole("button", {
+    name: "Open project actions",
+  });
+  fireEvent.click(openActions);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  const archive = await screen.findByRole("dialog", {
+    name: "Archive project",
+  });
+  expect(archive).toHaveClass("ui-dialog-in");
+  expect(archive.parentElement).toHaveClass("ui-scrim-in");
+  fireEvent.click(within(archive).getByRole("button", { name: "Cancel" }));
+
+  fireEvent.click(openActions);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  const remove = await screen.findByRole("dialog", { name: "Delete project" });
+  expect(remove).toHaveClass("ui-dialog-in");
+  expect(remove.parentElement).toHaveClass("ui-scrim-in");
+});
+
 test("greets signed-in users with a night-appropriate greeting after 23:00", async () => {
   const realDate = Date;
   type DateArgs =
@@ -1171,11 +1207,10 @@ test("adds a single chat to a project from the chat actions menu", async () => {
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Add to project" }),
   );
-  fireEvent.click(
-    within(
-      await screen.findByRole("dialog", { name: "Add to project" }),
-    ).getByRole("button", { name: "Research" }),
-  );
+  const picker = await screen.findByRole("dialog", { name: "Add to project" });
+  expect(picker).toHaveClass("ui-dialog-in");
+  expect(picker.parentElement).toHaveClass("ui-scrim-in");
+  fireEvent.click(within(picker).getByRole("button", { name: "Research" }));
 
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
@@ -2301,9 +2336,11 @@ test("deletes the active chat from the sidebar menu after confirmation", async (
   );
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-  expect(
-    await screen.findByRole("dialog", { name: "Delete thread" }),
-  ).toBeInTheDocument();
+  const threadDialog = await screen.findByRole("dialog", {
+    name: "Delete thread",
+  });
+  expect(threadDialog).toHaveClass("ui-dialog-in");
+  expect(threadDialog.parentElement).toHaveClass("ui-scrim-in");
   expect(
     screen.getByText("Are you sure you want to delete this thread?"),
   ).toBeInTheDocument();
@@ -3196,6 +3233,8 @@ test("clicking an image artifact opens a lightbox preview in the browser", async
   const dialog = await screen.findByRole("dialog", {
     name: "Preview robot.png",
   });
+  expect(dialog).toHaveClass("ui-scrim-in");
+  expect(dialog.querySelector(".ui-dialog-in")).toBeNull();
   expect(
     within(dialog).getByRole("img", { name: "robot.png" }),
   ).toHaveAttribute("src", "/api/artifacts/art_1/download");

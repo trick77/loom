@@ -50,6 +50,8 @@ describe("SlashCommandPanel", () => {
       render(<SlashCommandPanel command="usage" onClose={vi.fn()} />);
 
       const dialog = screen.getByRole("dialog", { name: "Usage" });
+      expect(dialog).toHaveClass("ui-scrim-in");
+      expect(dialog.firstElementChild).toHaveClass("ui-dialog-in");
       expect(dialog).toHaveAttribute("aria-modal", "true");
       expect(screen.getByText("/usage")).toBeInTheDocument();
       expect(screen.getByText("Usage")).toBeInTheDocument();

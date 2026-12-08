@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 
 // Later enter effects add their class here: each must switch off under
 // reduced motion and must not keep a fill mode.
-const ENTER_CLASSES = ["ui-pop-in", "ui-pop-fade"];
+const ENTER_CLASSES = [
+  "ui-pop-in",
+  "ui-pop-fade",
+  "ui-scrim-in",
+  "ui-dialog-in",
+];
 
 const css = readFileSync("src/index.css", "utf8");
 
@@ -30,7 +35,7 @@ function ruleBodies(selector: string): string[] {
   return blockBodies(css, new RegExp(`${escaped}\\s*\\{`, "g"));
 }
 
-describe("menu enter effects", () => {
+describe("enter effects", () => {
   it.each(ENTER_CLASSES)(
     "%s is switched off under prefers-reduced-motion",
     (className) => {
@@ -53,6 +58,17 @@ describe("menu enter effects", () => {
     const keyframes = blockBodies(css, /@keyframes\s+ui-pop-in\s*\{/g);
     expect(keyframes).toHaveLength(1);
     for (const body of [...keyframes, ...ruleBodies(".ui-pop-in")]) {
+      expect(body).not.toMatch(/\b(forwards|both)\b/);
+    }
+  });
+
+  it("grows the dialog with transform only, without a fade or fill mode", () => {
+    const keyframes = blockBodies(css, /@keyframes\s+ui-dialog-in\s*\{/g);
+    expect(keyframes).toHaveLength(1);
+    expect(keyframes[0]).toMatch(/transform\s*:/);
+    expect(keyframes[0]).not.toMatch(/opacity\s*:/);
+    for (const body of [...keyframes, ...ruleBodies(".ui-dialog-in")]) {
+      expect(body).not.toMatch(/opacity\s*:/);
       expect(body).not.toMatch(/\b(forwards|both)\b/);
     }
   });

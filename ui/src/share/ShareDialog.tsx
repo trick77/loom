@@ -88,7 +88,7 @@ export function ShareDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] px-4 backdrop-blur-[2px] ui-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-label={isShared ? t("share.chatShared") : t("share.shareChat")}
@@ -96,7 +96,7 @@ export function ShareDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[528px] rounded-[14px] border border-[#454540] bg-[#363632] p-5 text-[#f4f0e8] shadow-[0_24px_48px_rgba(0,0,0,0.45)]">
+      <div className="w-full max-w-[528px] rounded-[14px] border border-[#454540] bg-[#363632] p-5 text-[#f4f0e8] shadow-[0_24px_48px_rgba(0,0,0,0.45)] ui-dialog-in">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-sans text-[22px] font-semibold text-[#f4f0e8]">
