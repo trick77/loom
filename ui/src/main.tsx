@@ -8,7 +8,9 @@ const SharePage = lazy(() =>
 );
 import "./i18n";
 import "./index.css";
+import { settleEnterAnimations } from "./settleEnter";
 
+settleEnterAnimations();
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
 // Public share viewer: handled BEFORE <App/> so it never runs the auth gate
