@@ -370,7 +370,7 @@ export const Sidebar = memo(function Sidebar({
         </nav>
         <div
           data-account-menu=""
-          className={`relative shrink-0 border-t border-[#343432] py-3 ${
+          className={`relative shrink-0 border-t border-[#343432] pb-2.5 pt-2 ${
             railCollapsed ? "px-1" : "px-3"
           }`}
         >
@@ -379,7 +379,7 @@ export const Sidebar = memo(function Sidebar({
               the rail is collapsed, where only the avatar is shown. */}
           <button
             className={`flex w-full items-center rounded-md transition-colors hover:bg-[#2a2a28] ${
-              railCollapsed ? "justify-center p-0.5" : "gap-3 px-1.5 py-1"
+              railCollapsed ? "justify-center p-0.5" : "gap-2.5 p-1.5"
             } ${userMenuOpen ? "bg-[#2a2a28]" : ""}`}
             type="button"
             aria-label={t("sidebar.accountMenu")}
@@ -387,13 +387,13 @@ export const Sidebar = memo(function Sidebar({
             aria-expanded={userMenuOpen}
             onClick={onToggleUserMenu}
           >
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#bbbaaf] text-sm font-semibold text-[#1d1d1b]">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#bbbaaf] text-[13px] font-semibold text-[#1d1d1b]">
               {initialsFor(displayName)}
             </div>
             {!railCollapsed && (
               <div className="min-w-0 flex-1 text-left">
                 <div className="truncate text-[#c7c5bd]">{displayName}</div>
-                <div className="truncate font-normal text-[#8f8b82]">
+                <div className="truncate text-xs font-normal text-[#8f8b82]">
                   {roleLabel(user.role)}
                 </div>
               </div>
