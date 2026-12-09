@@ -61,11 +61,13 @@ var retiredIcons = map[string]bool{
 func handler(d fs.FS) http.Handler {
 	app := spa.Handler(d, spa.Options{Placeholder: placeholder})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Keep public share pages out of search engines (a <meta> tag alone misses
-		// non-JS crawlers). Mirrors the X-Robots-Tag set by the share API handlers.
+		// robots.txt blocks nothing: agents that read a share link on a user's behalf
+		// refuse a Disallow. Share pages stay out of search engines via X-Robots-Tag
+		// below (a <meta> tag alone misses non-JS crawlers), mirrored by the share API
+		// handlers. The route stays so the SPA fallback does not answer with HTML.
 		if r.URL.Path == "/robots.txt" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			_, _ = w.Write([]byte("User-agent: *\nDisallow: /share/\n"))
+			_, _ = w.Write([]byte("User-agent: *\nAllow: /\n"))
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/share/") {

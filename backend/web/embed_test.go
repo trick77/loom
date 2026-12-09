@@ -51,10 +51,11 @@ func TestHandler_retiredIconPathsReturn404(t *testing.T) {
 	}
 }
 
-func TestHandler_robotsAndShareNoindex(t *testing.T) {
+func TestHandler_robotsAllowsShareNoindexHeader(t *testing.T) {
 	h := handler(fstest.MapFS{"index.html": {Data: []byte("INDEX")}})
-	if rec := serve(h, "/robots.txt"); !strings.Contains(rec.Body.String(), "Disallow: /share/") {
-		t.Errorf("robots.txt = %q", rec.Body.String())
+	rec := serve(h, "/robots.txt")
+	if strings.Contains(rec.Body.String(), "Disallow: /") || !strings.Contains(rec.Body.String(), "Allow: /") {
+		t.Errorf("robots.txt = %q, want Allow: / and no Disallow", rec.Body.String())
 	}
 	if rec := serve(h, "/share/abc"); !strings.Contains(rec.Header().Get("X-Robots-Tag"), "noindex") {
 		t.Errorf("/share/ X-Robots-Tag = %q, want noindex", rec.Header().Get("X-Robots-Tag"))
