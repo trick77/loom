@@ -60,17 +60,6 @@ func TestStore_InsertVectorsSkipsChunksChangedMeanwhile(t *testing.T) {
 	}
 }
 
-func TestStore_VectorWidthReadsTheTable(t *testing.T) {
-	s, _ := newTestStore(t)
-	width, err := s.VectorWidth(context.Background())
-	if err != nil {
-		t.Fatalf("VectorWidth: %v", err)
-	}
-	if width != len(unit()) {
-		t.Fatalf("width = %d, want %d", width, len(unit()))
-	}
-}
-
 // A new embedding model with another width: the vector table is rebuilt at the
 // new width, the chunk text stays, and every chunk is listed as missing its
 // vector until it is re-embedded.

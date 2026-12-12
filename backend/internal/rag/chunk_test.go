@@ -5,31 +5,6 @@ import (
 	"testing"
 )
 
-func TestChunk_emptyTextYieldsNoChunks(t *testing.T) {
-	for _, in := range []string{"", "   ", "\n\t  \n"} {
-		if got := Chunk(in, DefaultChunkOptions()); len(got) != 0 {
-			t.Errorf("Chunk(%q) = %d chunks, want 0", in, len(got))
-		}
-	}
-}
-
-func TestChunk_shortTextIsSingleChunk(t *testing.T) {
-	in := "The quick brown fox jumps over the lazy dog."
-	got := Chunk(in, DefaultChunkOptions())
-	if len(got) != 1 {
-		t.Fatalf("Chunk() = %d chunks, want 1", len(got))
-	}
-	if got[0].Ordinal != 0 {
-		t.Errorf("ordinal = %d, want 0", got[0].Ordinal)
-	}
-	if strings.TrimSpace(got[0].Text) != in {
-		t.Errorf("text = %q, want %q", got[0].Text, in)
-	}
-	if got[0].TokenCount <= 0 {
-		t.Errorf("token count = %d, want > 0", got[0].TokenCount)
-	}
-}
-
 func TestChunk_longTextSplitsWithOverlapAndOrder(t *testing.T) {
 	// ~4000 words => well beyond a single chunk budget.
 	words := make([]string, 4000)

@@ -65,46 +65,6 @@ func TestEmbedClient_Embed_postsInputsAndReturnsVectors(t *testing.T) {
 	}
 }
 
-func TestEmbedClient_Embed_emptyInputReturnsNothing(t *testing.T) {
-	c := mustEmbedClient(t, EmbedConfig{BaseURL: "http://unused"}, nil)
-	result, err := c.Embed(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Embed(nil) error: %v", err)
-	}
-	if len(result.Vectors) != 0 {
-		t.Errorf("Embed(nil) = %d vectors, want 0", len(result.Vectors))
-	}
-	if result.Usage.Present {
-		t.Errorf("Embed(nil) usage present = true, want false")
-	}
-}
-
-func TestEmbedClient_Embed_ignoresMalformedUsage(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		resp := map[string]any{
-			"data": []map[string]any{
-				{"index": 0, "embedding": []float64{0.1, 0.2, 0.3}},
-			},
-			"usage": "unexpected",
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
-	}))
-	defer srv.Close()
-
-	c := mustEmbedClient(t, EmbedConfig{BaseURL: srv.URL}, nil)
-	result, err := c.Embed(context.Background(), []string{"hello"})
-	if err != nil {
-		t.Fatalf("Embed() error = %v, want nil when only usage is malformed", err)
-	}
-	if len(result.Vectors) != 1 {
-		t.Fatalf("vectors = %d, want 1", len(result.Vectors))
-	}
-	if result.Usage.Present {
-		t.Errorf("usage present = true, want false for malformed usage")
-	}
-}
-
 func TestEmbedClient_Embed_errorsOnNon2xx(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)

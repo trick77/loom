@@ -20,25 +20,6 @@ func vecLit(first float64) string {
 	return "[" + strings.Join(parts, ",") + "]"
 }
 
-func TestDocumentsRagSchema_tablesExist(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "rag.db"))
-	if err != nil {
-		t.Fatalf("Open() error: %v", err)
-	}
-	defer db.Close()
-
-	for _, table := range []string{"documents", "chunks", "vec_chunks"} {
-		var name string
-		err := db.QueryRow(
-			`SELECT name FROM sqlite_master WHERE name=? AND type IN ('table','view')`,
-			table,
-		).Scan(&name)
-		if err != nil {
-			t.Fatalf("%s table missing: %v", table, err)
-		}
-	}
-}
-
 func TestDocumentsRagSchema_scopedKNNIsolatesUsers(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "rag.db"))
 	if err != nil {

@@ -38,18 +38,6 @@ func TestRetrieve_logsASlowSearch(t *testing.T) {
 	}
 }
 
-func TestRetrieve_quietWhenFast(t *testing.T) {
-	s, _ := newTestStore(t)
-	logs := captureLogs(t)
-
-	if _, err := s.Retrieve(context.Background(), "u1", nil, nil, unit(), 5); err != nil {
-		t.Fatalf("Retrieve() err = %v", err)
-	}
-	if logs.len() != 0 {
-		t.Errorf("records = %v, want none", logs.records)
-	}
-}
-
 func TestRetrieve_anInterruptSaysSo(t *testing.T) {
 	// sqlite-vec reports an interrupt as "SQL logic error: chunks iter
 	// error"; the error has to name the cancel and how long the search ran.

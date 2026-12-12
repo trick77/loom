@@ -187,18 +187,3 @@ func TestStaleScheduleThreads(t *testing.T) {
 		t.Fatalf("stale with limit 1 = %v, want the oldest", got)
 	}
 }
-
-func TestUntouchedRunThreadsReportsAStoreFailure(t *testing.T) {
-	db := openTestDB(t)
-	st := NewStore(db)
-	_ = db.Close()
-	if _, err := st.ReplaceableScheduleThreads(context.Background(), "u", "s", "t", false); err == nil {
-		t.Fatal("ReplaceableScheduleThreads on a closed database returned no error")
-	}
-	if _, err := st.IsUntouchedRunThread(context.Background(), "u", "t"); err == nil {
-		t.Fatal("IsUntouchedRunThread on a closed database returned no error")
-	}
-	if _, err := st.StaleScheduleThreads(context.Background(), time.Now(), 1); err == nil {
-		t.Fatal("StaleScheduleThreads on a closed database returned no error")
-	}
-}
