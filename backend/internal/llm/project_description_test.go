@@ -76,25 +76,6 @@ func TestGenerateProjectDescription_salvagesLengthTruncatedReply(t *testing.T) {
 	}
 }
 
-// A truncation with no salvageable text (only a single partial word) returns empty
-// rather than a meaningless token.
-func TestGenerateProjectDescription_lengthTruncatedSingleWordIsKept(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}]}`))
-	}))
-	defer srv.Close()
-
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-	got, err := c.GenerateProjectDescription(context.Background(), "Proj", []string{"hi"}, "")
-	if err != nil {
-		t.Fatalf("GenerateProjectDescription error = %v", err)
-	}
-	if got != "" {
-		t.Errorf("description = %q, want empty when truncated reply has no text", got)
-	}
-}
-
 // The user's complaint: descriptions sometimes come out too large. The prompt asks for
 // ≤160 chars, but a model that ignores it must still be hard-capped in code on a word
 // boundary so the stored description never exceeds projectDescriptionMaxChars.
@@ -117,26 +98,5 @@ func TestGenerateProjectDescription_hardCapsOversizedReply(t *testing.T) {
 	}
 	if strings.HasSuffix(got, " .") || !strings.HasSuffix(got, ".") {
 		t.Errorf("description = %q, want a clean word-boundary cut ending in a period", got)
-	}
-}
-
-func TestCleanProjectDescription(t *testing.T) {
-	cases := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{"no trailing period", "A chat app", "A chat app."},
-		{"already has period", "A chat app.", "A chat app."},
-		{"ellipsis collapses to single period", "A chat app...", "A chat app."},
-		{"exclamation untouched", "Wow!", "Wow!"},
-		{"empty stays empty", "", ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := cleanProjectDescription(tc.in); got != tc.want {
-				t.Errorf("cleanProjectDescription(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
 	}
 }

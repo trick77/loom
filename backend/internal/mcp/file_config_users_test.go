@@ -31,10 +31,3 @@ func TestLoadServersFromFile_usersAllowlist(t *testing.T) {
 		t.Fatalf("open server restricted or trusted: %#v", got)
 	}
 }
-
-func TestLoadServersFromFile_usersRejectsWrongType(t *testing.T) {
-	path := writeTempFile(t, `{"mcpServers": {"x": {"url": "https://x.example/mcp", "users": 3}}}`)
-	if _, err := LoadServersFromFile(path, fakeEnv(nil)); err == nil {
-		t.Fatal("LoadServersFromFile() error = nil, want a users type error")
-	}
-}

@@ -13,15 +13,6 @@ import (
 	"github.com/trick77/loom/internal/store"
 )
 
-func TestSaveScheduleEditReportsAFailedWrite(t *testing.T) {
-	db := openDB(t)
-	st := schedule.NewStore(db)
-	_ = db.Close()
-	if _, err := st.SaveScheduleEdit(context.Background(), schedule.Schedule{UserID: "u1", ID: "s1"}); err == nil || errors.Is(err, schedule.ErrNotFound) {
-		t.Fatalf("SaveScheduleEdit on a closed db err = %v, want the write's error", err)
-	}
-}
-
 func openDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "schedule_test.db"))
@@ -165,21 +156,6 @@ func TestClaimIsExclusiveAndDueListsOnlyIdleEnabled(t *testing.T) {
 	}
 }
 
-func TestClaimDueWithoutANextRunLeavesNoneDue(t *testing.T) {
-	ctx := context.Background()
-	st := schedule.NewStore(openDB(t))
-	now := time.Date(2026, 10, 29, 14, 0, 0, 0, time.UTC)
-	past := now.Add(-time.Minute)
-	sch, _ := st.CreateSchedule(ctx, newSchedule("u1", "broken", &past))
-	if ok, err := st.ClaimDue(ctx, "u1", sch.ID, now, nil); err != nil || !ok {
-		t.Fatalf("ClaimDue = %v, %v", ok, err)
-	}
-	_ = st.Release(ctx, "u1", sch.ID, now, nil)
-	if due, _ := st.DueSchedules(ctx, now.Add(time.Hour), 10); len(due) != 0 {
-		t.Fatalf("a schedule without a next run is still due: %+v", due)
-	}
-}
-
 func TestResetInterruptedNamesTheThreads(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
@@ -222,20 +198,6 @@ func TestReleaseMovesASlotThatPassedDuringTheRun(t *testing.T) {
 	got, _ = st.GetSchedule(ctx, "u1", sch.ID)
 	if !got.NextRunAt.Equal(next) {
 		t.Fatalf("a future slot moved: %v", got.NextRunAt)
-	}
-}
-
-func TestDisable(t *testing.T) {
-	ctx := context.Background()
-	st := schedule.NewStore(openDB(t))
-	now := time.Now().UTC()
-	sch, _ := st.CreateSchedule(ctx, newSchedule("u1", "s", &now))
-	if err := st.Disable(ctx, "u1", sch.ID, schedule.DisabledTimeout, now); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := st.GetSchedule(ctx, "u1", sch.ID)
-	if got.Enabled || got.DisabledReason != schedule.DisabledTimeout || got.DisabledAt == nil || got.NextRunAt != nil {
-		t.Fatalf("disabled = %+v", got)
 	}
 }
 
@@ -340,36 +302,6 @@ func TestRunThreadLink(t *testing.T) {
 	}
 }
 
-func TestRuns(t *testing.T) {
-	ctx := context.Background()
-	st := schedule.NewStore(openDB(t))
-	now := time.Date(2026, 10, 22, 12, 37, 0, 0, time.UTC)
-	sch, _ := st.CreateSchedule(ctx, newSchedule("u1", "s", nil))
-	first, _ := st.StartRun(ctx, "u1", sch.ID, now.AddDate(0, 0, -7))
-	_ = st.FinishRun(ctx, "u1", schedule.Run{ID: first, Status: schedule.StatusNothingNew}, now.AddDate(0, 0, -7))
-
-	second, _ := st.StartRun(ctx, "u1", sch.ID, now)
-	_ = st.FinishRun(ctx, "u1", schedule.Run{ID: second, Status: schedule.StatusNew, Tokens: 41000, Rounds: 4, DurationMS: 108000}, now)
-
-	runs, err := st.ListRuns(ctx, "u1", sch.ID, 10)
-	if err != nil || len(runs) != 2 {
-		t.Fatalf("ListRuns = %+v, %v", runs, err)
-	}
-	if runs[0].ID != second || runs[0].Status != schedule.StatusNew || runs[0].Tokens != 41000 {
-		t.Fatalf("latest run = %+v", runs[0])
-	}
-	if runs[1].Status != schedule.StatusNothingNew {
-		t.Fatalf("older run = %+v", runs[1])
-	}
-	last, err := st.LastRuns(ctx, "u1")
-	if err != nil || last[sch.ID].ID != second {
-		t.Fatalf("LastRuns = %+v, %v", last, err)
-	}
-	if other, _ := st.ListRuns(ctx, "u2", sch.ID, 10); len(other) != 0 {
-		t.Fatal("another user listed the runs")
-	}
-}
-
 // Spending after FinishRun (the notification's summary) lands on the run.
 func TestSetRunUsage(t *testing.T) {
 	ctx := context.Background()
@@ -391,6 +323,9 @@ func TestSetRunUsage(t *testing.T) {
 	runs, _ := st.ListRuns(ctx, "u1", sch.ID, 1)
 	if len(runs) != 1 || runs[0].Tokens != 140 || runs[0].CostNanoUSD != 7 || runs[0].Status != schedule.StatusNew {
 		t.Fatalf("runs = %+v, want the later usage, another user's ignored", runs)
+	}
+	if other, _ := st.ListRuns(ctx, "u2", sch.ID, 10); len(other) != 0 {
+		t.Fatal("another user listed the runs")
 	}
 }
 

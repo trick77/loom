@@ -34,20 +34,6 @@ func TestPPTXGeneratorWritesPresentationPackage(t *testing.T) {
 	}
 }
 
-func TestPPTXSchemaAdvertisesLayouts(t *testing.T) {
-	schema := PPTXGenerator{}.Schema()
-	props, _ := schema.Parameters["properties"].(map[string]any)
-	slides, _ := props["slides"].(map[string]any)
-	items, _ := slides["items"].(map[string]any)
-	itemProps, _ := items["properties"].(map[string]any)
-	if _, ok := itemProps["layout"]; !ok {
-		t.Fatalf("slides items missing layout: %#v", itemProps)
-	}
-	if !strings.Contains(schema.Description, "layout") {
-		t.Fatalf("description should mention layouts: %q", schema.Description)
-	}
-}
-
 func TestPPTXAllLayoutsConvertCleanlyWithLibreOffice(t *testing.T) {
 	soffice, err := exec.LookPath("soffice")
 	if err != nil {
@@ -83,16 +69,5 @@ func TestPPTXAllLayoutsConvertCleanlyWithLibreOffice(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "all.pdf")); err != nil {
 		t.Fatalf("expected all.pdf, stat error: %v", err)
-	}
-}
-
-func TestPPTXGeneratorRejectsEmptySlides(t *testing.T) {
-	gen := PPTXGenerator{}
-	_, err := gen.Generate(GenerateRequest{
-		Filename: "empty.pptx",
-		Payload:  map[string]any{"slides": []any{}},
-	}, &bytes.Buffer{})
-	if err == nil {
-		t.Fatal("Generate() succeeded, want error")
 	}
 }

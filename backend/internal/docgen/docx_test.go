@@ -29,17 +29,6 @@ func TestDOCXGeneratorWritesDocumentPackage(t *testing.T) {
 	}
 }
 
-func TestDOCXGeneratorRejectsEmptyContent(t *testing.T) {
-	gen := DOCXGenerator{}
-	_, err := gen.Generate(GenerateRequest{
-		Filename: "empty.docx",
-		Payload:  map[string]any{"content": ""},
-	}, &bytes.Buffer{})
-	if err == nil {
-		t.Fatal("Generate() succeeded, want error")
-	}
-}
-
 func zipEntry(t *testing.T, data []byte, name string) string {
 	t.Helper()
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

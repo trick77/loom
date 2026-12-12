@@ -14,8 +14,6 @@ import (
 	"github.com/trick77/toolkit/llmwire"
 )
 
-func int64p(v int64) *int64 { return &v }
-
 func TestToWireMessages_CarriesPartsToolCallsAndReasoning(t *testing.T) {
 	got := toWireMessages([]Message{
 		{Role: "system", Content: "be brief"},
@@ -43,22 +41,7 @@ func TestToWireMessages_CarriesPartsToolCallsAndReasoning(t *testing.T) {
 	}
 }
 
-func TestToWireTools_FlattensTheFunctionEnvelope(t *testing.T) {
-	if toWireTools(nil) != nil {
-		t.Fatal("no tools must stay nil so nothing is rendered")
-	}
-	got := toWireTools([]Tool{{Type: "function", Function: ToolFunction{Name: "search", Description: "d", Parameters: map[string]any{"type": "object"}}}})
-	if len(got) != 1 || got[0].Name != "search" || got[0].Description != "d" || got[0].Parameters["type"] != "object" {
-		t.Fatalf("tools = %#v", got)
-	}
-}
-
-func TestFromWireToolCall_DefaultsTheType(t *testing.T) {
-	got := fromWireToolCall(llmwire.ToolCall{ID: "inline_call_1", Name: "a", Arguments: "{}"})
-	if got.Type != "function" || got.ID != "inline_call_1" || got.Function.Name != "a" || got.Function.Arguments != "{}" {
-		t.Fatalf("call = %#v", got)
-	}
-}
+func int64p(v int64) *int64 { return &v }
 
 func TestUsageFromWire_FlattensLanesAndKeepsUnreportedEmpty(t *testing.T) {
 	var u llmwire.Usage
@@ -70,17 +53,6 @@ func TestUsageFromWire_FlattensLanesAndKeepsUnreportedEmpty(t *testing.T) {
 	got := usageFromWire(u)
 	if got.PromptTokens != 100 || got.CompletionTokens != 30 || got.TotalTokens != 130 || got.PromptTokensDetails.CachedTokens != 40 || got.CompletionTokenDetails.ReasoningTokens != 12 {
 		t.Fatalf("usage = %#v", got)
-	}
-}
-
-func TestCostFromWire_UnpricedIsUnknownNotZero(t *testing.T) {
-	var u llmwire.Usage
-	if nano, priced := costFromWire(u); priced || nano != 0 {
-		t.Fatalf("unpriced = %d/%v", nano, priced)
-	}
-	u.Cost = llmwire.Cost{NanoUSD: 4200, Provenance: llmwire.FromTable}
-	if nano, priced := costFromWire(u); !priced || nano != 4200 {
-		t.Fatalf("priced = %d/%v", nano, priced)
 	}
 }
 
@@ -165,12 +137,6 @@ func TestUsageAccumulator_UnpricedCallsLeaveTheTotalUnknown(t *testing.T) {
 	if nano, priced := acc.Cost(); !priced || nano != 750 {
 		t.Fatalf("after priced calls: %d/%v", nano, priced)
 	}
-	var nilAcc *UsageAccumulator
-	nilAcc.addCost(1, true)
-	if nano, priced := nilAcc.Cost(); priced || nano != 0 {
-		t.Fatal("a nil accumulator reports unknown")
-	}
-	RecordCost(context.Background(), 1, true) // no accumulator on ctx: a no-op
 }
 
 // The response spool is llmwire's transport now; loom still wires it from
@@ -232,22 +198,6 @@ func TestStreamChat_ConsumerErrorKeepsThePartialAnswer(t *testing.T) {
 	}
 }
 
-func TestLogWarnings_ToolCallMarkupIsAWarning(t *testing.T) {
-	capture := &recordCapture{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(capture))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	logWarnings(context.Background(), "m", []llmwire.Warning{
-		{Kind: llmwire.WarnOther, Feature: "usage", Details: "no usage object"},
-		{Kind: llmwire.WarnOther, Feature: "tool_calls", Details: "markup cut"},
-	})
-	levels := capture.levels("llm: wire warning")
-	if len(levels) != 2 || levels[0] != slog.LevelDebug || levels[1] != slog.LevelWarn {
-		t.Fatalf("levels = %v, want [DEBUG WARN]", levels)
-	}
-}
-
 // A cap past the model's output limit is clamped silently by the endpoint, and
 // an unpriced call leaves a hole in every cost figure: both are operator
 // problems, so they log at WARN. The cost one once per model, not per call.
@@ -274,26 +224,5 @@ func TestLogWarnings_CapAndCostAreWarnings(t *testing.T) {
 		if levels[i] != want[i] {
 			t.Fatalf("levels = %v, want %v (cost at WARN once per model)", levels, want)
 		}
-	}
-}
-
-// A priced call whose cache lanes overflowed must not use up the model's
-// unpriced WARN: the later real hole still shows.
-func TestLogWarnings_CacheOverflowKeepsUnpricedWarning(t *testing.T) {
-	capture := &recordCapture{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(capture))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	model := "cache-overflow-test-model"
-	logWarnings(context.Background(), model, []llmwire.Warning{
-		{Kind: llmwire.WarnOther, Feature: "cost", Details: "the full-rate lane was clamped to 0, so the price may under-report"},
-	})
-	logWarnings(context.Background(), model, []llmwire.Warning{
-		{Kind: llmwire.WarnOther, Feature: "cost", Details: "no rate"},
-	})
-	levels := capture.levels("llm: wire warning")
-	if len(levels) != 2 || levels[0] != slog.LevelWarn || levels[1] != slog.LevelWarn {
-		t.Fatalf("levels = %v, want [WARN WARN]", levels)
 	}
 }

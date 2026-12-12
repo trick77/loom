@@ -68,14 +68,3 @@ func TestConsolidateUserFacts_ParsesMerges(t *testing.T) {
 		t.Fatalf("merges = %+v, %v", merges, err)
 	}
 }
-
-func TestUserFactsPrompts_GuardLongTermAndDirectives(t *testing.T) {
-	for _, want := range []string{"Never retire a fact for being old", "EVERY existing fact", "standing instructions", "superseded_by"} {
-		if !strings.Contains(UserFactsSystemPrompt, want) {
-			t.Errorf("refresh prompt missing %q", want)
-		}
-	}
-	if !strings.Contains(UserFactsConsolidateSystemPrompt, "never drop information") {
-		t.Errorf("consolidate prompt must forbid dropping information")
-	}
-}

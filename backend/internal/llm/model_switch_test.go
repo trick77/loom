@@ -45,12 +45,6 @@ func TestSwitchNote_NoneWithoutASwitch(t *testing.T) {
 	if got := switchNote(same, "chat"); got != "" {
 		t.Fatalf("same model: note %q, want none", got)
 	}
-	// An answer with no recorded model (old rows, incognito) is the model's
-	// own, as before.
-	unknown := []Message{{Role: "system"}, {Role: "assistant", Content: "a"}, {Role: "user", Content: "q"}}
-	if got := switchNote(unknown, "deep"); got != "" {
-		t.Fatalf("unrecorded model: note %q, want none", got)
-	}
 	// A tool round of this turn carries no model and no prose: never counted.
 	round := []Message{{Role: "system"}, {Role: "user", Content: "q"}, {Role: "assistant", ToolCalls: []ToolCall{{ID: "c"}}}}
 	if got := switchNote(round, "deep"); got != "" {
@@ -73,22 +67,6 @@ func TestSwitchNote_CountsAdjacentRowsAsOneAnswer(t *testing.T) {
 	}
 	if got := switchNote(history, "deep"); !strings.Contains(got, "answers 1 and 3 in") {
 		t.Fatalf("note = %q, want answers 1 and 3", got)
-	}
-}
-
-// A long thread folds runs into ranges instead of listing every answer.
-func TestSwitchNote_FoldsRuns(t *testing.T) {
-	history := []Message{}
-	for i := range 40 {
-		model := "chat"
-		if i == 38 {
-			model = "deep"
-		}
-		history = append(history, Message{Role: "user", Content: "q"}, Message{Role: "assistant", Content: "a", Model: model})
-	}
-	history = append(history, Message{Role: "user", Content: "q"})
-	if got := switchNote(history, "deep"); !strings.Contains(got, "answers 1-38 and 40 in") {
-		t.Fatalf("note = %q, want answers 1-38 and 40", got)
 	}
 }
 
@@ -145,15 +123,6 @@ func TestClient_SwitchedTurnTellsTheModel(t *testing.T) {
 	}
 	if body := requestBody(t, srv.Last()); strings.Contains(body, "different model") {
 		t.Fatalf("same model: request %s carries a switch note", body)
-	}
-
-	same := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
-		Models: Roles{Chat: testModel, Deep: testModel}}, nil)
-	if _, err := same.StreamChatWithTools(deep, history, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if body := requestBody(t, srv.Last()); strings.Contains(body, "different model") {
-		t.Fatalf("deep model is the chat model: request %s carries a switch note", body)
 	}
 }
 

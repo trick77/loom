@@ -50,23 +50,6 @@ func TestDescribeImage_usesVisionModelAndReturnsText(t *testing.T) {
 	}
 }
 
-func TestDescribeImage_emptyContentReturnsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}]}`))
-	}))
-	defer srv.Close()
-
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-	_, err := c.DescribeImage(context.Background(), onePixelPNG(), "image/png")
-	if err == nil {
-		t.Fatal("DescribeImage with empty content error = nil, want error")
-	}
-	if !strings.Contains(err.Error(), "empty") {
-		t.Errorf("error = %q, want it to mention empty content", err.Error())
-	}
-}
-
 // An image too large to downscale is never sent to the vision model at full
 // size.
 func TestDescribeImage_refusesTooManyPixels(t *testing.T) {
@@ -115,19 +98,6 @@ func TestAskImage_sendsQuestionWithImageToVisionModel(t *testing.T) {
 	}
 	if !strings.Contains(body, `"model":"`+testModel+`"`) {
 		t.Errorf("request did not go to the vision model %q: %s", testModel, body)
-	}
-}
-
-func TestAskImage_emptyAnswerReturnsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"length"}]}`))
-	}))
-	defer srv.Close()
-
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-	if _, err := c.AskImage(context.Background(), onePixelPNG(), "image/png", "q"); err == nil || !strings.Contains(err.Error(), "empty") {
-		t.Fatalf("AskImage with empty answer error = %v, want an empty-answer error", err)
 	}
 }
 

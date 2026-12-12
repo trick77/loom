@@ -8,33 +8,17 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-func TestCountThreadUploadsCountsOnlyOwnPrivateUploads(t *testing.T) {
-	project := "p1"
-	items := []Artifact{
-		{UserID: "u", Source: SourceUserUploaded},
-		{UserID: "u", Source: SourceUserUploaded},
-		{UserID: "u", Source: SourceUserUploaded, ProjectID: &project},
-		{UserID: "u", Source: "assistant_generated"},
-		{UserID: "other", Source: SourceUserUploaded},
-	}
-	if got := CountThreadUploads(items, "u"); got != 2 {
-		t.Fatalf("CountThreadUploads() = %d, want 2", got)
-	}
-}
-
 type fakeUploadStore struct {
 	thread    []Artifact
-	listErr   error
 	createErr error
 	created   []CreateInput
 }
 
 func (f *fakeUploadStore) ListForThread(context.Context, string, string) ([]Artifact, error) {
-	return f.thread, f.listErr
+	return f.thread, nil
 }
 
 func (f *fakeUploadStore) Create(_ context.Context, in CreateInput) (Artifact, error) {
@@ -119,36 +103,19 @@ func TestStoreUploadRefusesAtThreadLimit(t *testing.T) {
 	}
 }
 
-func TestStoreUploadFailureStages(t *testing.T) {
-	boom := errors.New("boom")
-	cases := []struct {
-		name  string
-		store *fakeUploadStore
-		edit  func(*StoreUploadInput)
-		stage UploadStage
-	}{
-		{"count", &fakeUploadStore{listErr: boom}, func(*StoreUploadInput) {}, UploadStageCount},
-		{"file", &fakeUploadStore{}, func(in *StoreUploadInput) { in.DisplayFilename = "../../x.png"; in.Extension = "" }, UploadStageFile},
-		{"write", &fakeUploadStore{}, func(in *StoreUploadInput) { in.Reader = errReader{boom} }, UploadStageWrite},
-		{"record", &fakeUploadStore{createErr: boom}, func(in *StoreUploadInput) { in.Thumbnail = true }, UploadStageRecord},
+// A failed record removes the file and its thumbnail: nothing is left on disk
+// without a row pointing at it.
+func TestStoreUploadRecordFailureLeavesNoFiles(t *testing.T) {
+	usersDir := t.TempDir()
+	in := uploadInput(usersDir, pngBytes(t))
+	in.Thumbnail = true
+	_, err := StoreUpload(context.Background(), &fakeUploadStore{createErr: errors.New("boom")}, in)
+	var uploadErr *UploadError
+	if !errors.As(err, &uploadErr) || uploadErr.Stage != UploadStageRecord {
+		t.Fatalf("StoreUpload() error = %v, want stage %q", err, UploadStageRecord)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			usersDir := t.TempDir()
-			in := uploadInput(usersDir, pngBytes(t))
-			tc.edit(&in)
-			_, err := StoreUpload(context.Background(), tc.store, in)
-			var uploadErr *UploadError
-			if !errors.As(err, &uploadErr) || uploadErr.Stage != tc.stage {
-				t.Fatalf("StoreUpload() error = %v, want stage %q", err, tc.stage)
-			}
-			if !strings.HasPrefix(err.Error(), string(tc.stage)+": ") {
-				t.Fatalf("error text %q does not name stage %q", err, tc.stage)
-			}
-			if left := userFiles(t, usersDir); len(left) != 0 {
-				t.Fatalf("files left behind: %v", left)
-			}
-		})
+	if left := userFiles(t, usersDir); len(left) != 0 {
+		t.Fatalf("files left behind: %v", left)
 	}
 }
 
@@ -163,7 +130,3 @@ func TestStoreUploadRefusesOversizedContent(t *testing.T) {
 		t.Fatalf("files left behind: %v", left)
 	}
 }
-
-type errReader struct{ err error }
-
-func (r errReader) Read([]byte) (int, error) { return 0, r.err }

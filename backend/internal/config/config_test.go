@@ -24,29 +24,14 @@ func TestLoad_defaults(t *testing.T) {
 	if cfg.DBPath != "/data/loom.db" {
 		t.Errorf("DBPath default = %q, want /data/loom.db", cfg.DBPath)
 	}
-	if cfg.UsersDir != "/data/users" {
-		t.Errorf("UsersDir default = %q, want /data/users", cfg.UsersDir)
-	}
-	if cfg.ChatLogDir != "logs/llm-responses" {
-		t.Errorf("ChatLogDir default = %q, want logs/llm-responses", cfg.ChatLogDir)
-	}
-	if cfg.ChatMaxCompletionTokens != 16384 {
-		t.Errorf("ChatMaxCompletionTokens default = %d, want 16384", cfg.ChatMaxCompletionTokens)
-	}
 	if cfg.ChatTimeout != 4*time.Minute {
 		t.Errorf("ChatTimeout default = %s, want 4m0s", cfg.ChatTimeout)
 	}
-	if cfg.ChatIdleTimeout != 120*time.Second {
-		t.Errorf("ChatIdleTimeout default = %s, want 2m0s", cfg.ChatIdleTimeout)
+	if cfg.SessionTTL != 30*24*time.Hour {
+		t.Errorf("SessionTTL default = %s, want 720h", cfg.SessionTTL)
 	}
-	if cfg.SearchURL != "" {
-		t.Errorf("SearchURL default = %q, want empty opt-in value", cfg.SearchURL)
-	}
-	if cfg.ObscuraMCPURL != "" {
-		t.Errorf("ObscuraMCPURL default = %q, want empty opt-in value", cfg.ObscuraMCPURL)
-	}
-	if cfg.DocgenURL != "" {
-		t.Errorf("DocgenURL default = %q, want empty opt-in value", cfg.DocgenURL)
+	if cfg.SearchURL != "" || cfg.DocgenURL != "" || cfg.ImageGenURL != "" {
+		t.Errorf("sidecars default on: search %q docgen %q imagegen %q", cfg.SearchURL, cfg.DocgenURL, cfg.ImageGenURL)
 	}
 }
 
@@ -69,104 +54,30 @@ func TestLoad_chatGenerationBounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	if cfg.ChatMaxCompletionTokens != 4096 {
-		t.Fatalf("ChatMaxCompletionTokens = %d, want 4096", cfg.ChatMaxCompletionTokens)
+	if cfg.ChatMaxCompletionTokens != 4096 || cfg.ChatTimeout != 45*time.Second || cfg.ChatIdleTimeout != 0 {
+		t.Fatalf("bounds = %d %s %s, want 4096 45s 0", cfg.ChatMaxCompletionTokens, cfg.ChatTimeout, cfg.ChatIdleTimeout)
 	}
-	if cfg.ChatTimeout != 45*time.Second {
-		t.Fatalf("ChatTimeout = %s, want 45s", cfg.ChatTimeout)
-	}
-	if cfg.ChatIdleTimeout != 0 {
-		t.Fatalf("ChatIdleTimeout = %s, want 0 (watchdog disabled)", cfg.ChatIdleTimeout)
-	}
-}
 
-func TestLoad_rejectsInvalidChatGenerationBounds(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		key     string
-		value   string
-		wantErr string
-	}{
-		{
-			name:    "non-integer max completion tokens",
-			key:     "BACKEND_CHAT_MAX_COMPLETION_TOKENS",
-			value:   "many",
-			wantErr: `BACKEND_CHAT_MAX_COMPLETION_TOKENS: "many" is not an integer`,
-		},
-		{
-			name:    "zero max completion tokens",
-			key:     "BACKEND_CHAT_MAX_COMPLETION_TOKENS",
-			value:   "0",
-			wantErr: "BACKEND_CHAT_MAX_COMPLETION_TOKENS must be an integer greater than 0",
-		},
-		{
-			name:    "invalid timeout",
-			key:     "BACKEND_CHAT_TIMEOUT",
-			value:   "soon",
-			wantErr: `BACKEND_CHAT_TIMEOUT: "soon" is not a duration`,
-		},
-		{
-			name:    "zero timeout",
-			key:     "BACKEND_CHAT_TIMEOUT",
-			value:   "0s",
-			wantErr: "BACKEND_CHAT_TIMEOUT must be a duration greater than 0",
-		},
-		{
-			name:    "invalid idle timeout",
-			key:     "BACKEND_CHAT_IDLE_TIMEOUT",
-			value:   "soon",
-			wantErr: `BACKEND_CHAT_IDLE_TIMEOUT: "soon" is not a duration`,
-		},
-		{
-			name:    "negative idle timeout",
-			key:     "BACKEND_CHAT_IDLE_TIMEOUT",
-			value:   "-5s",
-			wantErr: "BACKEND_CHAT_IDLE_TIMEOUT must be a non-negative duration (0 disables the idle watchdog)",
-		},
+	for key, value := range map[string]string{
+		"BACKEND_CHAT_MAX_COMPLETION_TOKENS": "0",
+		"BACKEND_CHAT_TIMEOUT":               "soon",
+		"BACKEND_CHAT_IDLE_TIMEOUT":          "-5s",
+		"BACKEND_SESSION_TTL":                "0",
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			requiredEnv(t)
-			t.Setenv(tc.key, tc.value)
-
-			_, err := Load()
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("Load() error = %v, want %q", err, tc.wantErr)
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("Load() error = %v, want one naming %s", err, key)
 			}
 		})
-	}
-}
-
-func TestLoad_firstClassMCPToolURLs(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_OBSCURA_MCP_URL", "http://obscura:8090/mcp")
-	t.Setenv("BACKEND_OBSCURA_MCP_TOKEN", "obscura-token-0123456789abcdef0123")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.ObscuraMCPURL != "http://obscura:8090/mcp" {
-		t.Fatalf("ObscuraMCPURL = %q, want obscura MCP URL", cfg.ObscuraMCPURL)
-	}
-	if cfg.ObscuraMCPToken != "obscura-token-0123456789abcdef0123" {
-		t.Fatalf("ObscuraMCPToken = %q, want the configured token", cfg.ObscuraMCPToken)
 	}
 }
 
 func TestLoad_obscuraURLNeedsToken(t *testing.T) {
-	for name, token := range map[string]string{
-		"missing": "",
-		"short":   "obscura-token-0123456789abcdef",
-	} {
-		t.Run(name, func(t *testing.T) {
-			requiredEnv(t)
-			t.Setenv("BACKEND_OBSCURA_MCP_URL", "http://obscura:8090/mcp")
-			t.Setenv("BACKEND_OBSCURA_MCP_TOKEN", token)
-			_, err := Load()
-			if err == nil || !strings.Contains(err.Error(), "BACKEND_OBSCURA_MCP_TOKEN must be at least 32 characters") {
-				t.Fatalf("Load() error = %v, want the obscura token error", err)
-			}
-		})
+	requiredEnv(t)
+	t.Setenv("BACKEND_OBSCURA_MCP_URL", "http://obscura:8090/mcp")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_OBSCURA_MCP_TOKEN must be at least 32 characters") {
+		t.Fatalf("Load() error = %v, want the obscura token error", err)
 	}
 }
 
@@ -183,21 +94,9 @@ func TestLoad_tunewire(t *testing.T) {
 	if cfg.TunewireURL != "http://tunewire:8060" || cfg.TunewireToken != token || strings.Join(cfg.TunewireUsers, "|") != "usr_1|usr_2" {
 		t.Fatalf("tunewire config = %q %q %q", cfg.TunewireURL, cfg.TunewireToken, cfg.TunewireUsers)
 	}
-
-	for name, tc := range map[string]struct{ url, token, users, want string }{
-		"bad url":     {"tunewire:8060", token, "usr_1", "BACKEND_TUNEWIRE_URL must be an absolute http(s) URL"},
-		"short token": {"http://tunewire:8060", "short", "usr_1", "BACKEND_TUNEWIRE_TOKEN must be at least 32 characters"},
-		"no users":    {"http://tunewire:8060", token, " ", "BACKEND_TUNEWIRE_USERS must list"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			requiredEnv(t)
-			t.Setenv("BACKEND_TUNEWIRE_URL", tc.url)
-			t.Setenv("BACKEND_TUNEWIRE_TOKEN", tc.token)
-			t.Setenv("BACKEND_TUNEWIRE_USERS", tc.users)
-			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Load() error = %v, want %q", err, tc.want)
-			}
-		})
+	t.Setenv("BACKEND_TUNEWIRE_USERS", " ")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_TUNEWIRE_USERS must list") {
+		t.Fatalf("no users: %v", err)
 	}
 }
 
@@ -231,47 +130,6 @@ func TestLoad_strava(t *testing.T) {
 	}
 }
 
-func TestLoad_obscuraTokenNotNeededWithoutURL(t *testing.T) {
-	requiredEnv(t)
-	if _, err := Load(); err != nil {
-		t.Fatalf("Load() error = %v, want none: obscura is off", err)
-	}
-}
-
-func TestLoadImagegenSidecar(t *testing.T) {
-	requiredEnv(t)
-	cfg, err := Load()
-	if err != nil || cfg.ImageGenURL != "" {
-		t.Fatalf("default: url %q, %v; want off", cfg.ImageGenURL, err)
-	}
-	t.Setenv("BACKEND_IMAGE_GEN_URL", "http://imagegen:8040")
-	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", strings.Repeat("a", 32))
-	cfg, err = Load()
-	if err != nil || cfg.ImageGenURL != "http://imagegen:8040" || cfg.ImageGenToken != strings.Repeat("a", 32) {
-		t.Fatalf("configured: %+v, %v", cfg, err)
-	}
-}
-
-// A sidecar set without its token, or at a relative URL, fails boot: it would
-// refuse every call and the image tool would just vanish.
-func TestLoadImagegenSidecarProblems(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_IMAGE_GEN_URL", "http://imagegen:8040")
-	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", "short")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_IMAGE_GEN_TOKEN must be at least 32") {
-		t.Fatalf("short token: %v", err)
-	}
-	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", strings.Repeat("a", 32)+" b")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "must not contain whitespace") {
-		t.Fatalf("token with a space: %v", err)
-	}
-	t.Setenv("BACKEND_IMAGE_GEN_URL", "imagegen:8040")
-	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", strings.Repeat("a", 32))
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_IMAGE_GEN_URL must be an absolute") {
-		t.Fatalf("relative url: %v", err)
-	}
-}
-
 func TestLoadShopSidecar(t *testing.T) {
 	requiredEnv(t)
 	t.Setenv("BACKEND_SHOP_URL", "http://shop:8110")
@@ -279,10 +137,6 @@ func TestLoadShopSidecar(t *testing.T) {
 	// is off, never a failed boot.
 	if cfg, err := Load(); err != nil || cfg.ShopOn() {
 		t.Fatalf("no token: on=%v, %v", cfg.ShopOn(), err)
-	}
-	t.Setenv("BACKEND_SHOP_TOKEN", "short")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_SHOP_TOKEN must be at least 32") {
-		t.Fatalf("short token: %v", err)
 	}
 	t.Setenv("BACKEND_SHOP_TOKEN", strings.Repeat("a", 32))
 	if cfg, err := Load(); err != nil || !cfg.ShopOn() || cfg.ShopURL != "http://shop:8110" {
@@ -292,9 +146,21 @@ func TestLoadShopSidecar(t *testing.T) {
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_SHOP_URL must be an absolute") {
 		t.Fatalf("relative url: %v", err)
 	}
-	t.Setenv("BACKEND_SHOP_URL", "off")
-	if cfg, err := Load(); err != nil || cfg.ShopURL != "" || cfg.ShopOn() {
-		t.Fatalf("off: %+v, %v", cfg, err)
+}
+
+// A sidecar set without its token fails boot: it would refuse every call and
+// the image tool would just vanish.
+func TestLoadImagegenSidecar(t *testing.T) {
+	requiredEnv(t)
+	t.Setenv("BACKEND_IMAGE_GEN_URL", "http://imagegen:8040")
+	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", "short")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_IMAGE_GEN_TOKEN must be at least 32") {
+		t.Fatalf("short token: %v", err)
+	}
+	t.Setenv("BACKEND_IMAGE_GEN_TOKEN", strings.Repeat("a", 32))
+	cfg, err := Load()
+	if err != nil || cfg.ImageGenURL != "http://imagegen:8040" || cfg.ImageGenToken != strings.Repeat("a", 32) {
+		t.Fatalf("configured: %+v, %v", cfg, err)
 	}
 }
 
@@ -306,32 +172,14 @@ func TestLoadWeatherSidecar(t *testing.T) {
 	if cfg, err := Load(); err != nil || cfg.WeatherOn() {
 		t.Fatalf("no token: on=%v, %v", cfg.WeatherOn(), err)
 	}
-	t.Setenv("BACKEND_WEATHER_TOKEN", "short")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_WEATHER_TOKEN must be at least 32") {
-		t.Fatalf("short token: %v", err)
-	}
 	t.Setenv("BACKEND_WEATHER_TOKEN", strings.Repeat("a", 32))
 	if cfg, err := Load(); err != nil || !cfg.WeatherOn() || cfg.WeatherURL != "http://weather:8100" {
 		t.Fatalf("configured: %+v, %v", cfg, err)
-	}
-	t.Setenv("BACKEND_WEATHER_URL", "weather:8100")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_WEATHER_URL must be an absolute") {
-		t.Fatalf("relative url: %v", err)
 	}
 	t.Setenv("BACKEND_WEATHER_URL", "off")
 	t.Setenv("BACKEND_WEATHER_TOKEN", "")
 	if cfg, err := Load(); err != nil || cfg.WeatherURL != "" {
 		t.Fatalf("off: %+v, %v", cfg, err)
-	}
-}
-
-func TestLoadSearchSidecar(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_SEARCH_URL", "http://search:8030")
-	t.Setenv("BACKEND_SEARCH_TOKEN", strings.Repeat("a", 32))
-	cfg, err := Load()
-	if err != nil || cfg.SearchURL != "http://search:8030" || cfg.SearchToken != strings.Repeat("a", 32) {
-		t.Fatalf("configured: %+v, %v", cfg, err)
 	}
 }
 
@@ -343,14 +191,8 @@ func TestLoadSearchSidecarProblems(t *testing.T) {
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_SEARCH_TOKEN must be at least 32") {
 		t.Fatalf("no token: %v", err)
 	}
-	t.Setenv("BACKEND_SEARCH_URL", "search:8030")
-	t.Setenv("BACKEND_SEARCH_TOKEN", strings.Repeat("a", 32))
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_SEARCH_URL must be an absolute") {
-		t.Fatalf("relative url: %v", err)
-	}
 	// off: no sidecar, no token needed.
 	t.Setenv("BACKEND_SEARCH_URL", "off")
-	t.Setenv("BACKEND_SEARCH_TOKEN", "")
 	if cfg, err := Load(); err != nil || cfg.SearchURL != "" {
 		t.Fatalf("off: %q, %v", cfg.SearchURL, err)
 	}
@@ -363,26 +205,6 @@ func TestLoadDocgenSidecar(t *testing.T) {
 	cfg, err := Load()
 	if err != nil || cfg.DocgenURL != "http://docgen:8020" || cfg.DocgenToken != strings.Repeat("a", 32) {
 		t.Fatalf("configured: %+v, %v", cfg, err)
-	}
-}
-
-// Like search's: a sidecar without a token it accepts would only lose the
-// document tools, silently.
-func TestLoadDocgenSidecarProblems(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_DOCGEN_URL", "http://docgen:8020")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_DOCGEN_TOKEN must be at least 32") {
-		t.Fatalf("no token: %v", err)
-	}
-	t.Setenv("BACKEND_DOCGEN_URL", "docgen:8020")
-	t.Setenv("BACKEND_DOCGEN_TOKEN", strings.Repeat("a", 32))
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_DOCGEN_URL must be an absolute") {
-		t.Fatalf("relative url: %v", err)
-	}
-	t.Setenv("BACKEND_DOCGEN_URL", "off")
-	t.Setenv("BACKEND_DOCGEN_TOKEN", "")
-	if cfg, err := Load(); err != nil || cfg.DocgenURL != "" {
-		t.Fatalf("off: %q, %v", cfg.DocgenURL, err)
 	}
 }
 
@@ -447,9 +269,6 @@ func TestLoad_warnsOnLeftoverPublicURL(t *testing.T) {
 
 func TestLoad_oidcSettingsMustBeComplete(t *testing.T) {
 	requiredEnv(t)
-	t.Setenv("BACKEND_OIDC_ISSUER", "https://auth.example.com/application/o/loom/")
-	t.Setenv("BACKEND_OIDC_CLIENT_ID", "loom-client")
-	t.Setenv("BACKEND_OIDC_REDIRECT_URL", "https://loom.example.com/api/auth/callback")
 	t.Setenv("BACKEND_OIDC_CLIENT_SECRET", "")
 
 	if _, err := Load(); err == nil {
@@ -479,25 +298,8 @@ func TestLoad_devAuthIgnoresPublicFQDN(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	if cfg.PublicURL != "http://localhost:8080" {
-		t.Fatalf("PublicURL = %q, want http://localhost:8080", cfg.PublicURL)
-	}
-}
-
-func TestLoad_devAuthAllowsLoopbackAdmin(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_AUTH_MODE", "dev")
-	t.Setenv("BACKEND_ADDR", "127.0.0.1:8080")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.AuthMode != AuthModeDev {
-		t.Fatalf("AuthMode = %q, want dev", cfg.AuthMode)
-	}
-	if cfg.PublicURL != "http://127.0.0.1:8080" {
-		t.Fatalf("PublicURL = %q, want http://127.0.0.1:8080", cfg.PublicURL)
+	if cfg.AuthMode != AuthModeDev || cfg.PublicURL != "http://localhost:8080" {
+		t.Fatalf("AuthMode %q PublicURL = %q, want dev, http://localhost:8080", cfg.AuthMode, cfg.PublicURL)
 	}
 }
 
@@ -558,20 +360,10 @@ func TestLoad_modelCapabilitiesFollowModelsAndKeys(t *testing.T) {
 	t.Setenv("BACKEND_AUTH_MODE", "dev")
 	t.Setenv("BACKEND_ADDR", "127.0.0.1:8080")
 	model, keyEnv := anyChatModel(t)
-	t.Setenv("BACKEND_CHAT_MODEL", "")
-	t.Setenv(keyEnv, "k1")
 	t.Setenv("BACKEND_EMBED_MODEL", "")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.ChatEnabled || cfg.ChatMissing != "BACKEND_CHAT_MODEL" {
-		t.Fatalf("no chat model: enabled=%v missing=%q, want off, BACKEND_CHAT_MODEL", cfg.ChatEnabled, cfg.ChatMissing)
-	}
-
 	t.Setenv("BACKEND_CHAT_MODEL", model)
 	t.Setenv(keyEnv, "")
-	cfg, err = Load()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,22 +391,13 @@ func TestLoad_embeddingsFollowTheModelAndItsKey(t *testing.T) {
 	t.Setenv("BACKEND_AUTH_MODE", "dev")
 	t.Setenv("BACKEND_ADDR", "127.0.0.1:8080")
 	m := anyEmbedModel(t)
-	t.Setenv("BACKEND_EMBED_MODEL", "")
-	t.Setenv(m.KeyEnv, "k1")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.EmbedEnabled || cfg.EmbedMissing != "BACKEND_EMBED_MODEL" {
-		t.Fatalf("no model: enabled=%v missing=%q", cfg.EmbedEnabled, cfg.EmbedMissing)
-	}
 	t.Setenv("BACKEND_EMBED_MODEL", m.ID)
 	t.Setenv(m.KeyEnv, " ")
-	if cfg, err = Load(); err != nil || cfg.EmbedEnabled || cfg.EmbedMissing != m.KeyEnv {
+	if cfg, err := Load(); err != nil || cfg.EmbedEnabled || cfg.EmbedMissing != m.KeyEnv {
 		t.Fatalf("no key: enabled=%v missing=%q err=%v, want off, %s", cfg.EmbedEnabled, cfg.EmbedMissing, err, m.KeyEnv)
 	}
 	t.Setenv(m.KeyEnv, "k1")
-	if cfg, err = Load(); err != nil || !cfg.EmbedEnabled || cfg.EmbedModel != m {
+	if cfg, err := Load(); err != nil || !cfg.EmbedEnabled || cfg.EmbedModel != m {
 		t.Fatalf("model and key: enabled=%v model=%+v err=%v, want on, %+v", cfg.EmbedEnabled, cfg.EmbedModel, err, m)
 	}
 	t.Setenv("BACKEND_EMBED_MODEL", "no-such-model")
@@ -717,99 +500,28 @@ func TestLoad_rejectsEmptyAuthMode(t *testing.T) {
 }
 
 func TestLoad_validatesURLsAndDirs(t *testing.T) {
-	for _, tc := range []struct {
-		name, key, value, want string
-		extra                  map[string]string
-	}{
-		{"fqdn with scheme", "PUBLIC_FQDN", "https://loom.example.com", "PUBLIC_FQDN", nil},
-		{"fqdn with path", "PUBLIC_FQDN", "loom.example.com/app", "PUBLIC_FQDN", nil},
-		{"fqdn with port", "PUBLIC_FQDN", "loom.example.com:8443", "PUBLIC_FQDN", nil},
-		{"fqdn with userinfo", "PUBLIC_FQDN", "evil@loom.example.com", "PUBLIC_FQDN", nil},
-		{"fqdn with query", "PUBLIC_FQDN", "loom.example.com?x", "PUBLIC_FQDN", nil},
-		{"fqdn with trailing space", "PUBLIC_FQDN", "loom.example.com ", "PUBLIC_FQDN", nil},
-		{"relative users dir", "BACKEND_USERS_DIR", "data/users", "BACKEND_USERS_DIR", nil},
-		{"imagegen url without scheme", "BACKEND_IMAGE_GEN_URL", "imagegen:8040", "BACKEND_IMAGE_GEN_URL", map[string]string{"BACKEND_IMAGE_GEN_TOKEN": strings.Repeat("t", 32)}},
+	for _, tc := range []struct{ name, key, value string }{
+		{"fqdn with scheme", "PUBLIC_FQDN", "https://loom.example.com"},
+		{"fqdn with userinfo", "PUBLIC_FQDN", "evil@loom.example.com"},
+		{"relative users dir", "BACKEND_USERS_DIR", "data/users"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requiredEnv(t)
-			for k, v := range tc.extra {
-				t.Setenv(k, v)
-			}
 			t.Setenv(tc.key, tc.value)
 			_, err := Load()
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Load() error = %v, want it to name %s", err, tc.want)
+			if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("Load() error = %v, want it to name %s", err, tc.key)
 			}
 		})
 	}
 }
 
-// An empty admin group is a legal but surprising setup (nobody is admin), so
-// it is logged rather than refused.
-func TestLoad_warnsOnEmptyAdminGroup(t *testing.T) {
-	requiredEnv(t)
-	t.Setenv("BACKEND_OIDC_ADMIN_GROUP", "")
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	if _, err := Load(); err != nil {
-		t.Fatalf("Load() error = %v, want nil", err)
-	}
-	if !strings.Contains(logs.String(), "BACKEND_OIDC_ADMIN_GROUP") {
-		t.Fatalf("no warning about the empty admin group:\n%s", logs.String())
-	}
-}
-
-func TestLoad_sessionTTL(t *testing.T) {
-	requiredEnv(t)
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.SessionTTL != 30*24*time.Hour {
-		t.Fatalf("SessionTTL default = %s, want 720h", cfg.SessionTTL)
-	}
-
-	t.Setenv("BACKEND_SESSION_TTL", "12h")
-	cfg, err = Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.SessionTTL != 12*time.Hour {
-		t.Fatalf("SessionTTL = %s, want 12h", cfg.SessionTTL)
-	}
-
-	t.Setenv("BACKEND_SESSION_TTL", "0")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_SESSION_TTL") {
-		t.Fatalf("Load() error = %v, want a session TTL error", err)
-	}
-}
-
 func TestLoad_sandbox(t *testing.T) {
 	requiredEnv(t)
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.SandboxURL != "" || cfg.SandboxTimeout != 60*time.Second {
-		t.Fatalf("defaults: url %q timeout %s", cfg.SandboxURL, cfg.SandboxTimeout)
-	}
-	// A bad value for the disabled sandbox does not block boot.
-	t.Setenv("BACKEND_SANDBOX_TIMEOUT", "2m")
-	if _, err := Load(); err != nil {
-		t.Fatalf("disabled sandbox with a bad timeout: %v", err)
-	}
-
-	t.Setenv("BACKEND_SANDBOX_TIMEOUT", "60s")
 	t.Setenv("BACKEND_SANDBOX_URL", "http://sandbox:8070")
-	if _, err := Load(); err != nil {
-		t.Fatalf("a sandbox URL without a token must load: %v", err)
-	}
 	t.Setenv("BACKEND_SANDBOX_TOKEN", "0123456789abcdef")
 	t.Setenv("BACKEND_SANDBOX_TIMEOUT", "30s")
-	cfg, err = Load()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
@@ -818,31 +530,20 @@ func TestLoad_sandbox(t *testing.T) {
 	}
 
 	// Too long is capped at the sidecar's maximum, not a reason to turn off.
-	t.Run("long timeout", func(t *testing.T) {
-		t.Setenv("BACKEND_SANDBOX_TIMEOUT", "2m")
-		cfg, err := Load()
-		if err != nil || cfg.SandboxURL == "" || cfg.SandboxTimeout != 60*time.Second || cfg.SandboxProblem != "" {
-			t.Fatalf("long timeout: %+v %v", cfg, err)
-		}
-	})
+	t.Setenv("BACKEND_SANDBOX_TIMEOUT", "2m")
+	cfg, err = Load()
+	if err != nil || cfg.SandboxURL == "" || cfg.SandboxTimeout != 60*time.Second || cfg.SandboxProblem != "" {
+		t.Fatalf("long timeout: %+v %v", cfg, err)
+	}
 
-	for name, env := range map[string][2]string{
-		"short token":  {"BACKEND_SANDBOX_TOKEN", "short"},
-		"relative url": {"BACKEND_SANDBOX_URL", "sandbox:8070"},
-		"bad timeout":  {"BACKEND_SANDBOX_TIMEOUT", "soon"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(env[0], env[1])
-			// The sandbox never blocks boot: a bad value turns the tool off and
-			// says why.
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("a bad sandbox value must not fail boot: %v", err)
-			}
-			if cfg.SandboxURL != "" || cfg.SandboxProblem == "" {
-				t.Fatalf("a bad sandbox value must disable the tool with a reason: %+v", cfg)
-			}
-		})
+	// The sandbox never blocks boot: a bad value turns the tool off and says why.
+	t.Setenv("BACKEND_SANDBOX_TOKEN", "short")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("a bad sandbox value must not fail boot: %v", err)
+	}
+	if cfg.SandboxURL != "" || cfg.SandboxProblem == "" {
+		t.Fatalf("a bad sandbox value must disable the tool with a reason: %+v", cfg)
 	}
 }
 

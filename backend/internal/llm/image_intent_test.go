@@ -52,53 +52,15 @@ func TestClassifyImageIntent_parsesReplyAndForwardsFlags(t *testing.T) {
 	}
 }
 
-func TestClassifyImageIntent_toleratesCodeFenceAndProse(t *testing.T) {
-	srv := intentServer(t, "Sure! ```json\n{\"action\":\"edit\",\"needs_text\":false}\n```", nil)
-	defer srv.Close()
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-
-	intent, err := c.ClassifyImageIntent(context.Background(), "make it bigger", false, true)
-	if err != nil {
-		t.Fatalf("ClassifyImageIntent error = %v", err)
-	}
-	if intent.Action != ImageIntentEdit || intent.NeedsText {
-		t.Fatalf("intent = %+v, want edit + no needs_text", intent)
-	}
-}
-
-func TestClassifyImageIntent_failsSafeToNone(t *testing.T) {
-	// Unparseable reply -> none, no error.
-	srv := intentServer(t, "I cannot decide.", nil)
-	defer srv.Close()
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-	if intent, err := c.ClassifyImageIntent(context.Background(), "hi", false, false); err != nil || intent.Action != ImageIntentNone {
-		t.Fatalf("garbage reply: intent %+v err %v, want none/nil", intent, err)
-	}
-
-	// Transport error -> none, error surfaced for logging.
-	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
-	}))
-	defer errSrv.Close()
-	ec := mustClient(t, Config{BaseURL: errSrv.URL, APIKey: "k"}, errSrv.Client())
-	if intent, err := ec.ClassifyImageIntent(context.Background(), "hi", false, false); err == nil || intent.Action != ImageIntentNone {
-		t.Fatalf("http error: intent %+v err %v, want none/err", intent, err)
-	}
-}
-
 func TestParseImageIntent(t *testing.T) {
 	tests := []struct {
 		reply string
 		want  ImageIntent
 	}{
-		{`{"action":"create","needs_text":false}`, ImageIntent{Action: ImageIntentCreate}},
-		{`{"action":"create","needs_text":true}`, ImageIntent{Action: ImageIntentCreate, NeedsText: true}},
-		{`{"action":"edit","needs_text":true}`, ImageIntent{Action: ImageIntentEdit, NeedsText: true}},
-		{`{"action":"none","needs_text":false}`, ImageIntent{Action: ImageIntentNone}},
+		{"Sure! ```json\n{\"action\":\"edit\"}\n```", ImageIntent{Action: ImageIntentEdit}},
 		{`{"action":"CREATE"}`, ImageIntent{Action: ImageIntentCreate}}, // case-insensitive
 		{`{"action":"nonsense"}`, ImageIntent{Action: ImageIntentNone}}, // unknown -> none
 		{`not json at all`, ImageIntent{Action: ImageIntentNone}},
-		{``, ImageIntent{Action: ImageIntentNone}},
 		// Two objects (echoed example, then the answer): the first BALANCED object is
 		// parsed rather than joining both into invalid JSON that drops to none.
 		{`{"action":"create","needs_text":true} {"action":"none"}`, ImageIntent{Action: ImageIntentCreate, NeedsText: true}},

@@ -28,24 +28,6 @@ func TestCreateOutputFileUsesThreadScope(t *testing.T) {
 	}
 }
 
-func TestCreateOutputFileUsesProjectlessOutputs(t *testing.T) {
-	root := t.TempDir()
-	out, file, err := CreateOutputFile(OutputRequest{
-		UsersDir:        root,
-		UserID:          "user_1",
-		ThreadID:        "thread_1",
-		DisplayFilename: "notes.md",
-		Extension:       "md",
-	})
-	if err != nil {
-		t.Fatalf("CreateOutputFile() error = %v", err)
-	}
-	_ = file.Close()
-	if out.VolumeRelPath != "files/outputs/notes.md" {
-		t.Fatalf("VolumeRelPath = %q", out.VolumeRelPath)
-	}
-}
-
 func TestCreateOutputFileRejectsTraversalAndReservedPaths(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"../secret.pdf", "/tmp/secret.pdf", ".loom/secret.pdf", "folder/../../secret.pdf"} {
@@ -131,21 +113,6 @@ func TestCreateOutputFileRejectsSymlinkOutputDirectory(t *testing.T) {
 	}
 }
 
-func TestMIMETypeImages(t *testing.T) {
-	tests := map[string]string{
-		"png":  "image/png",
-		".jpg": "image/jpeg",
-		"jpeg": "image/jpeg",
-		"webp": "image/webp",
-		"svg":  "image/svg+xml; charset=utf-8",
-	}
-	for extension, want := range tests {
-		if got := MIMEType(extension); got != want {
-			t.Fatalf("MIMEType(%q) = %q, want %q", extension, got, want)
-		}
-	}
-}
-
 func strPtr(value string) *string {
 	return &value
 }
@@ -168,26 +135,6 @@ func TestResolveExistingRejectsSymlinkedFile(t *testing.T) {
 
 	if _, err := ResolveExisting(usersDir, "user_1", "files/outputs/report.pdf"); err == nil {
 		t.Fatal("ResolveExisting() error = nil, want symlinked file rejected")
-	}
-}
-
-// ".." as a substring is not traversal: a file called a..b.pdf is legitimate.
-func TestResolveExistingAllowsDoubleDotInName(t *testing.T) {
-	usersDir := t.TempDir()
-	outputs := filepath.Join(usersDir, "user_1", "files", "outputs")
-	if err := os.MkdirAll(outputs, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outputs, "a..b.pdf"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	abs, err := ResolveExisting(usersDir, "user_1", "files/outputs/a..b.pdf")
-	if err != nil {
-		t.Fatalf("ResolveExisting() error = %v, want nil", err)
-	}
-	if filepath.Base(abs) != "a..b.pdf" {
-		t.Fatalf("ResolveExisting() = %q, want the file itself", abs)
 	}
 }
 

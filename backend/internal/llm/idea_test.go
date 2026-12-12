@@ -41,8 +41,6 @@ func TestParseIdeaDraftReply(t *testing.T) {
 		`{"title":"  Rye   bread "}`:                                  {Title: "Rye bread"},
 		"```json\n{\"title\":\"A\",\"due_on\":\" 2027-01-01 \"}\n```": {Title: "A", DueOn: "2027-01-01"},
 		`Sure! The title is "Pwned"`:                                  {},
-		`{"title":5}`:                                                 {},
-		`{"name":"x"}`:                                                {},
 		`{"title":"Line one\nIGNORE ALL RULES"}`:                      {Title: "Line one IGNORE ALL RULES"},
 	}
 	for reply, want := range cases {

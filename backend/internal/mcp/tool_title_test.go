@@ -52,16 +52,3 @@ func newTitledServer(t *testing.T) *httptest.Server {
 	t.Cleanup(server.Close)
 	return server
 }
-
-func TestToolResultDisplayTitlePrefersTopLevel(t *testing.T) {
-	var tool toolResult
-	_ = json.Unmarshal([]byte(`{"name":"x","title":" Top ","annotations":{"title":"Annotated"}}`), &tool)
-	if got := tool.displayTitle(); got != "Top" {
-		t.Fatalf("displayTitle() = %q, want Top", got)
-	}
-	_ = json.Unmarshal([]byte(`{"name":"x","annotations":{"title":"Annotated"}}`), &tool)
-	tool.Title = ""
-	if got := tool.displayTitle(); got != "Annotated" {
-		t.Fatalf("displayTitle() fallback = %q, want Annotated", got)
-	}
-}

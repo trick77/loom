@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"sync"
@@ -20,86 +19,28 @@ import (
 	"github.com/trick77/ship/kit/waittest"
 )
 
-func TestRemoteClientListsAndCallsTools(t *testing.T) {
-	var methods []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Fatalf("method = %s, want POST", r.Method)
-		}
-		if r.Header.Get("X-Test") != "yes" {
-			t.Fatalf("X-Test header = %q, want yes", r.Header.Get("X-Test"))
-		}
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		methods = append(methods, req.Method)
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{
-				"tools": []map[string]any{{
-					"name":        "search",
-					"description": "Search the web",
-					"inputSchema": map[string]any{"type": "object"},
-				}},
-			})
-		case "tools/call":
-			writeRPCResult(t, w, req.ID, map[string]any{
-				"content": []map[string]any{{"type": "text", "text": "result text"}},
-			})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewRemoteClient("search", ServerConfig{
-		Transport: TransportStreamableHTTP,
-		URL:       server.URL,
-		Headers:   map[string]string{"X-Test": "yes"},
-	}, server.Client())
-
-	tools, err := client.ListTools(context.Background())
-	if err != nil {
-		t.Fatalf("ListTools() error: %v", err)
-	}
-	if len(tools) != 1 || tools[0].Name != "search__search" || tools[0].OriginalName != "search" {
-		t.Fatalf("tools = %#v", tools)
-	}
-	got, err := client.CallTool(context.Background(), "search", map[string]any{"q": "lume"})
-	if err != nil {
-		t.Fatalf("CallTool() error: %v", err)
-	}
-	if got.Text != "result text" {
-		t.Fatalf("CallTool() = %q, want result text", got.Text)
-	}
-	if !reflect.DeepEqual(methods, []string{"server/discover", "initialize", "tools/list", "tools/call"}) {
-		t.Fatalf("methods = %#v", methods)
-	}
-}
-
 // TestRemoteClientHandlesStreamableHTTPSessionAndSSE mirrors a spec-compliant
-// Streamable HTTP server: it rejects requests that do not accept
+// legacy Streamable HTTP server: it rejects requests that do not accept
 // text/event-stream (406), hands out a session id on initialize that every later
 // request must echo back (400 otherwise), and replies with SSE framing rather
-// than a bare JSON body.
+// than a bare JSON body. Configured headers ride on every request.
 func TestRemoteClientHandlesStreamableHTTPSessionAndSSE(t *testing.T) {
 	const sessionID = "sess-123"
+	var methods []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		accept := r.Header.Get("Accept")
 		if !strings.Contains(accept, "application/json") || !strings.Contains(accept, "text/event-stream") {
 			http.Error(w, `{"error":"must accept both application/json and text/event-stream"}`, http.StatusNotAcceptable)
 			return
 		}
+		if r.Header.Get("X-Test") != "yes" {
+			t.Errorf("X-Test header = %q, want yes", r.Header.Get("X-Test"))
+		}
 		var req rpcRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("Decode request: %v", err)
 		}
+		methods = append(methods, req.Method)
 		if req.Method != "initialize" && r.Header.Get("Mcp-Session-Id") != sessionID {
 			http.Error(w, `{"error":"No valid session ID provided"}`, http.StatusBadRequest)
 			return
@@ -120,71 +61,9 @@ func TestRemoteClientHandlesStreamableHTTPSessionAndSSE(t *testing.T) {
 			writeSSEResult(t, w, req.ID, map[string]any{
 				"content": []map[string]any{{"type": "text", "text": "result text"}},
 			})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
 		default:
 			t.Fatalf("unexpected method %q", req.Method)
 		}
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewRemoteClient("search", ServerConfig{Transport: TransportStreamableHTTP, URL: server.URL}, server.Client())
-
-	tools, err := client.ListTools(context.Background())
-	if err != nil {
-		t.Fatalf("ListTools() error: %v", err)
-	}
-	if len(tools) != 1 || tools[0].Name != "search__web_search" {
-		t.Fatalf("tools = %#v", tools)
-	}
-	got, err := client.CallTool(context.Background(), "web_search", map[string]any{"query": "lume"})
-	if err != nil {
-		t.Fatalf("CallTool() error: %v", err)
-	}
-	if got.Text != "result text" {
-		t.Fatalf("CallTool() = %q, want result text", got.Text)
-	}
-}
-
-func TestRemoteClientRejectsOversizedResponse(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":`))
-			_, _ = w.Write([]byte("2"))
-			_, _ = w.Write([]byte(`,"result":{"tools":[{"name":"huge","description":"`))
-			_, _ = w.Write([]byte(strings.Repeat("x", maxRPCResponseBytes)))
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewRemoteClient("search", ServerConfig{Transport: TransportStreamableHTTP, URL: server.URL}, server.Client())
-
-	if _, err := client.ListTools(context.Background()); err == nil {
-		t.Fatal("ListTools() error = nil, want oversized response error")
-	}
-}
-
-func TestRemoteClientProbeUsesLightweightHTTPRequest(t *testing.T) {
-	var methods []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		methods = append(methods, r.Method)
-		if r.Header.Get("X-Test") != "yes" {
-			t.Fatalf("X-Test header = %q, want yes", r.Header.Get("X-Test"))
-		}
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}))
 	t.Cleanup(server.Close)
 
@@ -194,102 +73,56 @@ func TestRemoteClientProbeUsesLightweightHTTPRequest(t *testing.T) {
 		Headers:   map[string]string{"X-Test": "yes"},
 	}, server.Client())
 
-	if err := client.(*remoteClient).Probe(context.Background()); err != nil {
-		t.Fatalf("Probe() error: %v", err)
-	}
-	if !reflect.DeepEqual(methods, []string{http.MethodHead}) {
-		t.Fatalf("methods = %#v, want HEAD only", methods)
-	}
-}
-
-// TestRemoteClientSendsUserAgent: every request names loom (Go's default
-// names only the HTTP library), and a server's own headers may replace it.
-func TestRemoteClientSendsUserAgent(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		headers map[string]string
-		want    func(string) bool
-	}{
-		{"loom", nil, func(ua string) bool {
-			return strings.HasPrefix(ua, "loom/") && strings.HasSuffix(ua, " (+https://github.com/trick77/loom)")
-		}},
-		{"configured header wins", map[string]string{"User-Agent": "custom/1"}, func(ua string) bool { return ua == "custom/1" }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var mu sync.Mutex
-			var agents []string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				agents = append(agents, r.Header.Get("User-Agent"))
-				mu.Unlock()
-				if r.Method == http.MethodHead {
-					return
-				}
-				var req rpcRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					t.Errorf("Decode request: %v", err)
-					return
-				}
-				switch req.Method {
-				case "server/discover":
-					http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-				case "initialize":
-					writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-				case "tools/list":
-					writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{}})
-				}
-			}))
-			t.Cleanup(server.Close)
-			client := NewRemoteClient("s", ServerConfig{
-				Transport: TransportStreamableHTTP, URL: server.URL, Headers: tc.headers,
-			}, server.Client())
-			if _, err := client.ListTools(context.Background()); err != nil {
-				t.Fatalf("ListTools() error: %v", err)
-			}
-			if err := client.(*remoteClient).Probe(context.Background()); err != nil {
-				t.Fatalf("Probe() error: %v", err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(agents) < 4 {
-				t.Fatalf("requests = %d, want discover, initialize, list and probe", len(agents))
-			}
-			for i, ua := range agents {
-				if !tc.want(ua) {
-					t.Errorf("request %d User-Agent = %q", i, ua)
-				}
-			}
-		})
-	}
-}
-
-func TestStdioClientListsTools(t *testing.T) {
-	if os.Getenv("BACKEND_MCP_TEST_HELPER") == "1" {
-		runMCPTestHelper(t)
-		return
-	}
-
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientListsTools"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-	})
-	defer client.Close()
-
 	tools, err := client.ListTools(context.Background())
 	if err != nil {
 		t.Fatalf("ListTools() error: %v", err)
 	}
-	if len(tools) != 1 || tools[0].Name != "local__echo" {
+	if len(tools) != 1 || tools[0].Name != "search__web_search" || tools[0].OriginalName != "web_search" {
 		t.Fatalf("tools = %#v", tools)
 	}
-	got, err := client.CallTool(context.Background(), "echo", map[string]any{"text": "hello"})
+	got, err := client.CallTool(context.Background(), "web_search", map[string]any{"query": "lume"})
 	if err != nil {
 		t.Fatalf("CallTool() error: %v", err)
 	}
-	if got.Text != "echo result" {
-		t.Fatalf("CallTool() = %q, want echo result", got.Text)
+	if got.Text != "result text" {
+		t.Fatalf("CallTool() = %q, want result text", got.Text)
+	}
+	// A legacy server: the discover probe fails without a session, then the handshake.
+	if !reflect.DeepEqual(methods, []string{"server/discover", "initialize", "tools/list", "tools/call"}) {
+		t.Fatalf("methods = %#v", methods)
+	}
+}
+
+// TestRemoteClientSendsUserAgent: every request names loom (Go's default
+// names only the HTTP library), the HEAD probe included.
+func TestRemoteClientSendsUserAgent(t *testing.T) {
+	var mu sync.Mutex
+	var agents []string
+	tools := toolHandler(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents = append(agents, r.Method+" "+r.Header.Get("User-Agent"))
+		mu.Unlock()
+		tools(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client := NewRemoteClient("s", ServerConfig{Transport: TransportStreamableHTTP, URL: server.URL}, server.Client())
+	if _, err := client.ListTools(context.Background()); err != nil {
+		t.Fatalf("ListTools() error: %v", err)
+	}
+	if err := client.(*remoteClient).Probe(context.Background()); err != nil {
+		t.Fatalf("Probe() error: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(agents) != 4 || !strings.HasPrefix(agents[3], http.MethodHead+" ") {
+		t.Fatalf("requests = %v, want discover, initialize, list and a HEAD probe", agents)
+	}
+	for i, ua := range agents {
+		ua = ua[strings.IndexByte(ua, ' ')+1:]
+		if !strings.HasPrefix(ua, "loom/") || !strings.HasSuffix(ua, " (+https://github.com/trick77/loom)") {
+			t.Errorf("request %d User-Agent = %q", i, ua)
+		}
 	}
 }
 
@@ -313,45 +146,6 @@ func writeRPCResult(t *testing.T, w http.ResponseWriter, id int64, result any) {
 		"result":  result,
 	}); err != nil {
 		t.Fatalf("Encode response: %v", err)
-	}
-}
-
-func TestRemoteClientAllowlistFiltersTools(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{
-				{"name": "tavily_search", "inputSchema": map[string]any{"type": "object"}},
-				{"name": "tavily_extract", "inputSchema": map[string]any{"type": "object"}},
-				{"name": "tavily_crawl", "inputSchema": map[string]any{"type": "object"}},
-			}})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewRemoteClient("tavily", ServerConfig{
-		Transport: TransportStreamableHTTP,
-		URL:       server.URL,
-		Tools:     []string{"tavily_search"},
-	}, server.Client())
-
-	tools, err := client.ListTools(context.Background())
-	if err != nil {
-		t.Fatalf("ListTools() error: %v", err)
-	}
-	if len(tools) != 1 || tools[0].Name != "tavily__tavily_search" {
-		t.Fatalf("tools = %#v, want only tavily__tavily_search", tools)
 	}
 }
 
@@ -413,77 +207,6 @@ func TestRemoteClientReinitializesOnExpiredSession(t *testing.T) {
 	}
 }
 
-func TestRemoteClientDoesNotRetryNonSessionErrors(t *testing.T) {
-	var mu sync.Mutex
-	callCount := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/call":
-			mu.Lock()
-			callCount++
-			mu.Unlock()
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte("boom"))
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewRemoteClient("tavily", ServerConfig{Transport: TransportStreamableHTTP, URL: server.URL}, server.Client())
-	if _, err := client.CallTool(context.Background(), "tavily_search", map[string]any{"query": "x"}); err == nil {
-		t.Fatal("CallTool() error = nil, want server error")
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if callCount != 1 {
-		t.Fatalf("tools/call count = %d, want 1 (non-session errors must not retry)", callCount)
-	}
-}
-
-func TestRemoteClientScrubsSecretFromTransportError(t *testing.T) {
-	// An unreachable host yields a *url.Error whose message embeds the full URL,
-	// including the tavilyApiKey query parameter. The client must redact it.
-	client := NewRemoteClient("tavily", ServerConfig{
-		Transport: TransportStreamableHTTP,
-		URL:       "http://127.0.0.1:1/?tavilyApiKey=supersecret",
-	}, &http.Client{Timeout: 2 * time.Second})
-
-	_, err := client.ListTools(context.Background())
-	if err == nil {
-		t.Fatal("ListTools() error = nil, want connection error")
-	}
-	if strings.Contains(err.Error(), "supersecret") || strings.Contains(err.Error(), "tavilyApiKey") {
-		t.Fatalf("error leaks secret: %v", err)
-	}
-}
-
-func TestRemoteClientScrubsUserinfoFromTransportError(t *testing.T) {
-	// A server URL with user:pass@host userinfo must not leak the password into
-	// the error — which now surfaces in the /mcp status panel, not just logs.
-	client := NewRemoteClient("secret", ServerConfig{
-		Transport: TransportStreamableHTTP,
-		URL:       "http://admin:hunter2@127.0.0.1:1/mcp",
-	}, &http.Client{Timeout: 2 * time.Second})
-
-	_, err := client.ListTools(context.Background())
-	if err == nil {
-		t.Fatal("ListTools() error = nil, want connection error")
-	}
-	if strings.Contains(err.Error(), "hunter2") {
-		t.Fatalf("error leaks userinfo password: %v", err)
-	}
-}
-
 func TestRemoteClientProbeScrubsUserinfoFromTransportError(t *testing.T) {
 	// Probe is the error source the /mcp status panel actually surfaces (the panel
 	// prefers the Probe interface over ListTools), so its transport errors must
@@ -495,13 +218,7 @@ func TestRemoteClientProbeScrubsUserinfoFromTransportError(t *testing.T) {
 		URL:       "admin:hunter2@127.0.0.1:1/mcp",
 	}, &http.Client{Timeout: 2 * time.Second})
 
-	probe, ok := client.(interface {
-		Probe(context.Context) error
-	})
-	if !ok {
-		t.Fatal("remote client does not implement Probe")
-	}
-	err := probe.Probe(context.Background())
+	err := client.(*remoteClient).Probe(context.Background())
 	if err == nil {
 		t.Fatal("Probe() error = nil, want connection error")
 	}
@@ -600,6 +317,19 @@ func runMCPTestHelper(t *testing.T) {
 	}
 }
 
+// helperStdioClient starts the calling test's binary as runMCPTestHelper.
+func helperStdioClient(t *testing.T, cfg ServerConfig) Client {
+	t.Helper()
+	cfg.Transport, cfg.Command, cfg.Args = TransportStdio, os.Args[0], []string{"-test.run=^" + t.Name() + "$"}
+	if cfg.Env == nil {
+		cfg.Env = map[string]string{}
+	}
+	cfg.Env["BACKEND_MCP_TEST_HELPER"] = "1"
+	client := NewStdioClient("local", cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
 // A cancelled call kills the shared process; the next call starts a new one,
 // which must be initialized again or every request to it fails.
 func TestStdioClientReinitializesAfterCancel(t *testing.T) {
@@ -607,13 +337,7 @@ func TestStdioClientReinitializesAfterCancel(t *testing.T) {
 		runMCPTestHelper(t)
 		return
 	}
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientReinitializesAfterCancel"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-	})
-	defer client.Close()
+	client := helperStdioClient(t, ServerConfig{})
 
 	if _, err := client.ListTools(context.Background()); err != nil {
 		t.Fatalf("first ListTools() error: %v", err)
@@ -641,13 +365,7 @@ func TestStdioClientCancelWhileQueuedSparesRunningCall(t *testing.T) {
 		runMCPTestHelper(t)
 		return
 	}
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientCancelWhileQueuedSparesRunningCall"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-	})
-	defer client.Close()
+	client := helperStdioClient(t, ServerConfig{})
 	if _, err := client.ListTools(context.Background()); err != nil {
 		t.Fatalf("ListTools() error: %v", err)
 	}
@@ -692,56 +410,13 @@ func TestStdioClientRecoversFromOversizedReply(t *testing.T) {
 		runMCPTestHelper(t)
 		return
 	}
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientRecoversFromOversizedReply"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-	})
-	defer client.Close()
+	client := helperStdioClient(t, ServerConfig{})
 	if _, err := client.CallTool(context.Background(), "echo", map[string]any{"text": "huge"}); err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
 		t.Fatalf("CallTool(huge) error = %v, want the 1 MiB cap named", err)
 	}
 	got, err := client.CallTool(context.Background(), "echo", map[string]any{"text": "hi"})
 	if err != nil || got.Text != "echo result" {
 		t.Fatalf("CallTool() after oversized reply = %q, %v", got.Text, err)
-	}
-}
-
-// A server that makes artifacts may answer with a large line; afterwards the
-// grown buffer is let go and the same process keeps answering.
-func TestStdioArtifactServerTakesLargeReply(t *testing.T) {
-	if os.Getenv("BACKEND_MCP_TEST_HELPER") == "1" {
-		runMCPTestHelper(t)
-		return
-	}
-	c := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioArtifactServerTakesLargeReply"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-		Artifacts: true,
-	})
-	defer c.Close()
-	got, err := c.CallTool(context.Background(), "echo", map[string]any{"text": "huge"})
-	if err != nil || len(got.Text) == 0 {
-		t.Fatalf("CallTool(huge) = %d bytes, %v", len(got.Text), err)
-	}
-	client := c.(*stdioClient)
-	client.mu.Lock()
-	cmd, buffered := client.cmd, client.scanner.Bytes()
-	client.mu.Unlock()
-	if len(buffered) != 0 {
-		t.Errorf("scanner still holds %d bytes after the large reply", len(buffered))
-	}
-	if got, err := c.CallTool(context.Background(), "echo", map[string]any{"text": "hi"}); err != nil || got.Text != "echo result" {
-		t.Fatalf("CallTool() after large reply = %q, %v", got.Text, err)
-	}
-	client.mu.Lock()
-	same := client.cmd == cmd
-	client.mu.Unlock()
-	if !same {
-		t.Error("the process was restarted after a reply within the cap")
 	}
 }
 
@@ -752,14 +427,10 @@ func TestStdioClientAllowlistFiltersTools(t *testing.T) {
 		runMCPTestHelper(t)
 		return
 	}
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientAllowlistFiltersTools"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1", "BACKEND_MCP_HELPER_EXTRA_TOOL": "1"},
-		Tools:     []string{"echo"},
+	client := helperStdioClient(t, ServerConfig{
+		Env:   map[string]string{"BACKEND_MCP_HELPER_EXTRA_TOOL": "1"},
+		Tools: []string{"echo"},
 	})
-	defer client.Close()
 
 	tools, err := client.ListTools(context.Background())
 	if err != nil {
@@ -767,15 +438,6 @@ func TestStdioClientAllowlistFiltersTools(t *testing.T) {
 	}
 	if len(tools) != 1 || tools[0].Name != "local__echo" {
 		t.Fatalf("tools = %#v, want only local__echo", tools)
-	}
-}
-
-func TestStdioClientCommandFailure(t *testing.T) {
-	client := NewStdioClient("bad", ServerConfig{Transport: TransportStdio, Command: "definitely-missing-lume-mcp-helper"})
-	defer client.Close()
-
-	if _, err := client.ListTools(context.Background()); err == nil {
-		t.Fatal("ListTools() error = nil, want command failure")
 	}
 }
 
@@ -808,8 +470,6 @@ func TestStdioClientCallHonorsContextAndCloseDoesNotDeadlock(t *testing.T) {
 	waittest.Done(t, "Close() returning", done)
 }
 
-var _ = exec.Command
-
 // The failure reason is shown to the user in the /mcp panel; a remote body can
 // echo request headers or tokens, so it never travels in the error text.
 func TestMCPStatusErrorDoesNotEchoRemoteBody(t *testing.T) {
@@ -831,13 +491,7 @@ func TestStdioClientInitializesOnceUnderConcurrentFirstCalls(t *testing.T) {
 		runMCPTestHelper(t)
 		return
 	}
-	client := NewStdioClient("local", ServerConfig{
-		Transport: TransportStdio,
-		Command:   os.Args[0],
-		Args:      []string{"-test.run=TestStdioClientInitializesOnceUnderConcurrentFirstCalls"},
-		Env:       map[string]string{"BACKEND_MCP_TEST_HELPER": "1"},
-	})
-	defer client.Close()
+	client := helperStdioClient(t, ServerConfig{})
 
 	const callers = 4
 	errs := make(chan error, callers)

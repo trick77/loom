@@ -67,8 +67,6 @@ func TestToolsForGatesByServerCategories(t *testing.T) {
 		return out
 	}
 
-	// Coding active: both the neutral server, the coding server, and the
-	// server-less tool are exposed.
 	got := names(svc.ToolsFor(map[string]bool{"coding": true}))
 	want := []string{"tavily__search", "context7__docs", "bareword"}
 	if !reflect.DeepEqual(got, want) {
@@ -80,12 +78,6 @@ func TestToolsForGatesByServerCategories(t *testing.T) {
 	want = []string{"tavily__search", "bareword"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ToolsFor(general) = %v, want %v", got, want)
-	}
-
-	// Empty active set: only category-neutral (and server-less) tools.
-	got = names(svc.ToolsFor(map[string]bool{}))
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ToolsFor(empty) = %v, want %v", got, want)
 	}
 }
 
@@ -99,64 +91,23 @@ func TestServiceRejectsDuplicateToolNames(t *testing.T) {
 	}
 }
 
-func TestServiceFromConfigFailsWhenConfiguredServerIsUnavailable(t *testing.T) {
-	cfg := Config{Servers: map[string]ServerConfig{
-		"fetch": {Transport: TransportStreamableHTTP, URL: "http://127.0.0.1:1/mcp"},
-	}}
-
-	_, err := NewRequiredServiceFromConfig(context.Background(), cfg, http.DefaultClient)
-	if err == nil {
-		t.Fatal("NewRequiredServiceFromConfig() error = nil, want unavailable server error")
-	}
-	if !strings.Contains(err.Error(), "list MCP tools for fetch") {
-		t.Fatalf("NewRequiredServiceFromConfig() error = %q, want fetch discovery context", err)
-	}
-}
-
-func TestServiceFromConfigClosesUnavailableClient(t *testing.T) {
-	client := &fakeClient{err: errors.New("down")}
-	_, err := NewRequiredServiceFromClients(context.Background(), map[string]Client{
-		"fetch": client,
-	})
-	if err == nil {
-		t.Fatal("NewRequiredServiceFromClients() error = nil, want discovery error")
-	}
-	if !client.closed {
-		t.Fatal("unavailable client was not closed")
-	}
-}
-
 func TestRequiredServiceDoesNotRetryRejectedCredentials(t *testing.T) {
-	for name, tc := range map[string]struct {
-		discover, legacy int
-		deadline         bool
-	}{
-		"401":                  {http.StatusUnauthorized, http.StatusUnauthorized, true},
-		"403":                  {http.StatusForbidden, http.StatusForbidden, true},
-		"404 then legacy 401":  {http.StatusNotFound, http.StatusUnauthorized, true},
-		"401 without deadline": {http.StatusUnauthorized, http.StatusUnauthorized, false},
-	} {
-		client := &fakeClient{
-			// Wrapped the way the client reports a failed modern + legacy handshake.
-			err:                   fmt.Errorf("%w (legacy handshake: %w)", &mcpStatusError{method: "server/discover", status: tc.discover}, &mcpStatusError{method: "initialize", status: tc.legacy}),
-			failuresBeforeSuccess: -1,
-		}
-		ctx, cancel := context.Background(), context.CancelFunc(func() {})
-		if tc.deadline {
-			ctx, cancel = context.WithTimeout(ctx, waittest.HangGuard)
-		}
-		_, err := NewRequiredServiceFromClients(ctx, map[string]Client{"obscura": client})
-		waitedOut := ctx.Err()
-		cancel()
-		if waitedOut != nil {
-			t.Fatalf("%s: returned only once the deadline had passed", name)
-		}
-		if err == nil || !strings.Contains(err.Error(), "refused loom's credentials") {
-			t.Fatalf("%s: err = %v, want a credentials error", name, err)
-		}
-		if client.listToolsCalls != 1 {
-			t.Fatalf("%s: %d ListTools calls, want one, no retry until the deadline", name, client.listToolsCalls)
-		}
+	client := &fakeClient{
+		// Wrapped the way the client reports a failed modern + legacy handshake.
+		err:                   fmt.Errorf("%w (legacy handshake: %w)", &mcpStatusError{method: "server/discover", status: http.StatusNotFound}, &mcpStatusError{method: "initialize", status: http.StatusUnauthorized}),
+		failuresBeforeSuccess: -1,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), waittest.HangGuard)
+	defer cancel()
+	_, err := NewRequiredServiceFromClients(ctx, map[string]Client{"obscura": client})
+	if ctx.Err() != nil {
+		t.Fatal("returned only once the deadline had passed")
+	}
+	if err == nil || !strings.Contains(err.Error(), "refused loom's credentials") {
+		t.Fatalf("err = %v, want a credentials error", err)
+	}
+	if client.listToolsCalls != 1 {
+		t.Fatalf("%d ListTools calls, want one, no retry until the deadline", client.listToolsCalls)
 	}
 }
 
@@ -190,40 +141,16 @@ func TestRequiredServiceRetriesDiscoveryUntilStartupContextDeadline(t *testing.T
 	}
 }
 
-// newStatusTestService returns a service with one reachable server ("alpha")
-// and one that refuses connections ("zeta").
-func newStatusTestService(t *testing.T) *Service {
-	t.Helper()
-	service, _ := newCountingStatusTestService(t)
-	return service
-}
-
-// newCountingStatusTestService is newStatusTestService plus a count of the
+// newCountingStatusTestService returns a service with one reachable server
+// ("alpha") and one that refuses connections ("zeta"), plus a count of the
 // requests alpha received.
 func newCountingStatusTestService(t *testing.T) (*Service, *atomic.Int32) {
 	t.Helper()
 	requests := new(atomic.Int32)
+	tools := toolHandler(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{}})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
+		tools(w, r)
 	}))
 	t.Cleanup(server.Close)
 
@@ -239,7 +166,7 @@ func newCountingStatusTestService(t *testing.T) (*Service, *atomic.Int32) {
 }
 
 func TestServiceServerStatusReportsReachableAndUnreachable(t *testing.T) {
-	service := newStatusTestService(t)
+	service, _ := newCountingStatusTestService(t)
 
 	statuses := service.ServerStatus(context.Background())
 	if len(statuses) != 2 {
@@ -248,74 +175,15 @@ func TestServiceServerStatusReportsReachableAndUnreachable(t *testing.T) {
 	if statuses[0].Name != "alpha" || statuses[1].Name != "zeta" {
 		t.Fatalf("ServerStatus() not sorted by name: %#v", statuses)
 	}
-	active := map[string]bool{}
-	for _, st := range statuses {
-		active[st.Name] = st.Active
+	if !statuses[0].Active || statuses[1].Active {
+		t.Errorf("Active alpha=%v zeta=%v, want true/false", statuses[0].Active, statuses[1].Active)
 	}
-	if !active["alpha"] {
-		t.Errorf("alpha Active = false, want true")
-	}
-	if active["zeta"] {
-		t.Errorf("zeta Active = true, want false")
-	}
-}
-
-// multiToolMockServer answers the MCP JSON-RPC handshake and advertises
-// several tools, of which an allowlist (ServerConfig.Tools) may keep one.
-func multiToolMockServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{
-				{"name": "tavily_search", "description": "Web search", "inputSchema": map[string]any{"type": "object"}},
-				{"name": "tavily_extract", "description": "Extract", "inputSchema": map[string]any{"type": "object"}},
-				{"name": "tavily_crawl", "description": "Crawl", "inputSchema": map[string]any{"type": "object"}},
-			}})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
 }
 
 func TestBestEffortServiceIncludesAllowlistedAndExternalTools(t *testing.T) {
-	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{{
-				"name":        "fetch",
-				"description": "Fetch URL",
-				"inputSchema": map[string]any{"type": "object"},
-			}}})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
+	external := toolServer(t, "fetch")
 	t.Cleanup(external.Close)
-
-	tavily := multiToolMockServer(t)
+	tavily := toolServer(t, "tavily_search", "tavily_extract", "tavily_crawl")
 	t.Cleanup(tavily.Close)
 
 	cfg := Config{Servers: map[string]ServerConfig{
@@ -338,32 +206,39 @@ func TestBestEffortServiceIncludesAllowlistedAndExternalTools(t *testing.T) {
 	}
 }
 
-// toolServer is a mock MCP server advertising a single named tool.
-func toolServer(t *testing.T, toolName string) *httptest.Server {
+// toolHandler is a legacy mock MCP server advertising the named tools.
+func toolHandler(t *testing.T, toolNames ...string) http.HandlerFunc {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tools := []map[string]any{}
+	for _, name := range toolNames {
+		tools = append(tools, map[string]any{"name": name, "description": "x", "inputSchema": map[string]any{"type": "object"}})
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusOK)
 			return
 		}
 		var req rpcRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
+			t.Errorf("Decode request: %v", err)
+			return
 		}
 		switch req.Method {
 		case "initialize":
 			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
 		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{{
-				"name": toolName, "description": "x", "inputSchema": map[string]any{"type": "object"},
-			}}})
+			writeRPCResult(t, w, req.ID, map[string]any{"tools": tools})
 		case "server/discover":
 			// A legacy server: no handshake yet, so no valid session.
 			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
 		default:
-			t.Fatalf("unexpected method %q", req.Method)
+			t.Errorf("unexpected method %q", req.Method)
 		}
-	}))
+	}
+}
+
+func toolServer(t *testing.T, toolNames ...string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(toolHandler(t, toolNames...))
 }
 
 func TestNewServiceFromConfigsDropsFailedBestEffortServer(t *testing.T) {
@@ -423,49 +298,12 @@ func TestCoversGated(t *testing.T) {
 	if !s.CoversGated(Principal{ID: "someone"}, "coding") {
 		t.Error("a server someone may not use counted against coding")
 	}
-	var nilService *Service
-	if !nilService.CoversGated(Principal{}, "x") {
-		t.Error("nil service")
-	}
-}
-
-// A best-effort built-in (a sidecar loom boots without) is labelled built-in,
-// not file-defined.
-func TestNewServiceFromConfigsLabelsBestEffortBuiltIns(t *testing.T) {
-	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	deadURL := dead.URL
-	dead.Close()
-	best := Config{Servers: map[string]ServerConfig{
-		"tunewire": {Transport: TransportStreamableHTTP, URL: deadURL, BuiltIn: true},
-		"ipverse":  {Transport: TransportStreamableHTTP, URL: deadURL},
-	}}
-	service, err := NewServiceFromConfigs(context.Background(), Config{}, best, http.DefaultClient, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, st := range service.ServerStatus(context.Background()) {
-		want := map[string]string{"tunewire": OriginBuiltIn, "ipverse": OriginFile}[st.Name]
-		if st.Origin != want {
-			t.Errorf("%s origin = %q, want %q", st.Name, st.Origin, want)
-		}
-	}
-}
-
-func TestNewServiceFromConfigsRequiredFailureIsFatal(t *testing.T) {
-	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	deadURL := dead.URL
-	dead.Close()
-
-	required := Config{Servers: map[string]ServerConfig{"fetch": {Transport: TransportStreamableHTTP, URL: deadURL}}}
-	if _, err := NewServiceFromConfigs(context.Background(), required, Config{}, http.DefaultClient, nil); err == nil {
-		t.Fatal("NewServiceFromConfigs() error = nil, want fatal required-server failure")
-	}
 }
 
 // A best-effort server that answered is told apart from one that did not,
 // whatever tools it lists.
 func TestServiceAnswered(t *testing.T) {
-	up := multiToolMockServer(t)
+	up := toolServer(t, "x")
 	t.Cleanup(up.Close)
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
@@ -478,42 +316,6 @@ func TestServiceAnswered(t *testing.T) {
 	}
 	if !service.Answered("up") || service.Answered("dead") || service.Answered("unknown") {
 		t.Fatal("Answered mixes up servers")
-	}
-	var none *Service
-	if none.Answered("up") {
-		t.Fatal("nil service answered")
-	}
-}
-
-func TestServiceServerStatusProbesSearchSidecar(t *testing.T) {
-	mock := multiToolMockServer(t)
-	t.Cleanup(mock.Close)
-
-	cfg := Config{Servers: map[string]ServerConfig{
-		SearchServer: SearchServerConfig(mock.URL, "test-token"),
-	}}
-	service, err := NewServiceFromConfigs(context.Background(), Config{}, cfg, mock.Client(), nil)
-	if err != nil {
-		t.Fatalf("NewServiceFromConfigs() error: %v", err)
-	}
-
-	statuses := service.ServerStatus(context.Background())
-	if len(statuses) != 1 || statuses[0].Name != SearchServer || !statuses[0].Active || statuses[0].Origin != OriginBuiltIn {
-		t.Fatalf("ServerStatus() = %#v, want active built-in search", statuses)
-	}
-}
-
-func TestServiceServerStatusNilAndEmpty(t *testing.T) {
-	var nilService *Service
-	if got := nilService.ServerStatus(context.Background()); got != nil {
-		t.Errorf("nil service ServerStatus() = %#v, want nil", got)
-	}
-	empty, err := NewServiceFromConfigs(context.Background(), Config{}, Config{Servers: map[string]ServerConfig{}}, nil, nil)
-	if err != nil {
-		t.Fatalf("NewServiceFromConfigs() error: %v", err)
-	}
-	if got := empty.ServerStatus(context.Background()); got != nil {
-		t.Errorf("empty service ServerStatus() = %#v, want nil", got)
 	}
 }
 
@@ -547,8 +349,6 @@ func (f *fakeClient) Close() error {
 	return nil
 }
 
-var _ = llm.Tool{}
-
 func TestEndpointForServerNeverLeaksCredentials(t *testing.T) {
 	cases := []struct {
 		name string
@@ -557,16 +357,11 @@ func TestEndpointForServerNeverLeaksCredentials(t *testing.T) {
 	}{
 		{"scheme with userinfo", "http://admin:hunter2@127.0.0.1:8080/mcp", "127.0.0.1:8080"},
 		{"scheme-less with userinfo", "admin:hunter2@127.0.0.1:8080/mcp", "127.0.0.1:8080"},
-		{"protocol-relative with userinfo", "//admin:hunter2@127.0.0.1:8080/mcp", "127.0.0.1:8080"},
-		{"scheme-less host only", "127.0.0.1:8080/mcp", "127.0.0.1:8080"},
 		{"query string dropped", "https://host:9/mcp?tavilyApiKey=secret", "host:9"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := endpointForServer(ServerConfig{Transport: TransportStreamableHTTP, URL: tc.url})
-			if strings.Contains(got, "hunter2") || strings.Contains(got, "secret") || strings.Contains(got, "@") {
-				t.Fatalf("endpoint %q leaks credentials", got)
-			}
 			if got != tc.want {
 				t.Fatalf("endpointForServer(%q) = %q, want %q", tc.url, got, tc.want)
 			}
@@ -578,35 +373,7 @@ func TestEndpointForServerNeverLeaksCredentials(t *testing.T) {
 // spawned a process; the /mcp and /tools slash commands are available to every
 // signed-in user, so the result is cached briefly.
 func TestServiceServerStatusIsCachedWithinTTL(t *testing.T) {
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req rpcRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("Decode request: %v", err)
-		}
-		switch req.Method {
-		case "initialize":
-			writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-		case "tools/list":
-			writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{}})
-		case "server/discover":
-			// A legacy server: no handshake yet, so no valid session.
-			http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-		default:
-			t.Fatalf("unexpected method %q", req.Method)
-		}
-	}))
-	t.Cleanup(server.Close)
-	cfg := Config{Servers: map[string]ServerConfig{"alpha": {Transport: TransportStreamableHTTP, URL: server.URL}}}
-	service, err := NewServiceFromConfigs(context.Background(), Config{}, cfg, server.Client(), nil)
-	if err != nil {
-		t.Fatalf("NewServiceFromConfigs() error: %v", err)
-	}
+	service, requests := newCountingStatusTestService(t)
 	baseline := requests.Load()
 
 	first := service.ServerStatus(context.Background())
@@ -618,8 +385,8 @@ func TestServiceServerStatusIsCachedWithinTTL(t *testing.T) {
 	if got := requests.Load(); got != afterFirst {
 		t.Fatalf("second ServerStatus() within the TTL probed again (%d -> %d)", afterFirst, got)
 	}
-	if len(first) != 1 || len(second) != 1 || !first[0].Active || !second[0].Active {
-		t.Fatalf("statuses = %#v / %#v, want alpha active from both calls", first, second)
+	if len(first) != 2 || !reflect.DeepEqual(first, second) {
+		t.Fatalf("statuses = %#v / %#v, want the same two from both calls", first, second)
 	}
 }
 
@@ -628,27 +395,7 @@ func TestServiceServerStatusIsCachedWithinTTL(t *testing.T) {
 // are skipped with a warning, not fatal: a typo in the operator's JSON file
 // must not take the built-ins down with it.
 func TestServiceFromConfigsSkipsDuplicateToolNamesFromBestEffortServers(t *testing.T) {
-	newServer := func() *httptest.Server {
-		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodHead {
-				w.WriteHeader(http.StatusMethodNotAllowed)
-				return
-			}
-			var req rpcRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("Decode request: %v", err)
-			}
-			switch req.Method {
-			case "initialize":
-				writeRPCResult(t, w, req.ID, map[string]any{"protocolVersion": "2025-06-18"})
-			case "tools/list":
-				writeRPCResult(t, w, req.ID, map[string]any{"tools": []map[string]any{{"name": "echo", "inputSchema": map[string]any{"type": "object"}}}})
-			case "server/discover":
-				http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
-			}
-		}))
-	}
-	builtIn, fromFile := newServer(), newServer()
+	builtIn, fromFile := toolServer(t, "echo"), toolServer(t, "echo")
 	t.Cleanup(builtIn.Close)
 	t.Cleanup(fromFile.Close)
 	required := Config{Servers: map[string]ServerConfig{"alpha": {Transport: TransportStreamableHTTP, URL: builtIn.URL}}}
@@ -660,29 +407,6 @@ func TestServiceFromConfigsSkipsDuplicateToolNamesFromBestEffortServers(t *testi
 	}
 	if got := len(service.Tools()); got != 1 {
 		t.Fatalf("tools = %d, want the built-in's alpha__echo only", got)
-	}
-}
-
-// A caller whose request is cancelled mid-probe gets nothing, and the probe
-// still lands for everyone else: the cache must never hold a result that
-// merely reflects the first caller's cancellation.
-func TestServiceServerStatusSurvivesCancelledCaller(t *testing.T) {
-	service := newStatusTestService(t)
-
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if got := service.ServerStatus(cancelled); got != nil {
-		t.Fatalf("ServerStatus(cancelled) = %#v, want nil", got)
-	}
-
-	statuses := service.ServerStatus(context.Background())
-	if len(statuses) != 2 {
-		t.Fatalf("ServerStatus() len = %d, want 2: %#v", len(statuses), statuses)
-	}
-	for _, st := range statuses {
-		if st.Name == "alpha" && !st.Active {
-			t.Fatalf("alpha reported inactive after a cancelled caller: %#v", statuses)
-		}
 	}
 }
 

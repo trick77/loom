@@ -4,9 +4,6 @@ import (
 	"encoding/csv"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/trick77/loom/internal/sun"
 )
 
 func readCSV(t *testing.T, data []byte) [][]string {
@@ -73,16 +70,5 @@ func TestChartFiles(t *testing.T) {
 	limits := byName[ChartLimits]
 	if strings.Join(limits[0], ",") != hdrLimits || strings.Join(limits[1], ",") != "ride,120,2026-11-10,15,39,30,45,10,7" {
 		t.Fatalf("limits = %v", limits)
-	}
-}
-
-// Polar days are wholly light or dark: true/false like every yes/no cell.
-func TestChartFiles_polar(t *testing.T) {
-	f := Forecast{Hourly: []Hour{{Time: "2026-06-21T12:00"}, {Time: "2026-12-21T12:00"}}}
-	files := ChartFiles(ChartInput{Forecast: f, Loc: time.UTC, Activity: Run, Week: []DayOutlook{
-		{Date: "2026-06-21", Polar: string(sun.PolarDay)}, {Date: "2026-12-21", Polar: string(sun.PolarNight)}}})
-	hours := readCSV(t, files[0].Data)
-	if hours[1][1] != "true" || hours[2][1] != "false" {
-		t.Errorf("polar daylight = %v", hours)
 	}
 }

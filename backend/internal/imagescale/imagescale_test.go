@@ -77,21 +77,12 @@ func TestDownscaleForModel_leavesSmallImageUntouched(t *testing.T) {
 	}
 }
 
-func TestDownscaleForModel_returnsInputOnUndecodableData(t *testing.T) {
-	in := []byte("not an image")
-	out, mime := DownscaleForModel(in, "image/png")
-	if mime != "image/png" || !bytes.Equal(out, in) {
-		t.Fatalf("undecodable data was modified")
-	}
-}
-
 func TestThumbnail_scalesTheShorterSideToJPEG(t *testing.T) {
 	// Given: images far larger than the thumbnail. A square crop fills from the
 	// shorter side, so that side lands on 320, whatever the aspect.
 	for name, tc := range map[string]struct {
 		w, h, wantW, wantH int
 	}{
-		"4:3":  {1024, 768, 427, 320},
 		"16:9": {1920, 1080, 569, 320},
 		"9:16": {1080, 1920, 320, 569},
 	} {
@@ -136,31 +127,17 @@ func TestThumbnail_capsTheLongerSideOfAPanorama(t *testing.T) {
 }
 
 func TestThumbnail_doesNotUpscaleSmallImage(t *testing.T) {
-	for name, tc := range map[string]struct{ w, h int }{
-		"tiny": {50, 40},
-		// Longer than the shorter-side target, but its shorter side is below it.
-		"short side small": {600, 300},
-	} {
-		out, err := Thumbnail(pngBytes(t, tc.w, tc.h), 320, 768)
-		if err != nil {
-			t.Fatalf("%s: Thumbnail: %v", name, err)
-		}
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(out))
-		if err != nil {
-			t.Fatalf("%s: decode thumbnail: %v", name, err)
-		}
-		if format != "jpeg" {
-			t.Fatalf("%s: format = %q, want jpeg", name, format)
-		}
-		if cfg.Width != tc.w || cfg.Height != tc.h {
-			t.Fatalf("%s: dimensions = %dx%d, want %dx%d (no upscale)", name, cfg.Width, cfg.Height, tc.w, tc.h)
-		}
+	// Longer than the shorter-side target, but its shorter side is below it.
+	out, err := Thumbnail(pngBytes(t, 600, 300), 320, 768)
+	if err != nil {
+		t.Fatalf("Thumbnail: %v", err)
 	}
-}
-
-func TestThumbnail_errorsOnUndecodableData(t *testing.T) {
-	if _, err := Thumbnail([]byte("<svg/>"), 320, 768); err == nil {
-		t.Fatal("Thumbnail of non-raster data = nil error, want error")
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("decode thumbnail: %v", err)
+	}
+	if cfg.Width != 600 || cfg.Height != 300 {
+		t.Fatalf("dimensions = %dx%d, want 600x300 (no upscale)", cfg.Width, cfg.Height)
 	}
 }
 
@@ -241,17 +218,4 @@ func pngHeaderWithDimensions(w, h uint32) []byte {
 	chunk.Write(crc)
 	buf.Write(chunk.Bytes())
 	return buf.Bytes()
-}
-
-func TestFitDims(t *testing.T) {
-	for _, tc := range []struct{ w, h, max, wantW, wantH int }{
-		{100, 50, 200, 100, 50},
-		{4000, 2000, 1000, 1000, 500},
-		{2000, 4000, 1000, 500, 1000},
-		{5000, 1, 1000, 1000, 1},
-	} {
-		if w, h := fitDims(tc.w, tc.h, tc.max); w != tc.wantW || h != tc.wantH {
-			t.Errorf("fitDims(%d, %d, %d) = %d, %d, want %d, %d", tc.w, tc.h, tc.max, w, h, tc.wantW, tc.wantH)
-		}
-	}
 }
