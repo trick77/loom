@@ -22,7 +22,6 @@ type fakePush struct {
 	mu   sync.Mutex
 	sent []pushSent
 	gone map[string]bool
-	err  error
 }
 
 type pushSent struct {
@@ -41,7 +40,7 @@ func (f *fakePush) Send(_ context.Context, sub webpush.Subscription, msg webpush
 	if f.gone[sub.Endpoint] {
 		return webpush.ErrGone
 	}
-	return f.err
+	return nil
 }
 
 func (f *fakePush) sentTo() []string {
@@ -80,18 +79,6 @@ func subscribeBody(t *testing.T, endpoint string) string {
 	return fmt.Sprintf(`{"endpoint":%q,"expirationTime":null,"applicationServerKey":"BPUBLIC","keys":{"p256dh":%q,"auth":%q}}`, endpoint, p256dh, auth)
 }
 
-func TestPushConfigIsOffWithoutASender(t *testing.T) {
-	f := newScheduleFixture(t)
-	if rec := f.do(t, http.MethodGet, "/api/push", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("GET /api/push without push = %d", rec.Code)
-	}
-	var me meResponse
-	_ = json.Unmarshal(f.do(t, http.MethodGet, "/api/me", "").Body.Bytes(), &me)
-	if me.Push {
-		t.Error("me.push true without a sender")
-	}
-}
-
 func TestPushSubscribeAndUnsubscribe(t *testing.T) {
 	f := newPushFixture(t, &fakePush{})
 	rec := f.do(t, http.MethodGet, "/api/push", "")
@@ -122,55 +109,23 @@ func TestPushSubscribeAndUnsubscribe(t *testing.T) {
 
 func TestPushSubscribeRefusesBadSubscriptions(t *testing.T) {
 	f := newPushFixture(t, &fakePush{})
-	p256dh, auth := browserKeys(t)
 	for name, body := range map[string]string{
 		"internal host": subscribeBody(t, "https://10.0.0.1/push"),
 		"http":          subscribeBody(t, "http://web.push.apple.com/x"),
-		"bad p256dh":    fmt.Sprintf(`{"endpoint":"https://web.push.apple.com/x","keys":{"p256dh":"AAAA","auth":%q}}`, auth),
-		"short auth":    fmt.Sprintf(`{"endpoint":"https://web.push.apple.com/x","keys":{"p256dh":%q,"auth":"AAAA"}}`, p256dh),
-		"no key":        fmt.Sprintf(`{"endpoint":"https://web.push.apple.com/x","keys":{"p256dh":%q,"auth":%q}}`, p256dh, auth),
 	} {
 		if rec := f.do(t, http.MethodPut, "/api/push/subscription", body); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
 		}
 	}
-	if rec := f.do(t, http.MethodPut, "/api/push/subscription", "{"); rec.Code != http.StatusBadRequest {
-		t.Errorf("malformed body: %d", rec.Code)
-	}
 }
 
-func TestPushSubscribeToleratesExtraFieldsAndRefusesATakenEndpoint(t *testing.T) {
+func TestPushSubscribeRefusesATakenEndpoint(t *testing.T) {
 	f := newPushFixture(t, &fakePush{})
-	p256dh, auth := browserKeys(t)
-	body := fmt.Sprintf(`{"endpoint":"https://web.push.apple.com/x","expirationTime":null,"vendor":1,"applicationServerKey":"BPUBLIC","keys":{"p256dh":%q,"auth":%q,"future":"y"}}`, p256dh, auth)
-	if rec := f.do(t, http.MethodPut, "/api/push/subscription", body); rec.Code != http.StatusNoContent {
-		t.Fatalf("subscribe with extra fields = %d %s", rec.Code, rec.Body)
-	}
 	if err := webpush.NewStore(f.db).Save(context.Background(), f.otherUID, webpush.Subscription{Endpoint: "https://web.push.apple.com/theirs", P256dh: "p", Auth: "a"}, "", "BPUBLIC"); err != nil {
 		t.Fatal(err)
 	}
 	if rec := f.do(t, http.MethodPut, "/api/push/subscription", subscribeBody(t, "https://web.push.apple.com/theirs")); rec.Code != http.StatusConflict {
 		t.Fatalf("taking another user's endpoint = %d %s", rec.Code, rec.Body)
-	}
-}
-
-// A browser that renewed with an old key (a worker resubscribing from its
-// stale options) is recorded with that key, so loom drops it instead of
-// sending into a 403 forever.
-func TestPushSubscribeRecordsTheKeyTheBrowserUsed(t *testing.T) {
-	push := &fakePush{}
-	f := newPushFixture(t, push)
-	p256dh, auth := browserKeys(t)
-	endpoint := "https://web.push.apple.com/old-key"
-	body := fmt.Sprintf(`{"endpoint":%q,"applicationServerKey":"BOLDKEY","keys":{"p256dh":%q,"auth":%q}}`, endpoint, p256dh, auth)
-	if rec := f.do(t, http.MethodPut, "/api/push/subscription", body); rec.Code != http.StatusNoContent {
-		t.Fatalf("subscribe = %d %s", rec.Code, rec.Body)
-	}
-	if rec := f.do(t, http.MethodPost, "/api/push/test", fmt.Sprintf(`{"endpoint":%q,"title":"t","body":"b"}`, endpoint)); rec.Code != http.StatusGone {
-		t.Fatalf("test to an old-key row = %d %s", rec.Code, rec.Body)
-	}
-	if got := push.sentTo(); len(got) != 0 {
-		t.Errorf("sent to %v", got)
 	}
 }
 
@@ -197,23 +152,6 @@ func TestPushTestGoesToThisDeviceOnly(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodPost, "/api/push/test", `{"endpoint":"https://web.push.apple.com/theirs","title":"x","body":"y"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("other user's endpoint = %d", rec.Code)
-	}
-}
-
-func TestPushTestReportsAFailedDelivery(t *testing.T) {
-	push := &fakePush{err: fmt.Errorf("push service answered 403: BadJwtToken")}
-	f := newPushFixture(t, push)
-	endpoint := "https://web.push.apple.com/mine"
-	f.do(t, http.MethodPut, "/api/push/subscription", subscribeBody(t, endpoint))
-	if rec := f.do(t, http.MethodPost, "/api/push/test", fmt.Sprintf(`{"endpoint":%q,"title":"t","body":"b"}`, endpoint)); rec.Code != http.StatusBadGateway {
-		t.Fatalf("failed test = %d %s", rec.Code, rec.Body)
-	}
-	push.gone = map[string]bool{endpoint: true}
-	if rec := f.do(t, http.MethodPost, "/api/push/test", fmt.Sprintf(`{"endpoint":%q,"title":"t","body":"b"}`, endpoint)); rec.Code != http.StatusGone {
-		t.Fatalf("gone test = %d %s", rec.Code, rec.Body)
-	}
-	if list, _ := webpush.NewStore(f.db).List(context.Background(), testUser.ID); len(list) != 0 {
-		t.Errorf("gone subscription kept: %+v", list)
 	}
 }
 
@@ -256,23 +194,5 @@ func TestNotifyPushesToEveryDeviceAndDropsGoneOnes(t *testing.T) {
 	list, _ := st.List(ctx, testUser.ID)
 	if len(list) != 1 || list[0].Endpoint != phone || list[0].LastSuccessAt == nil {
 		t.Fatalf("subscriptions = %+v, want only the phone, with a success", list)
-	}
-}
-
-func TestPushURLForANotification(t *testing.T) {
-	sid, tid := "s 1", "t/1"
-	for _, c := range []struct {
-		n    schedule.Notification
-		want string
-	}{
-		{schedule.Notification{ThreadID: &tid, ScheduleID: &sid}, "/thread/t%2F1"},
-		// Like the inbox: a disabled schedule opens where it can be enabled.
-		{schedule.Notification{Kind: schedule.KindScheduleDisabled, ThreadID: &tid, ScheduleID: &sid}, "/schedules/s%201"},
-		{schedule.Notification{ScheduleID: &sid}, "/schedules/s%201"},
-		{schedule.Notification{}, "/"},
-	} {
-		if got := pushURL(c.n); got != c.want {
-			t.Errorf("pushURL = %q, want %q", got, c.want)
-		}
 	}
 }

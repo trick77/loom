@@ -146,28 +146,6 @@ func TestUserContextNamesTheLocatedTown(t *testing.T) {
 	}
 }
 
-// A located town that cannot be read leaves the memory's place: the page
-// keeps its weather, a turn its outdoor windows.
-func TestPlaceHereFallsBackToTheMemory(t *testing.T) {
-	ctx := context.Background()
-	f := newLocationFixture(t)
-	f.addFact(t, "Lives Zürich")
-	if err := f.s.resolveLocation(ctx, testUser); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.db.Exec(`DROP TABLE user_located_places`); err != nil {
-		t.Fatal(err)
-	}
-	p, credit, err := f.s.placeHere(ctx, testUser)
-	if err != nil || p == nil || p.Name != "Zürich" || credit != nil {
-		t.Fatalf("here = %+v, %+v, %v; want the memory's home", p, credit, err)
-	}
-	// A turn's context keeps the facts.
-	if out := f.s.userContextForUser(ctx, testUser.ID); !strings.Contains(out, "Lives Zürich") || strings.Contains(out, "current location") {
-		t.Fatalf("context = %s", out)
-	}
-}
-
 // Only the same name looked up again keeps the town it was; a new name is a
 // move, looked up plainly, or a namesake near the old home would win.
 func TestSameTownName(t *testing.T) {

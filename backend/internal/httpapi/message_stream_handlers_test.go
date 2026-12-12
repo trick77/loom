@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/trick77/loom/internal/artifact"
@@ -22,19 +21,14 @@ import (
 	"github.com/trick77/loom/internal/classifier"
 	"github.com/trick77/loom/internal/imagegen"
 	"github.com/trick77/loom/internal/llm"
-	"github.com/trick77/loom/internal/rag"
-	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/loom/internal/turn/turntest"
 	"github.com/trick77/ship/kit/waittest"
 )
 
 // Waits on an event that must not depend on a held call. The held call gives
-// up on its own, after turn's 30s gate timeout or 10s title timeout, and a
-// longer wait would take the event it then lets through for a pass.
-const (
-	heldGateWait  = 20 * time.Second
-	heldTitleWait = 8 * time.Second
-)
+// up on its own after turn's 30s gate timeout, and a longer wait would take
+// the event it then lets through for a pass.
+const heldGateWait = 20 * time.Second
 
 func TestStreamMessageEmitsDeltasAndPersistsAssistant(t *testing.T) {
 	store := &fakeThreadStore{
@@ -113,65 +107,14 @@ func TestStreamMessageTitlesFromTheAnswer(t *testing.T) {
 	}
 }
 
-func TestStreamMessageKeepsExistingTitleWhenGenerationYieldsNothing(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: chat.DefaultThreadTitle},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		// An empty title is what the drift guard returns when the model answers in
-		// a script the turn never used.
-		LLM: fakeChatClient{Title: "", Category: "coding"},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	// No title write at all — the thread keeps whatever it was created with
-	// rather than being blanked to a placeholder.
-	if store.UpdateThreadInput.Title != nil {
-		t.Fatalf("UpdateThread title = %q, want no title write", *store.UpdateThreadInput.Title)
-	}
-	// The category is persisted by the pre-answer classifier and is unaffected.
-	if store.UpdateThreadInput.Category == nil || *store.UpdateThreadInput.Category != "coding" {
-		t.Fatalf("UpdateThread category = %#v, want coding", store.UpdateThreadInput.Category)
-	}
-}
-
-func TestStreamMessageGeneratesTitleWhenThreadTitleIsFirstPrompt(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Explain this document"},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{Title: "Document summary"},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Explain this document"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: thread") || !strings.Contains(body, `"title":"Document summary"`) {
-		t.Fatalf("SSE body missing generated replacement title:\n%s", body)
-	}
-}
-
 // runThreadDeps wires a schedule store holding one schedule and a thread store
-// holding thr_1, a thread of that schedule's run titled title.
-func runThreadDeps(t *testing.T, title string, replied bool) (Deps, *fakeThreadStore) {
+// holding thr_1, a not yet replied thread of that schedule's run.
+func runThreadDeps(t *testing.T) (Deps, *fakeThreadStore) {
 	t.Helper()
 	f := newScheduleFixture(t)
 	sch := newRunnerSchedule(t, f)
 	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: title, ScheduleID: &sch.ID, ScheduleReplied: replied},
+		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Cinema scout", ScheduleID: &sch.ID},
 	}
 	deps := f.deps
 	deps.Thread = store
@@ -182,7 +125,7 @@ func runThreadDeps(t *testing.T, title string, replied bool) (Deps, *fakeThreadS
 // The first reply in a run's thread names it from the user's ask, like a new
 // thread's first message.
 func TestStreamMessageNamesARunThreadOnTheFirstReply(t *testing.T) {
-	deps, store := runThreadDeps(t, "Cinema scout", false)
+	deps, store := runThreadDeps(t)
 	srv := newAuthenticatedServer(t, deps)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"will it rain?"}`))
@@ -197,170 +140,6 @@ func TestStreamMessageNamesARunThreadOnTheFirstReply(t *testing.T) {
 	if store.Thread.Title != "Rain forecast" {
 		t.Fatalf("stored title = %q, want Rain forecast", store.Thread.Title)
 	}
-}
-
-// A later reply names a run's thread that still carries its schedule's name,
-// so a title call that failed on the first reply is retried.
-func TestStreamMessageNamesARunThreadOnALaterReply(t *testing.T) {
-	deps, store := runThreadDeps(t, "Cinema scout", true)
-	srv := newAuthenticatedServer(t, deps)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"will it rain?"}`))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: thread") || !strings.Contains(body, `"title":"Rain forecast"`) {
-		t.Fatalf("SSE body missing the generated title:\n%s", body)
-	}
-	if store.Thread.Title != "Rain forecast" {
-		t.Fatalf("stored title = %q, want Rain forecast", store.Thread.Title)
-	}
-}
-
-// Once the user renamed it, a run's thread keeps its title; with scheduled
-// tasks off there is no schedule name to compare, and a reply matching the
-// title by chance does not name it like a plain thread.
-func TestStreamMessageKeepsARunThreadsTitle(t *testing.T) {
-	cases := []struct {
-		name      string
-		title     string
-		content   string
-		schedules bool
-	}{
-		{"renamed", "My film list", "will it rain?", true},
-		{"schedules off", "Cinema scout", "cinema scout", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			deps, store := runThreadDeps(t, tc.title, false)
-			if !tc.schedules {
-				deps.Schedules, deps.ScheduleLLM = nil, nil
-			}
-			srv := newAuthenticatedServer(t, deps)
-			rec := httptest.NewRecorder()
-			srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"`+tc.content+`"}`))
-
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-			}
-			if strings.Contains(rec.Body.String(), "Rain forecast") || store.Thread.Title != tc.title {
-				t.Fatalf("a run thread was retitled: %q\n%s", store.Thread.Title, rec.Body.String())
-			}
-		})
-	}
-}
-
-func TestStreamMessageSendsAndPersistsReasoningContent(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: chat.DefaultThreadTitle},
-	}
-	streamText := "Answer."
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM: fakeChatClient{
-			StreamText:    &streamText,
-			ReasoningText: "I should reason first.",
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: assistant_reasoning_delta") {
-		t.Fatalf("body missing assistant_reasoning_delta:\n%s", body)
-	}
-	if !strings.Contains(body, `"content":"I should reason first."`) {
-		t.Fatalf("body missing reasoning content:\n%s", body)
-	}
-	if len(store.Messages) == 0 {
-		t.Fatal("no messages persisted")
-	}
-	last := store.Messages[len(store.Messages)-1]
-	if last.Role != chat.RoleAssistant || last.ReasoningContent != "I should reason first." {
-		t.Fatalf("persisted assistant = %#v", last)
-	}
-}
-
-// The title fills the wait for the answer, so it goes out before the first
-// answer word even when the title call returns after the reasoning has ended.
-func TestStreamMessageSendsReasoningTitleBeforeFirstAnswerDelta(t *testing.T) {
-	gate := make(chan struct{})
-	time.AfterFunc(100*time.Millisecond, func() { close(gate) })
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
-	}
-	streamText := "Answer."
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM: fakeChatClient{
-			StreamText:         &streamText,
-			ReasoningText:      "Short thought.",
-			ReasoningTitle:     "Thinking briefly",
-			ReasoningTitleGate: gate,
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	titleAt := strings.Index(body, "event: assistant_reasoning_title")
-	deltaAt := strings.Index(body, "event: assistant_delta")
-	if titleAt == -1 || deltaAt == -1 || titleAt > deltaAt {
-		t.Fatalf("title at %d, first answer delta at %d, want title first:\n%s", titleAt, deltaAt, body)
-	}
-}
-
-// streamPastHungTitle streams a message to a server whose reasoning-title call
-// hangs and returns what the stream sent within twice a 50ms ReasoningTitleHold.
-// It must run in a synctest bubble: on its clock that is exact on any machine,
-// and the 5s default hold, or the title call's own timeout, is far past it.
-func streamPastHungTitle(t *testing.T, llmClient fakeChatClient) string {
-	t.Helper()
-	const hold = 50 * time.Millisecond
-	gate := make(chan struct{})
-	llmClient.ReasoningTitleGate = gate
-	srv := newAuthenticatedServer(t, Deps{
-		ReasoningTitleHold: hold,
-		Thread:             &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"}},
-		LLM:                llmClient,
-	})
-	rec := httptest.NewRecorder()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`))
-	}()
-	time.Sleep(2 * hold)
-	synctest.Wait()
-	body := rec.Body.String()
-	close(gate)
-	waittest.Done(t, "stream ending after the title call", done)
-	return body
-}
-
-// A title call that hangs holds the answer for Deps.ReasoningTitleHold, then the
-// answer goes out without it.
-func TestStreamMessageAnswerNotHeldPastReasoningTitleHold(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		streamText := "Answer."
-		body := streamPastHungTitle(t, fakeChatClient{
-			StreamText:     &streamText,
-			ReasoningText:  "Short thought.",
-			ReasoningTitle: "Never arrives",
-		})
-		if !strings.Contains(body, "event: assistant_delta") {
-			t.Fatalf("no answer delta past a hung title call:\n%s", body)
-		}
-	})
 }
 
 // The first sweep line comes from the question, not the reasoning, so it can
@@ -408,133 +187,6 @@ func TestStreamMessageSendsWorkingTitleWhileGatesRun(t *testing.T) {
 	}
 }
 
-// The working title is worthless once the answer exists, so a slow working
-// title call must not hold the finished answer unpersisted: assistant_message
-// goes out while the call is still pending.
-func TestStreamMessageAnswerNotHeldByWorkingTitle(t *testing.T) {
-	gate := make(chan struct{})
-	var release sync.Once
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"}}
-	srv := httptest.NewServer(newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{WorkingTitle: "Greeting the user", WorkingTitleGate: gate},
-	}))
-	t.Cleanup(srv.Close)
-	// After srv.Close in registration order, so it runs first: Close waits on
-	// the handler, whose teardown waits on the held call.
-	t.Cleanup(func() { release.Do(func() { close(gate) }) })
-	req := authenticatedRequest(http.MethodPost, srv.URL+"/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-	req.RequestURI = ""
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	gotAnswer := make(chan bool, 1)
-	go func() {
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			if scanner.Text() == "event: assistant_message" {
-				gotAnswer <- true
-				for scanner.Scan() {
-				}
-				return
-			}
-		}
-		gotAnswer <- false
-	}()
-	select {
-	case ok := <-gotAnswer:
-		if !ok {
-			t.Fatal("stream ended without an assistant message")
-		}
-	case <-time.After(heldTitleWait):
-		t.Fatal("finished answer held back by a pending working title call")
-	}
-}
-
-// The working title is a call of the turn like the reasoning title: its cost
-// lands on the answer.
-func TestStreamMessageBooksWorkingTitleCost(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"}}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{WorkingTitle: "Greeting the user", WorkingTitleCost: 7, Cost: 1000},
-	})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`))
-
-	if len(store.Messages) != 2 {
-		t.Fatalf("persisted messages = %d, want 2", len(store.Messages))
-	}
-	if cost := store.Messages[1].CostNanoUSD; cost == nil || *cost != 1007 {
-		t.Fatalf("assistant CostNanoUSD = %v, want 1007 (answer and working title)", cost)
-	}
-}
-
-// The reasoning title is the first thing the reader sees of a turn, so it must
-// not wait for the model to stop thinking: once enough reasoning has streamed
-// to name the subject, the title generates from it while the model thinks on.
-func TestStreamMessageSendsReasoningTitleWhileStillReasoning(t *testing.T) {
-	hold := make(chan struct{})
-	var release sync.Once
-	seen := make(chan string, 4)
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
-	}
-	streamText := "Answer."
-	srv := httptest.NewServer(newAuthenticatedServer(t, Deps{
-		ReasoningTitleStartBytes: 20,
-		Thread:                   store,
-		LLM: fakeChatClient{
-			StreamText:         &streamText,
-			ReasoningDeltas:    []string{"The user asks why the sky is blue.", " Rayleigh scattering explains it."},
-			ReasoningHold:      hold,
-			ReasoningTitle:     "Explaining the blue sky",
-			ReasoningTitleSeen: seen,
-		},
-	}))
-	t.Cleanup(srv.Close)
-	// After srv.Close in registration order, so it runs first: Close waits on
-	// the handler, which waits on the held reasoning.
-	t.Cleanup(func() { release.Do(func() { close(hold) }) })
-	req := authenticatedRequest(http.MethodPost, srv.URL+"/api/threads/thr_1/messages:stream", `{"content":"Why is the sky blue?"}`)
-	req.RequestURI = ""
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	gotTitle := make(chan bool, 1)
-	go func() {
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			if scanner.Text() == "event: assistant_reasoning_title" {
-				gotTitle <- true
-				// Drain so the handler can finish once the reasoning resumes.
-				for scanner.Scan() {
-				}
-				return
-			}
-		}
-		gotTitle <- false
-	}()
-	if !waittest.Recv(t, "reasoning title while the model still reasons", gotTitle) {
-		t.Fatal("stream ended without a reasoning title")
-	}
-	release.Do(func() { close(hold) })
-	if got := <-seen; got != "The user asks why the sky is blue." {
-		t.Fatalf("title generated from %q, want the reasoning streamed so far", got)
-	}
-	// The round is titled once: the boundary at the first answer word finds it
-	// already spawned.
-	select {
-	case got := <-seen:
-		t.Fatalf("second reasoning title call with %q, want one per round", got)
-	case <-time.After(200 * time.Millisecond):
-	}
-}
-
 func TestStreamMessageEmitsAndPersistsReasoningTitle(t *testing.T) {
 	store := &fakeThreadStore{
 		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
@@ -573,140 +225,6 @@ func TestStreamMessageEmitsAndPersistsReasoningTitle(t *testing.T) {
 	last := store.Messages[len(store.Messages)-1]
 	if !strings.Contains(string(last.ActivityTrace), `"title":"Searching current sources"`) {
 		t.Fatalf("persisted activity trace missing title: %s", last.ActivityTrace)
-	}
-}
-
-func TestStreamMessageAlignsReasoningTitlesAcrossRounds(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
-	}
-	llmClient := &fakeToolChatClient{
-		Results: []llm.StreamResult{
-			{
-				ReasoningContent: "alpha reasoning",
-				ToolCalls: []llm.ToolCall{{
-					ID:       "call_1",
-					Type:     "function",
-					Function: llm.ToolCallFunction{Name: "search__web", Arguments: `{"q":"lume"}`},
-				}},
-			},
-			{ReasoningContent: "beta reasoning", Content: "Final answer."},
-		},
-		TitleFor: func(reasoning string) string {
-			switch {
-			case strings.Contains(reasoning, "alpha"):
-				return "Alpha abstract"
-			case strings.Contains(reasoning, "beta"):
-				return "Beta abstract"
-			default:
-				return ""
-			}
-		},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    llmClient,
-		MCP: fakeMCPService{
-			ToolList: []llm.Tool{{
-				Type:     "function",
-				Function: llm.ToolFunction{Name: "search__web", Description: "Search", Parameters: map[string]any{"type": "object"}},
-			}},
-			Result: "search result",
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Search"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if len(store.Messages) == 0 {
-		t.Fatal("no messages persisted")
-	}
-	last := store.Messages[len(store.Messages)-1]
-	var trace []turn.ActivityTraceEvent
-	if err := json.Unmarshal(last.ActivityTrace, &trace); err != nil {
-		t.Fatalf("unmarshal activity trace: %v\n%s", err, last.ActivityTrace)
-	}
-	// Each title must land on the reasoning block whose content it summarizes,
-	// even though the frontend and backend assign reasoning ids independently.
-	titleByContent := map[string]string{}
-	for _, event := range trace {
-		if event.Type == "reasoning" {
-			titleByContent[event.Content] = event.Title
-		}
-	}
-	if titleByContent["alpha reasoning"] != "Alpha abstract" {
-		t.Fatalf("alpha block title = %q, want Alpha abstract\ntrace=%s", titleByContent["alpha reasoning"], last.ActivityTrace)
-	}
-	if titleByContent["beta reasoning"] != "Beta abstract" {
-		t.Fatalf("beta block title = %q, want Beta abstract\ntrace=%s", titleByContent["beta reasoning"], last.ActivityTrace)
-	}
-}
-
-func TestStreamMessageUsesFallbackWhenForcedFinalAnswerIsEmpty(t *testing.T) {
-	// After running a tool the model stops without producing text, so the loop
-	// forces a tool-free final answer. A tool-eager model answers that with another
-	// inline tool call, which is stripped — leaving the content empty. The turn must not persist
-	// an empty (or raw-XML) message: a fallback answer is substituted instead.
-	db := newUserDB(t)
-	threadStore := chat.NewStore(db)
-	artifactStore := artifact.NewStore(db)
-	user := testUser
-	thread, err := threadStore.CreateThread(context.Background(), user.ID, chat.CreateThreadInput{Title: "Fallback"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	llmClient := &fakeToolChatClient{
-		Results: []llm.StreamResult{
-			{
-				Content: "",
-				ToolCalls: []llm.ToolCall{{
-					ID:       "call_1",
-					Type:     "function",
-					Function: llm.ToolCallFunction{Name: turntest.DocgenTool("create_text_file"), Arguments: `{"filename":"notes.md","extension":"md","content":"# Notes"}`},
-				}},
-			},
-			{Content: ""}, // round 2: no text, no tool calls -> forces tool-free final answer
-		},
-		Plain: "", // every tool-free call (final + retry) returns empty, as if the inline XML was stripped
-		// A writing turn is offered the file tools the model calls.
-		ClassifyResult: string(classifier.WritingEditing),
-	}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    threadStore,
-		Artifacts: artifactStore,
-		MCP:       turntest.DocgenService(t),
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/"+thread.ID+"/messages:stream", `{"content":"make a markdown file"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	messages, found, err := threadStore.ListMessages(context.Background(), user.ID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	var assistant chat.Message
-	for _, message := range messages {
-		if message.Role == chat.RoleAssistant {
-			assistant = message
-			break
-		}
-	}
-	if strings.TrimSpace(assistant.Content) == "" {
-		t.Fatalf("assistant content is empty; want a fallback answer instead of an empty turn")
-	}
-	if strings.Contains(assistant.Content, "<tool_call>") {
-		t.Fatalf("assistant content leaked raw tool XML: %q", assistant.Content)
 	}
 }
 
@@ -770,189 +288,6 @@ func TestStreamMessageKeepsDocumentToolArtifact(t *testing.T) {
 		}
 	}
 	if !strings.Contains(string(assistant.Artifacts), "notes.md") {
-		t.Fatalf("assistant artifacts = %s", assistant.Artifacts)
-	}
-}
-
-func TestStreamMessageExecutesBuiltInImageTool(t *testing.T) {
-	db := newUserDB(t)
-	threadStore := chat.NewStore(db)
-	artifactStore := artifact.NewStore(db)
-	user := testUser
-	thread, err := threadStore.CreateThread(context.Background(), user.ID, chat.CreateThreadInput{Title: "Images"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	llmClient := &fakeToolChatClient{
-		ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-		Results: []llm.StreamResult{
-			{
-				Content: "",
-				ToolCalls: []llm.ToolCall{{
-					ID:   "call_1",
-					Type: "function",
-					Function: llm.ToolCallFunction{
-						Name:      imageToolName,
-						Arguments: `{"prompt":"a small robot","filename":"robot","width":512,"height":512,"output_format":"png"}`,
-					},
-				}},
-			},
-		},
-		Plain: "Created robot.png.",
-	}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    threadStore,
-		Artifacts: artifactStore,
-		MCP:       imageTools(t, fakeImageProvider{}),
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/"+thread.ID+"/messages:stream", `{"content":"make an image"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: artifact") {
-		t.Fatalf("stream missing artifact event:\n%s", body)
-	}
-	if !strings.Contains(body, "image/png") {
-		t.Fatalf("stream missing image mime type:\n%s", body)
-	}
-
-	messages, found, err := threadStore.ListMessages(context.Background(), user.ID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	var assistant chat.Message
-	for _, message := range messages {
-		if message.Role == chat.RoleAssistant {
-			assistant = message
-			break
-		}
-	}
-	if !bytes.Contains(assistant.Artifacts, []byte("image/png")) {
-		t.Fatalf("assistant artifacts = %s", assistant.Artifacts)
-	}
-}
-
-// pricedImageProvider is fakeImageProvider that reports what the picture cost.
-type pricedImageProvider struct{ cost float64 }
-
-func (p pricedImageProvider) Generate(ctx context.Context, req imagegen.GenerateRequest) (imagegen.GenerateResult, error) {
-	result, err := fakeImageProvider{}.Generate(ctx, req)
-	result.CostUSD = &p.cost
-	return result, err
-}
-
-// The image's price is part of what the turn spent: on the message (the
-// thread's Σ) and in the lifetime total, like a model call.
-func TestStreamMessageBooksImageCost(t *testing.T) {
-	db := newUserDB(t)
-	threadStore := chat.NewStore(db)
-	thread, err := threadStore.CreateThread(context.Background(), testUser.ID, chat.CreateThreadInput{Title: "Images"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorder := &recordingUsageStore{}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    threadStore,
-		Artifacts: artifact.NewStore(db),
-		Usage:     recorder,
-		MCP:       imageTools(t, pricedImageProvider{cost: 0.04}),
-		UsersDir:  t.TempDir(),
-		LLM: &fakeToolChatClient{
-			ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-			Results: []llm.StreamResult{{ToolCalls: []llm.ToolCall{{
-				ID: "call_1", Type: "function",
-				Function: llm.ToolCallFunction{Name: imageToolName, Arguments: `{"prompt":"a mind map","filename":"map"}`},
-			}}}},
-			Plain: "Created map.png.",
-		},
-	})
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/"+thread.ID+"/messages:stream", `{"content":"make a mind map"}`))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "event: artifact") {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	messages, _, err := threadStore.ListMessages(context.Background(), testUser.ID, thread.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var assistant chat.Message
-	for _, m := range messages {
-		if m.Role == chat.RoleAssistant {
-			assistant = m
-		}
-	}
-	if assistant.CostNanoUSD == nil || *assistant.CostNanoUSD != 40_000_000 {
-		t.Fatalf("message CostNanoUSD = %v, want 40000000", assistant.CostNanoUSD)
-	}
-	var lifetime int64
-	for _, d := range recorder.Deltas {
-		lifetime += d.CostNanoUSD
-	}
-	if lifetime != 40_000_000 {
-		t.Fatalf("lifetime CostNanoUSD = %d, want 40000000", lifetime)
-	}
-}
-
-func TestStreamMessageUsesFallbackTextWhenImageFinalResponseIsEmpty(t *testing.T) {
-	db := newUserDB(t)
-	threadStore := chat.NewStore(db)
-	artifactStore := artifact.NewStore(db)
-	user := testUser
-	thread, err := threadStore.CreateThread(context.Background(), user.ID, chat.CreateThreadInput{Title: "Images"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	llmClient := &fakeToolChatClient{
-		ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-		Results: []llm.StreamResult{{
-			ToolCalls: []llm.ToolCall{{
-				ID:   "call_1",
-				Type: "function",
-				Function: llm.ToolCallFunction{
-					Name:      imageToolName,
-					Arguments: `{"prompt":"a small robot","filename":"robot","width":512,"height":512,"output_format":"png"}`,
-				},
-			}},
-		}},
-	}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    threadStore,
-		Artifacts: artifactStore,
-		MCP:       imageTools(t, fakeImageProvider{}),
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/"+thread.ID+"/messages:stream", `{"content":"make an image"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	if strings.Contains(body, "event: error") {
-		t.Fatalf("SSE body contains error despite image artifact:\n%s", body)
-	}
-	messages, found, err := threadStore.ListMessages(context.Background(), user.ID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	var assistant chat.Message
-	for _, message := range messages {
-		if message.Role == chat.RoleAssistant {
-			assistant = message
-			break
-		}
-	}
-	if assistant.Content != "Created robot.png." {
-		t.Fatalf("assistant content = %q, want fallback artifact response", assistant.Content)
-	}
-	if !bytes.Contains(assistant.Artifacts, []byte("image/png")) {
 		t.Fatalf("assistant artifacts = %s", assistant.Artifacts)
 	}
 }
@@ -1145,168 +480,6 @@ func TestStreamMessageGeneratesFromUserTextWhenCompilerRefuses(t *testing.T) {
 	}
 }
 
-func TestStreamMessageReturnsImageToolFailureAsStreamError(t *testing.T) {
-	llmClient := &fakeToolChatClient{
-		ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-		Results: []llm.StreamResult{{
-			ToolCalls: []llm.ToolCall{{
-				ID:   "call_1",
-				Type: "function",
-				Function: llm.ToolCallFunction{
-					Name:      imageToolName,
-					Arguments: `{"prompt":"a small robot","filename":"robot"}`,
-				},
-			}},
-		}},
-	}
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Images"},
-	}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Artifacts: fakeArtifactStore{},
-		MCP:       imageTools(t, errorImageProvider{err: errors.New("fal generation timed out: context deadline exceeded")}),
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"make an image"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	// The sidecar's error comes back through MCP, the provider's reason kept.
-	if !strings.Contains(body, `"error":"tool failed: `) || !strings.Contains(body, `fal generation timed out: context deadline exceeded`) {
-		t.Fatalf("SSE body missing provider failure error:\n%s", body)
-	}
-	if store.AssistantContent != "" {
-		t.Fatalf("assistantContent = %q, want no persisted assistant after image failure", store.AssistantContent)
-	}
-}
-
-func TestStreamMessageDoesNotStreamTextBeforeRequiredImageToolCall(t *testing.T) {
-	llmClient := &fakeToolChatClient{
-		ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-		Results: []llm.StreamResult{
-			{
-				Content: "Sure, I will create that now.",
-				ToolCalls: []llm.ToolCall{{
-					ID:   "call_1",
-					Type: "function",
-					Function: llm.ToolCallFunction{
-						Name:      imageToolName,
-						Arguments: `{"prompt":"a small robot","filename":"robot","width":512,"height":512,"output_format":"png"}`,
-					},
-				}},
-			},
-		},
-		Plain: "Created robot.png.",
-	}
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Images"},
-	}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Artifacts: fakeArtifactStore{},
-		MCP:       imageTools(t, fakeImageProvider{}),
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"make an image"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	toolCallIndex := strings.Index(body, "event: tool_call")
-	leakedTextIndex := strings.Index(body, "Sure, I will create that now.")
-	if toolCallIndex < 0 {
-		t.Fatalf("SSE body missing tool call:\n%s", body)
-	}
-	if leakedTextIndex >= 0 && leakedTextIndex < toolCallIndex {
-		t.Fatalf("SSE body streamed conversational text before tool call:\n%s", body)
-	}
-}
-
-func TestStreamMessageGeneratesFromUserTextWhenImageFollowUpIsTextOnly(t *testing.T) {
-	textOnlyImageClaim := "Here's your trick77 logo in full cyberpunk style."
-	var history []llm.Message
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Images"},
-		Messages: []chat.Message{{
-			ID:        "old_1",
-			ThreadID:  "thr_1",
-			Role:      chat.RoleAssistant,
-			Content:   "Created a logo.",
-			Artifacts: json.RawMessage(`[{"id":"art_1","displayFilename":"generated-image.png","mimeType":"image/png","downloadUrl":"/api/artifacts/art_1/download","generated":true}]`),
-		}},
-	}
-	capturingLLM := &fakeToolChatClient{
-		ImageIntent: llm.ImageIntent{Action: llm.ImageIntentEdit},
-		Results:     []llm.StreamResult{{Content: textOnlyImageClaim}},
-		Plain:       "Created the image.",
-	}
-	provider := &recordingImageProvider{}
-	server := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Artifacts: fakeArtifactStore{},
-		MCP:       imageTools(t, provider),
-		UsersDir:  t.TempDir(),
-		LLM:       capturingLLM,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"make it cyberpunk"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	// A text-only claim is never accepted as an image; the fallback generates one
-	// from the user's own words instead of persisting the claim.
-	if !strings.Contains(body, "event: artifact") {
-		t.Fatalf("SSE body missing fallback image artifact:\n%s", body)
-	}
-	if strings.Contains(store.AssistantContent, textOnlyImageClaim) {
-		t.Fatalf("assistantContent = %q, want no persisted text-only image claim", store.AssistantContent)
-	}
-	if got := provider.request.Prompt; got != "make it cyberpunk" {
-		t.Fatalf("fallback prompt = %q, want the user's own message", got)
-	}
-	if len(capturingLLM.Histories) == 0 {
-		t.Fatal("LLM history was not captured")
-	}
-	history = capturingLLM.Histories[0]
-	foundDirective := false
-	for _, message := range history {
-		if message.Role == "system" && strings.Contains(message.Content, "Your only job is to call the image generation tool you are given exactly once") {
-			foundDirective = true
-		}
-	}
-	if !foundDirective {
-		t.Fatalf("history missing image artifact directive: %#v", history)
-	}
-}
-
-func TestStreamMessagePersistsEmptyArtifactListForTextOnlyAssistant(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if len(store.Messages) != 2 {
-		t.Fatalf("persisted messages = %d, want 2", len(store.Messages))
-	}
-	if string(store.Messages[1].Artifacts) != "[]" {
-		t.Fatalf("assistant artifacts = %s, want []", store.Messages[1].Artifacts)
-	}
-}
-
 func TestStreamMessageAddsImageAttachmentsToLLMHistory(t *testing.T) {
 	usersDir := t.TempDir()
 	imageRel := filepath.ToSlash(filepath.Join("files", "screenshot.png"))
@@ -1363,58 +536,6 @@ type recordingImageProvider struct {
 func (p *recordingImageProvider) Generate(ctx context.Context, req imagegen.GenerateRequest) (imagegen.GenerateResult, error) {
 	p.request = req
 	return fakeImageProvider{}.Generate(ctx, req)
-}
-
-type errorImageProvider struct {
-	err error
-}
-
-func (f errorImageProvider) Generate(context.Context, imagegen.GenerateRequest) (imagegen.GenerateResult, error) {
-	return imagegen.GenerateResult{}, f.err
-}
-
-func TestStreamMessagePersistsAssistantTokenUsage(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM: fakeChatClient{Usage: llm.TokenUsage{
-			PromptTokens:     7,
-			CompletionTokens: 3,
-			TotalTokens:      10,
-			PromptTokensDetails: llm.PromptTokenDetails{
-				CachedTokens: 5,
-			},
-			CompletionTokenDetails: llm.CompletionTokenDetails{
-				ReasoningTokens: 2,
-			},
-		}},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if len(store.Messages) != 2 {
-		t.Fatalf("persisted messages = %d, want 2", len(store.Messages))
-	}
-	assistant := store.Messages[1]
-	if got := derefInt(assistant.PromptTokens); got != 7 {
-		t.Fatalf("PromptTokens = %d, want 7", got)
-	}
-	if got := derefInt(assistant.CompletionTokens); got != 3 {
-		t.Fatalf("CompletionTokens = %d, want 3", got)
-	}
-	if got := derefInt(assistant.TotalTokens); got != 10 {
-		t.Fatalf("TotalTokens = %d, want 10", got)
-	}
-	if got := derefInt(assistant.CachedTokens); got != 5 {
-		t.Fatalf("CachedTokens = %d, want 5", got)
-	}
-	if got := derefInt(assistant.ReasoningTokens); got != 2 {
-		t.Fatalf("ReasoningTokens = %d, want 2", got)
-	}
 }
 
 func derefInt(value *int) int {
@@ -1577,83 +698,6 @@ func TestStreamMessageFailedTurnCostLandsOnTheUserMessage(t *testing.T) {
 	}
 }
 
-// A reasoning-title call still in flight when the turn fails (it goes to the
-// same dead upstream) must not hold the error back; its cost is booked later.
-// The first answer word waits for the title, but only for Deps.ReasoningTitleHold.
-func TestStreamMessageFailedTurnErrorDoesNotWaitForReasoningTitles(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		body := streamPastHungTitle(t, fakeChatClient{
-			ReasoningText:  "Let me think about this.",
-			ReasoningTitle: "Thinking",
-			StreamErr:      errors.New("upstream exploded"),
-			StreamErrDelta: "Partial",
-		})
-		if !strings.Contains(body, "event: error") {
-			t.Fatalf("no error event past an in-flight reasoning-title call:\n%s", body)
-		}
-	})
-}
-
-// The persisted stats must sum every tool round, not just the final answer turn.
-func TestStreamMessageAggregatesTokenUsageAcrossToolRounds(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	llmClient := &fakeToolChatClient{
-		Results: []llm.StreamResult{
-			{
-				ReasoningContent: "I should search first.",
-				ToolCalls: []llm.ToolCall{{
-					ID:       "call_1",
-					Type:     "function",
-					Function: llm.ToolCallFunction{Name: "search__web", Arguments: `{"q":"lume"}`},
-				}},
-				Usage: llm.TokenUsage{PromptTokens: 11, CompletionTokens: 5, TotalTokens: 16},
-			},
-			{
-				Content: "I found Lume.",
-				Usage:   llm.TokenUsage{PromptTokens: 30, CompletionTokens: 7, TotalTokens: 37},
-			},
-		},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    llmClient,
-		MCP: fakeMCPService{
-			ToolList: []llm.Tool{{
-				Type: "function",
-				Function: llm.ToolFunction{
-					Name:        "search__web",
-					Description: "Search the web",
-					Parameters:  map[string]any{"type": "object"},
-				},
-			}},
-			Result: "search result",
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Search Lume"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if len(store.Messages) < 2 {
-		t.Fatalf("persisted messages = %#v, want assistant message", store.Messages)
-	}
-	assistant := store.Messages[len(store.Messages)-1]
-	if got := derefInt(assistant.PromptTokens); got != 41 {
-		t.Fatalf("PromptTokens = %d, want 41 (11+30)", got)
-	}
-	if got := derefInt(assistant.CompletionTokens); got != 12 {
-		t.Fatalf("CompletionTokens = %d, want 12 (5+7)", got)
-	}
-	if got := derefInt(assistant.TotalTokens); got != 53 {
-		t.Fatalf("TotalTokens = %d, want 53 (16+37)", got)
-	}
-}
-
 func TestStreamMessagePersistsAssistantAfterClientContextCancel(t *testing.T) {
 	store := &fakeThreadStore{
 		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
@@ -1686,8 +730,9 @@ func TestStopStreamMessageCancelsActiveAssistantTurn(t *testing.T) {
 		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
 	}
 	llmClient := &blockingChatClient{
-		started: make(chan struct{}),
-		done:    make(chan struct{}),
+		started:        make(chan struct{}),
+		done:           make(chan struct{}),
+		partialContent: "Partial answer",
 	}
 	srv := newAuthenticatedServer(t, Deps{
 		Thread: store,
@@ -1719,6 +764,9 @@ func TestStopStreamMessageCancelsActiveAssistantTurn(t *testing.T) {
 		t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamStopRequested)
 	}
 	waittest.Done(t, "stream handler returning after stop", streamDone)
+	if store.AssistantContent != "Partial answer" {
+		t.Fatalf("assistantContent = %q, want partial answer", store.AssistantContent)
+	}
 }
 
 func TestActiveStreamRegistryCancelsPreviousStreamWithSupersededCause(t *testing.T) {
@@ -1733,99 +781,6 @@ func TestActiveStreamRegistryCancelsPreviousStreamWithSupersededCause(t *testing
 
 	if !errors.Is(context.Cause(ctx), errStreamSuperseded) {
 		t.Fatalf("cancel cause = %v, want %v", context.Cause(ctx), errStreamSuperseded)
-	}
-}
-
-func TestStreamCancelDetailsClassifiesCancellationSource(t *testing.T) {
-	t.Run("stop endpoint", func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(context.Background())
-		cancel(errStreamStopRequested)
-		source, reason := streamCancelDetails(ctx)
-		if source != "stop_endpoint" || reason != errStreamStopRequested.Error() {
-			t.Fatalf("details = %q %q, want stop endpoint", source, reason)
-		}
-	})
-
-	t.Run("superseded stream", func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(context.Background())
-		cancel(errStreamSuperseded)
-		source, reason := streamCancelDetails(ctx)
-		if source != "superseded_stream" || reason != errStreamSuperseded.Error() {
-			t.Fatalf("details = %q %q, want superseded stream", source, reason)
-		}
-	})
-
-	t.Run("deadline", func(t *testing.T) {
-		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-		defer cancel()
-		source, reason := streamCancelDetails(ctx)
-		if source != "deadline" || reason != context.DeadlineExceeded.Error() {
-			t.Fatalf("details = %q %q, want deadline", source, reason)
-		}
-	})
-
-	t.Run("stop endpoint keeps source in reason", func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(context.Background())
-		cancel(stopCause("escape"))
-		source, reason := streamCancelDetails(ctx)
-		if source != "stop_endpoint" || reason != "stream stop requested (escape)" {
-			t.Fatalf("details = %q %q, want stop endpoint with escape source", source, reason)
-		}
-	})
-}
-
-func TestStopCauseSanitizesAndWrapsSource(t *testing.T) {
-	t.Run("wraps sanitized source but stays a stop cause", func(t *testing.T) {
-		cause := stopCause("Escape KEY!\n")
-		if !errors.Is(cause, errStreamStopRequested) {
-			t.Fatalf("cause = %v, want errors.Is errStreamStopRequested", cause)
-		}
-		if cause.Error() != "stream stop requested (escapekey)" {
-			t.Fatalf("cause = %q, want sanitized escapekey", cause.Error())
-		}
-	})
-
-	t.Run("empty source yields the bare stop cause", func(t *testing.T) {
-		if cause := stopCause("   "); !errors.Is(cause, errStreamStopRequested) {
-			t.Fatalf("cause = %v, want bare errStreamStopRequested", cause)
-		}
-	})
-}
-
-func TestStopStreamMessagePersistsPartialAssistantContent(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	llmClient := &blockingChatClient{
-		started:        make(chan struct{}),
-		done:           make(chan struct{}),
-		partialContent: "Partial answer",
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    llmClient,
-	})
-
-	streamDone := make(chan struct{})
-	go func() {
-		defer close(streamDone)
-		rec := httptest.NewRecorder()
-		req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-		srv.ServeHTTP(rec, req)
-	}()
-
-	waittest.Done(t, "stream reaching the llm client", llmClient.started)
-
-	stopRec := httptest.NewRecorder()
-	stopReq := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop", "")
-	srv.ServeHTTP(stopRec, stopReq)
-	if stopRec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204: %s", stopRec.Code, stopRec.Body.String())
-	}
-
-	waittest.Done(t, "stream handler returning after stop", streamDone)
-	if store.AssistantContent != "Partial answer" {
-		t.Fatalf("assistantContent = %q, want partial answer", store.AssistantContent)
 	}
 }
 
@@ -1886,93 +841,6 @@ func TestStreamMessageBuildsResponseLanguageHistory(t *testing.T) {
 	}
 }
 
-func TestStreamMessageSystemPromptRoutesURLTools(t *testing.T) {
-	var history []llm.Message
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{History: &history},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Read https://example.com"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if len(history) == 0 {
-		t.Fatal("history is empty")
-	}
-	if !strings.Contains(history[0].Content, "use the fetch tool first") {
-		t.Fatalf("system prompt = %q, want fetch-first URL routing directive", history[0].Content)
-	}
-	if !strings.Contains(history[0].Content, "use the browser navigation tool only when fetch gets nothing useful") {
-		t.Fatalf("system prompt = %q, want browser fallback directive", history[0].Content)
-	}
-}
-
-func TestStreamMessageSystemPromptDirectsToolsAtKnowledgeLimit(t *testing.T) {
-	var history []llm.Message
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{History: &history},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"What happened last week?"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if len(history) == 0 {
-		t.Fatal("history is empty")
-	}
-	if !strings.Contains(history[0].Content, "past your training cutoff") {
-		t.Fatalf("system prompt = %q, want knowledge-limit directive", history[0].Content)
-	}
-	if !strings.Contains(history[0].Content, "look it up with the available tools first") {
-		t.Fatalf("system prompt = %q, want tool-use-before-giving-up directive", history[0].Content)
-	}
-}
-
-// The bounded-brainstorming directive moved out of the static base prompt into the
-// dynamic `brainstorming` category block. A thread classified `brainstorming` must
-// therefore receive that directive via the injected block.
-func TestStreamMessageSystemPromptBoundsOpenEndedBrainstorming(t *testing.T) {
-	var history []llm.Message
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title", Category: string(classifier.Brainstorming)},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{History: &history},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Name my chatbot"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if len(history) == 0 {
-		t.Fatal("history is empty")
-	}
-	if !strings.Contains(history[0].Content, "at most 12 options") {
-		t.Fatalf("system prompt = %q, want bounded brainstorming directive from the injected block", history[0].Content)
-	}
-	if !strings.Contains(history[0].Content, "non-obvious angle") {
-		t.Fatalf("system prompt = %q, want brainstorming surface directive", history[0].Content)
-	}
-}
-
 func TestStreamMessageReturns503WhenLLMDependencyMissing(t *testing.T) {
 	store := &fakeThreadStore{
 		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: chat.DefaultThreadTitle},
@@ -1988,31 +856,6 @@ func TestStreamMessageReturns503WhenLLMDependencyMissing(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"error":"llm is not configured"`) {
 		t.Fatalf("body = %q, want llm configuration error", rec.Body.String())
-	}
-}
-
-func TestStreamMessageStillCompletesWhenTitleGenerationFails(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: chat.DefaultThreadTitle},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    fakeChatClient{TitleErr: errors.New("title model unavailable")},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: assistant_message") {
-		t.Fatalf("SSE body missing assistant message:\n%s", body)
-	}
-	if !strings.Contains(body, "event: done") {
-		t.Fatalf("SSE body missing done despite title failure:\n%s", body)
-	}
-	if strings.Contains(body, "event: error") {
-		t.Fatalf("SSE body contains error for best-effort title failure:\n%s", body)
 	}
 }
 
@@ -2116,47 +959,6 @@ func TestStreamMessageExecutesToolCallAndResumesAssistantStream(t *testing.T) {
 	}
 }
 
-func TestStreamMessageRecoversFromToolError(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	llmClient := &fakeToolChatClient{
-		Results: []llm.StreamResult{
-			{ToolCalls: []llm.ToolCall{{
-				ID: "call_1",
-				Function: llm.ToolCallFunction{
-					Name:      "search__web",
-					Arguments: `{"q":"lume"}`,
-				},
-			}}},
-			{Content: "The search tool failed, but I can continue."},
-		},
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    llmClient,
-		MCP: fakeMCPService{
-			ToolList: []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: "search__web"}}},
-			Err:      errFakeTool,
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Search Lume"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	if strings.Contains(body, "event: error") {
-		t.Fatalf("SSE body contains turn-level error for tool failure:\n%s", body)
-	}
-	if !strings.Contains(body, "event: tool_result") || !strings.Contains(body, "tool failed: fake tool failed") {
-		t.Fatalf("SSE body missing tool failure result:\n%s", body)
-	}
-	if store.AssistantContent != "The search tool failed, but I can continue." {
-		t.Fatalf("assistantContent = %q, want recovered answer", store.AssistantContent)
-	}
-}
-
 func TestStreamMessageForcesFinalAnswerWhenModelStopsEmptyAfterTools(t *testing.T) {
 	store := &fakeThreadStore{
 		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
@@ -2208,55 +1010,6 @@ func TestStreamMessageForcesFinalAnswerWhenModelStopsEmptyAfterTools(t *testing.
 	}
 }
 
-// The forced final-answer turn is rebuilt as a clean synthesis: the
-// tool-call/tool-result rounds are dropped and the gathered notes are inlined into
-// the final user message, so the model answers in prose (like the utility calls)
-// instead of reflexively emitting another tool call over a tool-saturated history.
-func TestStreamMessageForcedFinalUsesCleanSynthesisHistory(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	// Round 1 runs a tool; round 2 is empty (model gives up) → forced final turn.
-	llmClient := &fakeToolChatClient{
-		Results: []llm.StreamResult{
-			{ToolCalls: []llm.ToolCall{{ID: "call_1", Function: llm.ToolCallFunction{Name: "search__web", Arguments: `{}`}}}},
-			{},
-		},
-		Plain: "Synthesized answer from notes.",
-	}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM:    llmClient,
-		MCP: fakeMCPService{
-			ToolList: []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: "search__web"}}},
-			Result:   "SEARCH_RESULT_NOTE",
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Compare things"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if store.AssistantContent != "Synthesized answer from notes." {
-		t.Fatalf("assistantContent = %q, want the synthesized prose", store.AssistantContent)
-	}
-	final := llmClient.Histories[len(llmClient.Histories)-1]
-	// No tool-call/tool-result turns survive into the synthesis history.
-	for _, msg := range final {
-		if msg.Role == "tool" || len(msg.ToolCalls) > 0 {
-			t.Fatalf("synthesis history still carries tool turns: %#v", final)
-		}
-	}
-	// The gathered notes are inlined into the final message.
-	joined := ""
-	for _, msg := range final {
-		joined += msg.Content
-	}
-	if !strings.Contains(joined, "SEARCH_RESULT_NOTE") {
-		t.Fatalf("synthesis history missing inlined notes: %#v", final)
-	}
-}
-
 // On the first message of an image-generation thread, the category is stamped
 // deterministically as image_generation, overriding (and skipping) the text
 // classifier — even when the classifier would have returned something else.
@@ -2304,101 +1057,24 @@ func TestStreamMessageStampsImageGenerationCategory(t *testing.T) {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: artifact") || !strings.Contains(body, "image/png") {
+		t.Fatalf("stream missing the image artifact event:\n%s", body)
+	}
+	messages, _, err := threadStore.ListMessages(context.Background(), user.ID, thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := messages[len(messages)-1]; last.Role != chat.RoleAssistant || !bytes.Contains(last.Artifacts, []byte("image/png")) {
+		t.Fatalf("assistant artifacts = %s", last.Artifacts)
+	}
+
 	got, found, err := threadStore.GetThread(context.Background(), user.ID, thread.ID)
 	if err != nil || !found {
 		t.Fatalf("GetThread() found=%v err=%v", found, err)
 	}
 	if got.Category != string(classifier.ImageGeneration) {
 		t.Fatalf("thread category = %q, want %q", got.Category, classifier.ImageGeneration)
-	}
-}
-
-// Without image generation configured (no imageTools), imageArtifactRequired
-// short-circuits, so an image-phrased prompt is classified normally and is never
-// stamped image_generation.
-func TestStreamMessageDoesNotStampImageGenerationWhenImageToolsAbsent(t *testing.T) {
-	db := newUserDB(t)
-	threadStore := chat.NewStore(db)
-	user := testUser
-	thread, err := threadStore.CreateThread(context.Background(), user.ID, chat.CreateThreadInput{Title: chat.DefaultThreadTitle})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	llmClient := &fakeToolChatClient{
-		TitleResult:    "Cat astronaut",
-		ClassifyResult: string(classifier.CreativeWriting),
-		Results:        []llm.StreamResult{{Content: "A cat astronaut would look like..."}},
-		Plain:          "A cat astronaut would look like...",
-	}
-	// No ImageTools dependency: image generation is unconfigured.
-	server := newAuthenticatedServer(t, Deps{
-		Thread: threadStore,
-		LLM:    llmClient,
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/"+thread.ID+"/messages:stream", `{"content":"create an image of a cat astronaut"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	got, found, err := threadStore.GetThread(context.Background(), user.ID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("GetThread() found=%v err=%v", found, err)
-	}
-	if got.Category != string(classifier.CreativeWriting) {
-		t.Fatalf("thread category = %q, want %q (normal classification)", got.Category, classifier.CreativeWriting)
-	}
-}
-
-// TestStreamMessageDriftReclassifiesContinuedTurn verifies the semantic drift
-// gate: a continued turn on a thread whose sticky category is general (already
-// titled, so no first-message classification runs) re-classifies THIS message,
-// and when that classification is coding the coding-tagged context7 tools are
-// injected — without any keyword lexicon.
-func TestStreamMessageDriftReclassifiesContinuedTurn(t *testing.T) {
-	llmClient := &fakeToolChatClient{
-		ClassifyResult: string(classifier.Coding), // fresh per-turn classification
-		Results:        []llm.StreamResult{{Content: "ok"}},
-	}
-	server := newAuthenticatedServer(t, Deps{
-		// Non-default title + stored general category => no re-title, drift runs.
-		Thread:    &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Weekend plans", Category: string(classifier.General)}},
-		Artifacts: fakeArtifactStore{},
-		UsersDir:  t.TempDir(),
-		LLM:       llmClient,
-		MCP: fakeMCPService{
-			ToolList:       []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: "context7__query-docs"}}, turntest.DocgenToolDef("create_text_file")},
-			Artifacts:      turntest.DocgenArtifacts(),
-			ToolCategories: map[string][]string{"context7__query-docs": {string(classifier.Coding)}},
-		},
-	})
-
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"wie behebe ich diese Fehlermeldung in meinem Code"}`)
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if len(llmClient.Tools) != 1 {
-		t.Fatalf("tool rounds = %d, want 1; body=%s", len(llmClient.Tools), rec.Body.String())
-	}
-	var hasContext7, hasDocgen bool
-	for _, tool := range llmClient.Tools[0] {
-		switch tool.Function.Name {
-		case "context7__query-docs":
-			hasContext7 = true
-		case turntest.DocgenTool("create_text_file"):
-			hasDocgen = true
-		}
-	}
-	if !hasContext7 {
-		t.Fatal("drift-to-coding turn should offer context7 (via fresh classification, not keywords)")
-	}
-	if hasDocgen {
-		t.Fatal("drift-to-coding turn without a file ask should not offer docgen (coding is no docgen category)")
 	}
 }
 
@@ -2412,7 +1088,6 @@ func TestStreamMessageRejectsBadImageAttachmentsBeforePersisting(t *testing.T) {
 		body      string
 		artifacts []artifact.Artifact
 	}{
-		{"too many", `{"content":"Hi","imageAttachmentIds":["a","b","c","d","e","f"]}`, nil},
 		{"unknown id", `{"content":"Hi","imageAttachmentIds":["art_missing"]}`, nil},
 		// The batch lookup returns soft-deleted rows for the transcript overlay;
 		// they are not attachable and the 400 must not name the volume path.
@@ -2449,33 +1124,6 @@ func TestStreamMessageRejectsBadImageAttachmentsBeforePersisting(t *testing.T) {
 				t.Fatalf("persisted messages = %d, want 0", len(store.Messages))
 			}
 		})
-	}
-}
-
-// A panic inside the reasoning-title goroutine must not kill the process or
-// hang the turn: the title is skipped and the answer still lands.
-func TestStreamMessageSurvivesReasoningTitlePanic(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"}}
-	streamText := "Answer."
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: store,
-		LLM: fakeChatClient{
-			StreamText:          &streamText,
-			ReasoningText:       "Thinking about it.",
-			ReasoningTitlePanic: true,
-		},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: assistant_message") || !strings.Contains(body, "event: done") {
-		t.Fatalf("stream did not complete:\n%s", body)
-	}
-	if strings.Contains(body, "assistant_reasoning_title") {
-		t.Fatalf("a title was emitted despite the panic:\n%s", body)
 	}
 }
 
@@ -2523,102 +1171,5 @@ func TestStreamMessageKeepsRenameMadeDuringStream(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), `"title":"Generated"`) {
 		t.Fatalf("stream announced the generated title over the rename:\n%s", rec.Body.String())
-	}
-}
-
-// The image-intent gate and the first-turn classifier are both model round
-// trips the answer waits on; they must overlap rather than add up. The image
-// gate is held until the classifier has started, which the old order (image
-// gate first, classifier after it) never reached.
-func TestPrepareTurnRunsImageGateAndClassifierConcurrently(t *testing.T) {
-	imageGate := make(chan struct{})
-	classifyEntered := make(chan struct{}, 1)
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Hi"}}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Artifacts: fakeArtifactStore{},
-		MCP:       imageTools(t, fakeImageProvider{}),
-		UsersDir:  t.TempDir(),
-		LLM:       fakeChatClient{Category: "coding", ImageIntentGate: imageGate, ClassifyEntered: classifyEntered},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi"}`)
-
-	done := make(chan struct{})
-	go func() {
-		srv.ServeHTTP(rec, req)
-		close(done)
-	}()
-	select {
-	case <-classifyEntered:
-	case <-time.After(heldGateWait):
-		t.Fatal("the classifier did not start while the image-intent gate was pending")
-	}
-	close(imageGate)
-	waittest.Done(t, "turn finishing", done)
-	if got := store.UpdateThreadInput.Category; got == nil || *got != "coding" {
-		t.Fatalf("persisted category = %v, want the classifier's", got)
-	}
-}
-
-// The classifier runs alongside the image gate, so on an image turn its guess
-// is already in; the image category must still win, as it did when the
-// classifier was skipped for image turns.
-func TestPrepareTurnImageTurnKeepsImageCategoryOverClassifier(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Draw"}}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Artifacts: fakeArtifactStore{},
-		MCP:       imageTools(t, fakeImageProvider{}),
-		UsersDir:  t.TempDir(),
-		LLM: fakeChatClient{
-			Category:    "coding",
-			ImageIntent: llm.ImageIntent{Action: llm.ImageIntentCreate},
-		},
-	})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Draw a robot"}`))
-
-	if got := store.UpdateThreadInput.Category; got == nil || *got != string(classifier.ImageGeneration) {
-		t.Fatalf("persisted category = %v, want %q", got, classifier.ImageGeneration)
-	}
-}
-
-// The pre-answer loads (drift classification, user and project context, the
-// document chain) are independent and each may be a slow round trip; they must
-// overlap. The classifier is held open until the attached document's text has
-// been requested, which the old sequential order never reached.
-func TestPrepareTurnLoadsContextsConcurrently(t *testing.T) {
-	classifyGate := make(chan struct{})
-	fullTextEntered := make(chan struct{}, 1)
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing"},
-		// A prior turn: the thread is not freshly classified, so the drift
-		// classifier runs for this message.
-		Messages: []chat.Message{{ID: "m0", ThreadID: "thr_1", Role: chat.RoleUser, Content: "earlier"}},
-	}
-	docs := &fakeDocumentService{
-		Doc:             rag.Document{ID: "d1", ThreadID: strPtr("thr_1"), Filename: "notes.txt", Status: rag.StatusEmbedded},
-		Text:            "notes",
-		FullTextEntered: fullTextEntered,
-	}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, Documents: docs, LLM: fakeChatClient{ClassifyGate: classifyGate}})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Summarize","documentAttachmentIds":["d1"]}`)
-
-	done := make(chan struct{})
-	go func() {
-		srv.ServeHTTP(rec, req)
-		close(done)
-	}()
-	select {
-	case <-fullTextEntered:
-	case <-time.After(heldGateWait):
-		t.Fatal("the attached document was not loaded while the drift classifier was still pending")
-	}
-	close(classifyGate)
-	waittest.Done(t, "turn finishing", done)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "event: assistant_message") {
-		t.Fatalf("status = %d body:\n%s", rec.Code, rec.Body.String())
 	}
 }

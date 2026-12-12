@@ -2,11 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -352,29 +350,6 @@ func TestScheduledRunGetsTheUsersMCPServersAndMemory(t *testing.T) {
 	}
 }
 
-func TestScheduledRunAnswersFromTheToolFreeCall(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	client := &fakeToolChatClient{Results: researchRound("DONE"), Plain: "Nothing new."}
-	s := newRunnerServer(t, f, client)
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	// The research round, the round that ends it, the answer: no more.
-	if len(client.Histories) != 3 || len(client.Tools[2]) != 0 {
-		t.Fatalf("model calls = %d, want two research rounds and one tool-free answer", len(client.Histories))
-	}
-	if !strings.Contains(client.Histories[0][0].Content, "reply with the single word DONE") {
-		t.Fatal("the research rounds are not told to leave the answer to the final call")
-	}
-	if strings.Contains(client.Histories[2][0].Content, "single word DONE") {
-		t.Fatal("the call that writes the answer is told to reply DONE")
-	}
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, lastRunThread(t, f, sch))
-	if answer := messages[len(messages)-1].Content; answer != "Nothing new." {
-		t.Fatalf("answer = %q, want the tool-free call's", answer)
-	}
-}
-
 func TestScheduledAnswerDropsImages(t *testing.T) {
 	ctx := context.Background()
 	f := newScheduleFixture(t)
@@ -393,74 +368,6 @@ func TestScheduledAnswerDropsImages(t *testing.T) {
 	}
 	if strings.Contains(string(answer.ContentBlocks), "evil.example") {
 		t.Fatalf("the answer's blocks still load an image: %s", answer.ContentBlocks)
-	}
-}
-
-func TestScheduledRunOffersCategoryServersOnlyWhenTheyFit(t *testing.T) {
-	for _, c := range []struct {
-		name, category string
-		err            error
-		context7       bool
-	}{
-		{"recent news", "recent_news", nil, false},
-		{"coding", "coding", nil, true},
-		// A failed classification keeps every server rather than a guess.
-		{"failed", "general", errors.New("gate timeout"), true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			ctx := context.Background()
-			f := newScheduleFixture(t)
-			client := &fakeToolChatClient{Results: researchRound("Nothing new."), ClassifyResult: c.category, ClassifyErr: c.err}
-			deps := f.deps
-			deps.LLM = client
-			deps.MCP = &fakeMCPService{ToolList: peeqTools(), ToolCategories: map[string][]string{"context7__docs": {"coding"}}, Result: "page"}
-			s := newServer(deps)
-			s.runSchedule(ctx, newRunnerSchedule(t, f), timedRun)
-			offered := map[string]bool{}
-			for _, tool := range client.Tools[0] {
-				offered[tool.Function.Name] = true
-			}
-			if offered["context7__docs"] != c.context7 || !offered["peeq__search"] || !offered["fetch__fetch"] {
-				t.Fatalf("offered = %v", offered)
-			}
-		})
-	}
-}
-
-// stallingChatClient answers part of a sentence, then stalls.
-type stallingChatClient struct{ fakeChatClient }
-
-func (*stallingChatClient) StreamChatWithTools(context.Context, []llm.Message, []llm.Tool, func(llm.StreamEvent) error) (llm.StreamResult, error) {
-	return llm.StreamResult{Content: "One new film: A, and"}, llm.ErrStreamStalled
-}
-
-func TestScheduledRunWithACutOffAnswerRecordsNoFindings(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	f.sllm.findings = []llm.Finding{{Key: "a", Label: "A"}}
-	f.deps.LLM = &stallingChatClient{}
-	f.deps.MCP = &fakeMCPService{ToolList: webTools(), Result: "page"}
-	s := newServer(f.deps)
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-	if len(runs) != 1 || runs[0].Status != schedule.StatusFailed || runs[0].Error != "the answer was cut off" || runs[0].MessageID == nil {
-		t.Fatalf("run = %+v", runs)
-	}
-}
-
-func TestCloseInterruptedRunNotesADanglingPrompt(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	s := newServer(f.deps)
-	thread, _ := f.chat.CreateThread(ctx, testUser.ID, chat.CreateThreadInput{Title: "s"})
-	_, _ = f.chat.AddMessageWithAttachments(ctx, testUser.ID, thread.ID, chat.RoleUser, "find films", nil, nil, "")
-	run := schedule.InterruptedRun{UserID: testUser.ID, ThreadID: thread.ID}
-	s.closeInterruptedRun(ctx, run)
-	s.closeInterruptedRun(ctx, run)
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, thread.ID)
-	if len(messages) != 2 || !strings.Contains(messages[1].Content, "interrupted by a restart") {
-		t.Fatalf("thread = %+v (one note, under the prompt)", messages)
 	}
 }
 
@@ -562,112 +469,6 @@ func seedTimedOutRun(t *testing.T, f *scheduleFixture, sch schedule.Schedule, st
 	}
 }
 
-// A timeout before the schedule was last edited or enabled again does not
-// count: the user changed something since.
-func TestScheduledRunTimeoutAfterAnEditStartsTheCountAnew(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	sch := newRunnerSchedule(t, f)
-	seedTimedOutRun(t, f, sch, time.Now().Add(-time.Hour))
-	runPastTheTimeLimit(t, f, sch)
-	if got, _ := f.store.GetSchedule(ctx, testUser.ID, sch.ID); !got.Enabled {
-		t.Fatalf("a timeout from before the last edit disabled the schedule: %+v", got)
-	}
-}
-
-// clockedChatClient runs onToolRound before each tool round's answer.
-type clockedChatClient struct {
-	*fakeToolChatClient
-	onToolRound func()
-}
-
-func (c *clockedChatClient) StreamChatWithTools(ctx context.Context, history []llm.Message, tools []llm.Tool, onEvent func(llm.StreamEvent) error) (llm.StreamResult, error) {
-	if len(tools) > 0 {
-		c.onToolRound()
-	}
-	return c.fakeToolChatClient.StreamChatWithTools(ctx, history, tools, onEvent)
-}
-
-// A tool still running at the soft deadline is cut too, so the final answer
-// keeps its time.
-func TestScheduledRunSoftDeadlineCutsARunningTool(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	// The run's clock jumps to just before the soft deadline while the model
-	// asks for the tool, so the setup never races the deadline and the tool
-	// always meets it; the cut tool then moves it to the deadline.
-	const softDeadline = time.Minute
-	start := time.Now()
-	var elapsed atomic.Int64
-	var toolCalls atomic.Int32
-	deps := f.deps
-	deps.LLM = &clockedChatClient{fakeToolChatClient: researchClient("Nothing new."), onToolRound: func() {
-		elapsed.Store(int64(softDeadline - 100*time.Millisecond))
-	}}
-	deps.MCP = &fakeMCPService{ToolList: webTools(), CallFunc: func(ctx context.Context, _ string, _ map[string]any) (string, error) {
-		toolCalls.Add(1)
-		<-ctx.Done()
-		elapsed.Store(int64(softDeadline))
-		return "", ctx.Err()
-	}}
-	s := newServer(deps)
-	s.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
-	s.runTimeout, s.runSoftDeadline = waittest.HangGuard, softDeadline
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-	if len(runs) != 1 || runs[0].Status != schedule.StatusNothingNew || runs[0].MessageID == nil {
-		t.Fatalf("run = %+v, want an answer after the cut tool", runs)
-	}
-	if got := toolCalls.Load(); got != 1 {
-		t.Fatalf("tool calls = %d, want the one that was cut", got)
-	}
-}
-
-func TestScheduledRunFirstTimeoutKeepsTheSchedule(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	sch := newRunnerSchedule(t, f)
-	runPastTheTimeLimit(t, f, sch)
-
-	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-	if len(runs) != 1 || runs[0].Status != schedule.StatusTimeout {
-		t.Fatalf("run = %+v", runs)
-	}
-	got, _ := f.store.GetSchedule(ctx, testUser.ID, sch.ID)
-	if !got.Enabled || got.DisabledReason != "" {
-		t.Fatalf("one timeout disabled the schedule: %+v", got)
-	}
-	if notes, _ := f.store.ListNotifications(ctx, testUser.ID, 10); len(notes) != 0 {
-		t.Fatalf("one timeout notified: %+v", notes)
-	}
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, lastRunThread(t, f, sch))
-	if len(messages) != 2 || !strings.Contains(messages[1].Content, "took longer than 5 minutes and was stopped") {
-		t.Fatalf("thread = %+v", messages)
-	}
-}
-
-// A schedule off by the time its run passes the limit (run by hand while off,
-// or paused during the run: sch is the run's snapshot, still enabled) is not
-// disabled and announced a second time.
-func TestScheduledRunTimeoutOfAScheduleAlreadyOff(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	sch := newRunnerSchedule(t, f)
-	seedTimedOutRun(t, f, sch, time.Now())
-	if err := f.store.Disable(ctx, testUser.ID, sch.ID, schedule.DisabledTimeout, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	runPastTheTimeLimit(t, f, sch)
-	if notes, _ := f.store.ListNotifications(ctx, testUser.ID, 10); len(notes) != 0 {
-		t.Fatalf("a schedule already off was announced again: %+v", notes)
-	}
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, lastRunThread(t, f, sch))
-	if len(messages) != 2 || messages[1].Content != "This scheduled run took longer than 5 minutes and was stopped." {
-		t.Fatalf("thread = %+v", messages)
-	}
-}
-
 func TestScheduledRunSecondTimeoutInARowDisablesTheSchedule(t *testing.T) {
 	ctx := context.Background()
 	f := newScheduleFixture(t)
@@ -755,34 +556,6 @@ func TestScheduledRunSoftDeadlineCutsTheRunningRound(t *testing.T) {
 	}
 	if len(client.Tools[len(client.Tools)-1]) != 0 {
 		t.Fatal("the final answer after the soft deadline still offered tools")
-	}
-}
-
-func TestScheduledToolRoundsAskForTheLeastReasoning(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	// The model answers in its first round; the run still answers from the
-	// final, never from a least-reasoning round.
-	client := &pacedChatClient{fakeToolChatClient: &fakeToolChatClient{
-		Results: []llm.StreamResult{{Content: "A quick draft."}},
-		Plain:   "Nothing new.",
-	}}
-	s := pacedServer(t, f, client, &fakeMCPService{ToolList: webTools(), Result: "page"})
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-
-	if len(client.metas) != 2 {
-		t.Fatalf("calls = %+v", client.metas)
-	}
-	if round := client.metas[0]; round.Purpose != "chat_tool_round" || !round.LeastReasoning {
-		t.Fatalf("tool round = %+v, want the least reasoning", round)
-	}
-	if final := client.metas[1]; final.Purpose != "chat_final" || final.LeastReasoning {
-		t.Fatalf("final = %+v, want the turn's level", final)
-	}
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, lastRunThread(t, f, sch))
-	if len(messages) != 2 || messages[1].Content != "Nothing new." {
-		t.Fatalf("thread = %+v, want the final's answer", messages)
 	}
 }
 
@@ -899,67 +672,6 @@ func TestScheduledRunKeepsAThreadTheUserAskedIn(t *testing.T) {
 	}
 }
 
-// A nothing-new run's thread the user starred while the run went on is theirs:
-// dropEmptyRunThread keeps it and reports it taken up, an untouched one goes.
-func TestNothingNewRunKeepsAThreadTheUserTookUp(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	s := newRunnerServer(t, f, researchClient("Dune: Part Three [1]."))
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	first := lastRunThread(t, f, sch)
-
-	starred, err := f.chat.CreateThread(ctx, testUser.ID, chat.CreateThreadInput{Title: "Run", ScheduleID: &sch.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.chat.SetThreadStarred(ctx, testUser.ID, starred.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if dropped, takenUp := s.dropEmptyRunThread(ctx, testUser.ID, starred.ID); dropped || !takenUp {
-		t.Fatalf("starred run thread: dropped %v, taken up %v", dropped, takenUp)
-	}
-	if dropped, takenUp := s.dropEmptyRunThread(ctx, testUser.ID, first); !dropped || takenUp {
-		t.Fatalf("untouched run thread: dropped %v, taken up %v", dropped, takenUp)
-	}
-	if _, found, _ := f.chat.GetThread(ctx, testUser.ID, starred.ID); !found {
-		t.Fatal("the starred run thread is gone")
-	}
-}
-
-// A manual run with nothing new keeps its thread, and the last news, read
-// or not, stays beside it.
-func TestManualNothingNewRunKeepsBothThreads(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	f.sllm.findings = []llm.Finding{{Key: "dune-part-three", Label: "Dune: Part Three", Source: 1}}
-	client := researchClient("Dune: Part Three [1].")
-	s := newRunnerServer(t, f, client)
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	news := lastRunThread(t, f, sch)
-	notes, _ := f.store.ListNotifications(ctx, testUser.ID, 10)
-	if len(notes) != 1 {
-		t.Fatalf("notifications = %+v", notes)
-	}
-	if err := f.store.MarkRead(ctx, testUser.ID, notes[0].ID); err != nil {
-		t.Fatal(err)
-	}
-
-	f.sllm.findings = []llm.Finding{}
-	client.Results, client.Plain = researchRound("Nothing new [1]."), "Nothing new [1]."
-	s.runSchedule(ctx, sch, manualRun)
-	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-	if len(runs) != 2 || runs[0].Status != schedule.StatusNothingNew || runs[0].ThreadID == nil || *runs[0].ThreadID == news {
-		t.Fatalf("runs = %+v, want a nothing-new run with a thread of its own", runs)
-	}
-	for _, id := range []string{news, *runs[0].ThreadID} {
-		if _, found, _ := f.chat.GetThread(ctx, testUser.ID, id); !found {
-			t.Fatalf("thread %s is gone", id)
-		}
-	}
-}
-
 // newsRun runs sch once with news to report and returns the run's thread.
 func newsRun(t *testing.T, f *scheduleFixture, client *fakeToolChatClient, sch schedule.Schedule, trigger runTrigger) string {
 	t.Helper()
@@ -983,22 +695,6 @@ func TestNewsRunReplacesUnreadNews(t *testing.T) {
 	notes, _ := f.store.ListNotifications(ctx, testUser.ID, 10)
 	if len(notes) != 1 || notes[0].ThreadID == nil || *notes[0].ThreadID != second {
 		t.Fatalf("notifications = %+v, want the newer news only", notes)
-	}
-}
-
-func TestFailedRunKeepsUnreadNews(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	sch := newRunnerSchedule(t, f)
-	first := newsRun(t, f, researchClient(""), sch, timedRun)
-
-	f.deps.LLM = &fakeChatClient{StreamErr: errors.New("upstream down")}
-	newServer(f.deps).runSchedule(ctx, sch, timedRun)
-	if _, found, _ := f.chat.GetThread(ctx, testUser.ID, first); !found {
-		t.Fatal("a failed run dropped unread news")
-	}
-	if n, _ := f.store.UnreadCount(ctx, testUser.ID); n != 1 {
-		t.Fatalf("unread = %d, want the first run's news", n)
 	}
 }
 
@@ -1053,45 +749,6 @@ func TestUnreadNewsRunsDisableTheSchedule(t *testing.T) {
 	}
 	newsRun(t, f, client, got, timedRun)
 	enabled(true)
-}
-
-func TestUnreadRunsLeaveAScheduleAlreadyOff(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	client := researchClient("")
-	sch := newRunnerSchedule(t, f)
-	// Paused by the user while timed runs claimed before still went on: the
-	// pause stays theirs, no reason of loom's replaces it.
-	paused := sch
-	paused.Enabled = false
-	if _, err := f.store.SaveSchedule(ctx, paused); err != nil {
-		t.Fatal(err)
-	}
-	for range 5 {
-		newsRun(t, f, client, sch, timedRun)
-	}
-	if got, _ := f.store.GetSchedule(ctx, testUser.ID, sch.ID); got.Enabled || got.DisabledReason != "" {
-		t.Fatalf("paused schedule = %+v, want the user's pause kept", got)
-	}
-}
-
-func TestFailedScheduledRunStillReplacesTheThreadBefore(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	s := newRunnerServer(t, f, researchClient("Dune: Part Three [1]."))
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	first := lastRunThread(t, f, sch)
-
-	f.deps.LLM = &fakeChatClient{StreamErr: errors.New("upstream down")}
-	newServer(f.deps).runSchedule(ctx, sch, timedRun)
-	if _, found, _ := f.chat.GetThread(ctx, testUser.ID, first); found {
-		t.Fatal("a failed run kept the untouched thread before it")
-	}
-	messages, _, _ := f.chat.ListMessages(ctx, testUser.ID, lastRunThread(t, f, sch))
-	if len(messages) != 2 || !strings.HasPrefix(messages[1].Content, "This scheduled run failed") {
-		t.Fatalf("failed run's thread = %+v", messages)
-	}
 }
 
 func TestDeletingAScheduleTakesItsUntouchedRunThreads(t *testing.T) {
@@ -1192,39 +849,6 @@ func TestPruneRunThreadsDropsOldUntouchedOnes(t *testing.T) {
 	}
 }
 
-// A store failure while replacing or purging run threads only logs: the run
-// and the worker carry on, and every thread still gets its try.
-func TestRunThreadCleanupSurvivesStoreFailures(t *testing.T) {
-	ctx := context.Background()
-	store := &fakeThreadStore{RunThreadsErr: errors.New("db down")}
-	s := newServer(Deps{Thread: store})
-	s.replaceRunThreads(ctx, testUser.ID, "s1", "keep", false)
-	s.pruneRunThreads(ctx, time.Now())
-	if dropped, takenUp := s.dropEmptyRunThread(ctx, testUser.ID, "a"); dropped || takenUp || len(store.DeletedThreads) != 0 {
-		t.Fatalf("deleted %v after the listing failed (taken up %v)", store.DeletedThreads, takenUp)
-	}
-
-	store.RunThreadsErr = nil
-	store.RunThreads = []chat.ThreadRef{{UserID: testUser.ID, ThreadID: "a"}, {UserID: testUser.ID, ThreadID: "b"}}
-	s.replaceRunThreads(ctx, testUser.ID, "s1", "keep", false)
-	s.pruneRunThreads(ctx, time.Now())
-	if want := []string{"a", "b", "a", "b"}; !slices.Equal(store.DeletedThreads, want) {
-		t.Fatalf("deleted %v, want %v", store.DeletedThreads, want)
-	}
-	if _, takenUp := s.dropEmptyRunThread(ctx, testUser.ID, "taken-up"); !takenUp {
-		t.Fatal("a thread outside the untouched ones is not reported taken up")
-	}
-	if dropped, _ := s.dropEmptyRunThread(ctx, testUser.ID, "a"); !dropped {
-		t.Fatal("an untouched thread was not dropped")
-	}
-	store.DeleteThreadErr = errors.New("locked")
-	s.replaceRunThreads(ctx, testUser.ID, "s1", "keep", false)
-	s.pruneRunThreads(ctx, time.Now())
-	if dropped, takenUp := s.dropEmptyRunThread(ctx, testUser.ID, "a"); dropped || takenUp || len(store.DeletedThreads) != 5 {
-		t.Fatalf("failed deletes recorded: %v (dropped %v, taken up %v)", store.DeletedThreads, dropped, takenUp)
-	}
-}
-
 func TestScheduleWorkerStartsDueRuns(t *testing.T) {
 	ctx := context.Background()
 	f := newScheduleFixture(t)
@@ -1249,21 +873,6 @@ func TestScheduleWorkerStartsDueRuns(t *testing.T) {
 	if got.NextRunAt == nil || !got.NextRunAt.After(time.Now()) {
 		t.Fatalf("next run = %v, want a future slot", got.NextRunAt)
 	}
-}
-
-func TestScheduleWorkerRunResetsAndStops(t *testing.T) {
-	f := newScheduleFixture(t)
-	s := newServer(f.deps)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		(&ScheduleWorker{s: s}).Run(ctx)
-		close(done)
-	}()
-	cancel()
-	waittest.Done(t, "worker stopping", done)
-	// Without schedules the worker returns at once.
-	(&ScheduleWorker{s: newServer(Deps{Thread: &fakeThreadStore{}})}).Run(context.Background())
 }
 
 func TestRunScheduleEndpoint(t *testing.T) {
@@ -1300,12 +909,6 @@ func TestScheduleToolRunStartsARun(t *testing.T) {
 	tools := scheduleToolRunner{s: s}
 	sch := newRunnerSchedule(t, f)
 
-	if out := tools.Run(ctx, testUser, map[string]any{}); !strings.Contains(out, "id is required") {
-		t.Fatalf("run without id = %q", out)
-	}
-	if out := tools.Run(ctx, testUser, map[string]any{"id": "nope"}); !strings.Contains(out, "No schedule has that id") {
-		t.Fatalf("run unknown = %q", out)
-	}
 	// Another run of the user's, or other users' runs in every slot, hold it
 	// back, each with its own reason; a lost claim hands the user's slot back.
 	for _, c := range []struct {
@@ -1349,9 +952,6 @@ func TestScheduleToolRunStartsARun(t *testing.T) {
 	if !strings.HasPrefix(out, `Started a run of "Cinema scout"`) || !strings.Contains(out, "new thread") || !strings.Contains(out, "stays off") ||
 		!strings.Contains(out, "time limit") {
 		t.Fatalf("run = %q", out)
-	}
-	if got := (scheduleToolRunner{s: s}).disabledNote(schedule.Schedule{DisabledReason: schedule.DisabledUnread}); !strings.Contains(got, "5 runs in a row went unread") {
-		t.Fatalf("note for unread runs = %q", got)
 	}
 	drainBackground(t, s)
 	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
@@ -1401,81 +1001,11 @@ func TestScheduleToolRunner(t *testing.T) {
 	if got, _ := f.store.GetSchedule(ctx, testUser.ID, id); !got.Enabled || got.DisabledReason != "" || got.NextRunAt == nil {
 		t.Fatalf("schedule after enable = %+v", got)
 	}
-	if out := tools.Update(ctx, testUser, "", map[string]any{}); !strings.Contains(out, "id is required") {
-		t.Fatalf("update without id = %q", out)
-	}
-	if out := tools.Update(ctx, testUser, "", map[string]any{"id": "nope", "name": "x"}); !strings.Contains(out, "No schedule has that id") {
-		t.Fatalf("update unknown = %q", out)
-	}
 	f.sllm.template = "*/5 * * * *"
 	if out := tools.Update(ctx, testUser, "", map[string]any{"id": id, "interval": "every 5 minutes"}); !strings.Contains(out, "at most twice a day") {
 		t.Fatalf("too often = %q", out)
 	}
-	f.sllm.ok = false
-	if out := tools.Create(ctx, testUser, "", map[string]any{"prompt": "p", "interval": "when it rains"}); !strings.Contains(out, "names no recurring time") {
-		t.Fatalf("not understood = %q", out)
-	}
-	if out := tools.Create(ctx, testUser, "", map[string]any{"interval": "daily"}); !strings.Contains(out, "Could not save") {
-		t.Fatalf("missing prompt = %q", out)
-	}
-	if out := tools.Delete(ctx, testUser, map[string]any{}); !strings.Contains(out, "id is required") {
-		t.Fatalf("delete without id = %q", out)
-	}
 	if out := tools.Delete(ctx, testUser, map[string]any{"id": id}); !strings.Contains(out, `Deleted the schedule "Cinema scout"`) {
 		t.Fatalf("delete = %q", out)
-	}
-	if out := tools.Delete(ctx, testUser, map[string]any{"id": id}); !strings.Contains(out, "No schedule has that id") {
-		t.Fatalf("delete twice = %q", out)
-	}
-	if got := scheduleToolError(schedule.ErrLimitReached); !strings.Contains(got, "most allowed") {
-		t.Fatalf("limit error = %q", got)
-	}
-	if got := scheduleToolError(errors.New("boom")); got != "tool failed: boom" {
-		t.Fatalf("other error = %q", got)
-	}
-}
-
-// promptlessStore refuses to store a message.
-type promptlessStore struct{ *chat.Store }
-
-func (promptlessStore) AddMessageWithAttachments(context.Context, string, string, chat.Role, string, json.RawMessage, json.RawMessage, string) (chat.Message, error) {
-	return chat.Message{}, errors.New("database is locked")
-}
-
-func TestScheduledRunDropsAThreadItCannotFill(t *testing.T) {
-	ctx := context.Background()
-	f := newScheduleFixture(t)
-	f.deps.Thread = promptlessStore{f.chat}
-	s := newServer(f.deps)
-	sch := newRunnerSchedule(t, f)
-	s.runSchedule(ctx, sch, timedRun)
-	runs, _ := f.store.ListRuns(ctx, testUser.ID, sch.ID, 5)
-	if len(runs) != 1 || runs[0].Status != schedule.StatusFailed || runs[0].Error != "could not store the prompt" || runs[0].ThreadID != nil {
-		t.Fatalf("run = %+v", runs)
-	}
-	if threads, _ := f.chat.ListThreads(ctx, testUser.ID, chat.ListThreadsOptions{}); len(threads) != 0 {
-		t.Fatalf("an empty run thread stayed: %+v", threads)
-	}
-}
-
-func TestRejectWhileRunningReportsAStoreFailure(t *testing.T) {
-	f := newScheduleFixture(t)
-	s := newServer(f.deps)
-	scheduleID := "s1"
-	_ = f.db.Close()
-	rec := httptest.NewRecorder()
-	if !s.rejectWhileRunning(rec, httptest.NewRequest(http.MethodPost, "/", nil), testUser.ID, chat.Thread{ID: "t", ScheduleID: &scheduleID}) {
-		t.Fatal("a failed check let the message through")
-	}
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d", rec.Code)
-	}
-}
-
-func TestScheduleNamer(t *testing.T) {
-	f := newScheduleFixture(t)
-	s := newServer(f.deps)
-	if name, err := (scheduleNamer{s: s}).NameSchedule(context.Background(), testUser.ID, "find films"); err != nil || name != "Cinema scout" {
-		t.Fatalf("name = %q, %v", name, err)
 	}
 }

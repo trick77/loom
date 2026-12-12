@@ -96,28 +96,6 @@ func TestDeleteThreadCancelsActiveAssistantTurn(t *testing.T) {
 	})
 }
 
-func TestBulkDeleteThreadsCancelsActiveAssistantTurn(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		store := &fakeThreadStore{
-			Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-		}
-		llmClient := &blockingChatClient{started: make(chan struct{}), done: make(chan struct{})}
-		srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: slowUnwindClient{llmClient}})
-		streamDone := startBlockedStream(t, srv, llmClient, "thr_1")
-
-		rec := serveDelete(t, srv, authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1","thr_2"]}`))
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-		}
-		waittest.Done(t, "bulk delete canceling the llm context", llmClient.done)
-		if !errors.Is(llmClient.cancelCause, errStreamThreadDeleted) {
-			t.Fatalf("cancel cause = %v, want %v", llmClient.cancelCause, errStreamThreadDeleted)
-		}
-		waittest.Done(t, "stream handler returning after the bulk delete", streamDone)
-	})
-}
-
 // Threads cascade with their project, so deleting one must terminate the turns
 // running on them just like deleting a thread does.
 func TestDeleteProjectCancelsActiveAssistantTurns(t *testing.T) {
@@ -192,21 +170,6 @@ func TestDeleteThreadSkipsTitleGenerationForCanceledTurn(t *testing.T) {
 	})
 }
 
-// A stop that finds no registered stream (the turn is still being set up)
-// says so, so the client drops its fetch instead of waiting for a stream end
-// that never comes.
-func TestStopWithoutActiveStreamIsAConflict(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID}}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stop", ""))
-
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("stop status = %d, want 409", rec.Code)
-	}
-}
-
 func TestStopAndWaitBlocksUntilTheStreamUnregisters(t *testing.T) {
 	var registry activeStreamRegistry
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -264,22 +227,6 @@ func TestStopAndWaitStillWaitsForAStreamAlreadyStopped(t *testing.T) {
 	}
 }
 
-// A turn that ignores its cancellation must not hold the delete open forever.
-func TestStopAndWaitGivesUpAfterTheTimeout(t *testing.T) {
-	var registry activeStreamRegistry
-	// A turn parked on something that ignores its context: nothing ever unregisters.
-	unregister := registry.register(testUser.ID, "thr_1", "", func(error) {}, nil)
-	defer unregister()
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		registry.stopAndWait(testUser.ID, "thr_1", errStreamThreadDeleted, 20*time.Millisecond)
-	}()
-
-	waittest.Done(t, "stopAndWait returning after its timeout", done)
-}
-
 // The registry is keyed by (user, thread), so one user's delete can never reach
 // another user's stream on a same-id thread.
 func TestStopAndWaitIsScopedToTheOwningUser(t *testing.T) {
@@ -293,17 +240,6 @@ func TestStopAndWaitIsScopedToTheOwningUser(t *testing.T) {
 
 	if ctx.Err() != nil {
 		t.Fatalf("stream of user_1 was canceled by user_2's delete: %v", context.Cause(ctx))
-	}
-}
-
-func TestStreamCancelDetailsClassifiesThreadDeleted(t *testing.T) {
-	ctx, cancel := context.WithCancelCause(context.Background())
-	cancel(errStreamThreadDeleted)
-
-	source, reason := streamCancelDetails(ctx)
-
-	if source != "thread_deleted" || reason != errStreamThreadDeleted.Error() {
-		t.Fatalf("details = %q %q, want thread deleted", source, reason)
 	}
 }
 

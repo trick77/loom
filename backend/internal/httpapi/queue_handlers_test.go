@@ -142,7 +142,7 @@ func TestQueueOnAnIdleThreadStartsATurn(t *testing.T) {
 // The first reply reaching a run's thread through the queue names the thread
 // like one sent directly.
 func TestQueuedFirstReplyNamesARunThread(t *testing.T) {
-	deps, store := runThreadDeps(t, "Cinema scout", false)
+	deps, store := runThreadDeps(t)
 	srv := newAuthenticatedServer(t, deps)
 
 	if rec := queueRequest(t, srv, "will it rain?", "send-9"); rec.Code != http.StatusAccepted {

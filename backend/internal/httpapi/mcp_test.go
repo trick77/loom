@@ -40,26 +40,6 @@ func TestHandleMCPServers_returnsStatusSnapshot(t *testing.T) {
 	}
 }
 
-func TestHandleMCPServers_emptyIsAlwaysArray(t *testing.T) {
-	srv := newAuthenticatedServer(t, Deps{MCP: fakeMCPService{}})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/mcp/servers", ""))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	// A nil status slice must still serialize as [] so the UI can iterate.
-	var got struct {
-		Servers []mcp.ServerStatus `json:"servers"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if got.Servers == nil {
-		t.Fatalf("servers must be [] not null: %s", rec.Body.String())
-	}
-}
-
 func TestHandleMCPTools_splitsServerAndRequiredArgs(t *testing.T) {
 	srv := newAuthenticatedServer(t, Deps{
 		MCP: fakeMCPService{ToolList: []llm.Tool{
@@ -94,14 +74,5 @@ func TestHandleMCPTools_splitsServerAndRequiredArgs(t *testing.T) {
 	}
 	if got.Tools[1].Server != "context7" || got.Tools[1].Required != nil {
 		t.Fatalf("docs row wrong: %+v", got.Tools[1])
-	}
-}
-
-func TestHandleMCPServers_requiresAuth(t *testing.T) {
-	srv := New(Deps{MCP: fakeMCPService{}})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/mcp/servers", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 }

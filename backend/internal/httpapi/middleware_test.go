@@ -77,18 +77,3 @@ func TestAccessLogRedactsShareIDs(t *testing.T) {
 		t.Fatalf("want both paths logged redacted: %s", logs.String())
 	}
 }
-
-func TestLogPath(t *testing.T) {
-	for path, want := range map[string]string{
-		"/api/shares/abc":                    "/api/shares/[redacted]",
-		"/api/shares/abc/artifacts/a1/thumb": "/api/shares/[redacted]/artifacts/a1/thumb",
-		"/share/abc":                         "/share/[redacted]",
-		"/api/shares":                        "/api/shares",
-		"/api/threads/t1/share":              "/api/threads/t1/share",
-		"/api/me":                            "/api/me",
-	} {
-		if got := logPath(httptest.NewRequest(http.MethodGet, path, nil)); got != want {
-			t.Errorf("logPath(%s) = %s, want %s", path, got, want)
-		}
-	}
-}

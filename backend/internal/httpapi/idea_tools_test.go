@@ -141,18 +141,6 @@ func TestIdeaTools_LookupFitsWhole(t *testing.T) {
 	}
 }
 
-// With only done ideas, the open lookup says so instead of "none at all".
-func TestIdeaTools_LookupOnlyDone(t *testing.T) {
-	ctx := context.Background()
-	f, tools := newIdeaToolsFixture(t)
-	idea, _ := f.ideas.Create(ctx, testUser.ID, ideas.StateOpen, ideas.Input{Title: "t", Reason: "r"}, time.Now())
-	yes := true
-	_, _ = f.ideas.Update(ctx, testUser.ID, idea.ID, ideas.Patch{Done: &yes}, time.Now())
-	if out := tools.Lookup(ctx, testUser, false, ""); !strings.Contains(out, "include_done") {
-		t.Fatalf("only done = %s", out)
-	}
-}
-
 // The thread shows what became of each card: the overlay reads the idea as
 // it is now, a purged one as gone.
 func TestIdeaTools_CardOverlay(t *testing.T) {

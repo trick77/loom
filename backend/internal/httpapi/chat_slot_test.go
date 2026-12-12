@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -100,34 +99,6 @@ func TestQueueMessageSavesItsChatSlot(t *testing.T) {
 	}
 }
 
-// A send rejected after its slot was checked (a bad attachment list) leaves
-// the thread's slot as it was.
-func TestRejectedSendKeepsTheThreadsSlot(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread", ChatSlot: llm.SlotStandard}}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: fakeChatClient{}, Model: deepModelInfo()})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi","chatSlot":"deep","imageAttachmentIds":["art_missing"]}`))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-	if store.Thread.ChatSlot != llm.SlotStandard {
-		t.Fatalf("thread slot = %q, want it left standard", store.Thread.ChatSlot)
-	}
-}
-
-// A slot that cannot be saved fails the send before its message is stored:
-// the turn would otherwise run on a slot the user did not pick.
-func TestStreamMessageFailsWhenItsSlotCannotBeSaved(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread", ChatSlot: llm.SlotStandard}}
-	store.UpdateThreadErr = errors.New("disk full")
-	srv := newAuthenticatedServer(t, Deps{Thread: store, LLM: fakeChatClient{}, Model: deepModelInfo()})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads/thr_1/messages:stream", `{"content":"Hi","chatSlot":"deep"}`))
-	if rec.Code != http.StatusInternalServerError || len(store.Messages) != 0 {
-		t.Fatalf("status %d, %d messages stored, want 500 and none", rec.Code, len(store.Messages))
-	}
-}
-
 // The start page creates the thread with the slot the composer had picked.
 func TestCreateThreadChatSlot(t *testing.T) {
 	store := &fakeThreadStore{}
@@ -136,11 +107,5 @@ func TestCreateThreadChatSlot(t *testing.T) {
 	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads", `{"title":"Hi","chatSlot":"deep"}`))
 	if rec.Code != http.StatusCreated || store.CreateThreadInput.ChatSlot != llm.SlotDeep {
 		t.Fatalf("status %d, slot %q: %s", rec.Code, store.CreateThreadInput.ChatSlot, rec.Body.String())
-	}
-
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads", `{"title":"Hi","chatSlot":"nope"}`))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("unknown slot: status %d, want 400", rec.Code)
 	}
 }

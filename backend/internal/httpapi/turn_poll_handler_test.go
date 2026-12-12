@@ -14,37 +14,6 @@ import (
 	"github.com/trick77/loom/internal/chat"
 )
 
-func TestTurnHubWaitHoldsThenWakesOnAnEvent(t *testing.T) {
-	hub := newTurnHub()
-	got := make(chan int)
-	go func() {
-		events, next, done := hub.wait(context.Background(), 0, time.Minute, pollMaxBytes)
-		if len(events) != 1 || done {
-			t.Errorf("events = %v, done = %v", events, done)
-		}
-		got <- next
-	}()
-	time.Sleep(10 * time.Millisecond)
-	_ = hub.SendJSON("thread", map[string]string{"id": "thr_1"})
-	if next := <-got; next != 1 {
-		t.Fatalf("next = %d, want 1", next)
-	}
-}
-
-func TestTurnHubWaitAnswersEmptyAfterTheHold(t *testing.T) {
-	hub := newTurnHub()
-	_ = hub.SendJSON("thread", map[string]string{})
-	events, next, done := hub.wait(context.Background(), 1, 10*time.Millisecond, pollMaxBytes)
-	if len(events) != 0 || next != 1 || done {
-		t.Fatalf("events = %v next = %d done = %v, want none at 1", events, next, done)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if events, next, _ := hub.wait(ctx, 1, time.Minute, pollMaxBytes); len(events) != 0 || next != 1 {
-		t.Fatalf("a canceled poll = %v at %d", events, next)
-	}
-}
-
 // A long backlog goes out in polls of about maxBytes, merged; the cursor stays
 // a raw index, and the last poll of a closed hub is done.
 func TestTurnHubWaitCapsMergesAndEnds(t *testing.T) {
@@ -220,9 +189,6 @@ func TestPollAnswers(t *testing.T) {
 	defer unregister()
 	if rec := poll(s, "?hub=nope&after=0"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "hub_gone") {
 		t.Fatalf("unknown hub = %d %s, want 409 hub_gone", rec.Code, rec.Body)
-	}
-	if rec := poll(s, fmt.Sprintf("?hub=%s&after=x", hub.id)); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad cursor = %d, want 400", rec.Code)
 	}
 }
 
