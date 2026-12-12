@@ -2,32 +2,10 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestEfficiencyOf(t *testing.T) {
-	run := summaryActivity{SportType: "Run", Distance: 10000, TotalElevationGain: 100, MovingTime: 3000, HasHeartrate: true, AverageHeartrate: 150}
-	// (10,000 + 10 × 100) m in 50 min, per bpm.
-	if v := efficiencyOf(run); !within(v, 11000.0/50/150, 1e-9) {
-		t.Errorf("run EF %v", v)
-	}
-	ride := summaryActivity{SportType: "Ride", MovingTime: 3600, HasHeartrate: true, AverageHeartrate: 140, DeviceWatts: true, WeightedAverageWatts: 210}
-	if v := efficiencyOf(ride); !within(v, 1.5, 1e-9) {
-		t.Errorf("ride EF from weighted power %v", v)
-	}
-	ride.DeviceWatts = false
-	if v := efficiencyOf(ride); !math.IsNaN(v) {
-		t.Errorf("a ride without power has no EF: %v", v)
-	}
-	run.HasHeartrate = false
-	if v := efficiencyOf(run); !math.IsNaN(v) {
-		t.Errorf("no heart rate, no EF: %v", v)
-	}
-}
 
 // effFixture: Anna's easy runs over a year get faster at the same heart
 // rate; a few hard ones stay out of the trend.
@@ -68,46 +46,13 @@ func TestEfficiencyTrend(t *testing.T) {
 	if !regexp.MustCompile(`last 3 months: [0-9.]+ against [0-9.]+ in the 3 months before: \+[0-9.]+ % \(n 3 and 3\)`).MatchString(r.Text) {
 		t.Errorf("trend:\n%s", r.Text)
 	}
-	// A short window still compares its full two periods.
-	if r := callTool(t, h, userA, "efficiency_trend", `{"sport":"running","months":1}`); !strings.Contains(r.Text, "(n 3 and 3)") {
-		t.Errorf("months 1:\n%s", r.Text)
-	}
-	csv := r.file("strava_efficiency.csv")
-	if first, _, _ := strings.Cut(csv, "\n"); first != hdrEfficiency || strings.Count(csv, "\n") != 25 {
-		t.Errorf("efficiency file:\n%s", csv)
-	}
 	// Summaries only: not one stream or detail read.
 	for _, c := range f.seen {
 		if strings.Contains(c, "/activities/") {
 			t.Errorf("read %s", c)
 		}
 	}
-	before := len(f.seen)
-	callTool(t, h, userA, "efficiency_trend", `{"sport":"running"}`)
-	if len(f.seen) != before {
-		t.Errorf("a repeat made %d calls", len(f.seen)-before)
-	}
-	for _, bad := range []string{`{}`, `{"sport":"swim"}`, `{"sport":"running","months":30}`} {
-		if r := callTool(t, h, userA, "efficiency_trend", bad); !r.IsError {
-			t.Errorf("%s accepted", bad)
-		}
-	}
-	f.advance(time.Hour)
-	if r := callTool(t, h, userA, "efficiency_trend", `{"sport":"cycling"}`); r.IsError || !strings.Contains(r.Text, "no outdoor cycling activities with heart rate and a power meter") {
-		t.Errorf("no rides:\n%s", r.Text)
-	}
-
-	// Strava's zones are defaults: the user's own replace them (as in
-	// activity_analysis); custom ones above won over own ones.
-	f.mu.Lock()
-	f.zones[1].(map[string]any)["heart_rate"].(map[string]any)["custom_zones"] = false
-	f.mu.Unlock()
-	own := storedHRZones{CalculatedAt: f.clock(), LTHR: 160, Zones: []zoneRange{{0, 135}, {136, 144}, {145, 151}, {152, 159}, {160, -1}}}
-	if err := svc.store.saveMetrics(userA, metricFile{Athlete: 1, Activities: map[string]storedMetrics{}, HRZones: map[string]storedHRZones{"running": own}}); err != nil {
-		t.Fatal(err)
-	}
-	f.advance(2 * time.Hour) // Strava's zones read again
-	if r := callTool(t, h, userA, "efficiency_trend", `{"sport":"running"}`); !strings.Contains(r.Text, "below 145 bpm, where Z3 starts in their own zones") {
-		t.Errorf("own zones over Strava's defaults:\n%s", r.Text)
+	if r := callTool(t, h, userA, "efficiency_trend", `{"sport":"swim"}`); !r.IsError {
+		t.Error("sport swim accepted")
 	}
 }

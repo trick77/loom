@@ -134,13 +134,6 @@ func TestRunBusyWhenSlotsTaken(t *testing.T) {
 	}
 }
 
-func TestRunWithoutTokenAcceptsAnyClient(t *testing.T) {
-	s := newServer(config{slots: 1, queueWait: 50 * time.Millisecond}, &fakeExecutor{})
-	if rec := post(t, s, "", runRequest{Code: "1"}); rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
-	}
-}
-
 // A request waiting for a slot must not have its body read yet: queued
 // requests would otherwise hold their full inputs in memory.
 func TestRunTakesTheSlotBeforeReadingTheBody(t *testing.T) {

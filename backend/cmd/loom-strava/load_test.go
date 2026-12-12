@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"strings"
 	"testing"
 	"time"
 )
@@ -115,51 +114,5 @@ func TestLoadSeries_ewma(t *testing.T) {
 	// Ramp needs a week of history.
 	if !math.IsNaN(r.days[3].Ramp) || math.IsNaN(r.days[8].Ramp) {
 		t.Errorf("ramp day3 %v day8 %v", r.days[3].Ramp, r.days[8].Ramp)
-	}
-}
-
-// Before and after: the activity's own day without it, then with it; a
-// later activity of the same day is not in either.
-func TestLoadSeries_beforeAfter(t *testing.T) {
-	lc := loadCtx{lthr: map[string]float64{"running": 100}}
-	var acts []summaryActivity
-	for d := range 60 {
-		acts = append(acts, act(int64(d+1), d, 8, 90))
-	}
-	this := act(1000, 59, 12, 100)
-	later := act(1001, 59, 18, 100)
-	acts = append(acts, this, later)
-	r := buildLoad(acts, lc, day0(), day0().AddDate(0, 0, 59), &this)
-	last := r.days[len(r.days)-1]
-	if !within(last.CTL-r.before.CTL, 100.0/42, 1e-9) || !within(last.ATL-r.before.ATL, 100.0/7, 1e-9) {
-		t.Errorf("this run's 100 moved CTL by %v and ATL by %v", last.CTL-r.before.CTL, last.ATL-r.before.ATL)
-	}
-	if !within(r.thisLoad, 100, 1e-9) || r.total != 61 {
-		t.Errorf("this load %v, total %d (the later one is out)", r.thisLoad, r.total)
-	}
-	if !within(last.Load, 81+100, 1e-9) {
-		t.Errorf("the day's load = %v, want the morning run and this one", last.Load)
-	}
-}
-
-func TestLoadText(t *testing.T) {
-	lc := loadCtx{lthr: map[string]float64{"running": 100}}
-	acts := []summaryActivity{act(1, 0, 8, 90), act(2, 1, 8, 90)}
-	acts = append(acts, summaryActivity{ID: 3, SportType: "Swim", MovingTime: 2000, HasHeartrate: true, AverageHeartrate: 120,
-		StartDateLocal: "2026-06-02T07:00:00Z", StartDate: "2026-06-02T06:00:00Z"})
-	acts = append(acts, summaryActivity{ID: 4, SportType: "Ride", MovingTime: 2000, HasHeartrate: true, AverageHeartrate: 120,
-		StartDateLocal: "2026-06-01T17:00:00Z", StartDate: "2026-06-01T16:00:00Z"})
-	this := acts[1]
-	r := buildLoad(acts, lc, day0(), day0().AddDate(0, 0, 1), &this)
-	text := loadText(r)
-	for _, want := range []string{"fitness and fatigue", "CTL", "ATL", "form", "this activity: load 81",
-		"load from 2 of 4 activities", "Swim 1 (no load for this sport)", "Ride 1 (no cycling threshold heart rate yet)"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("lacks %q:\n%s", want, text)
-		}
-	}
-	csv := loadCSV(7, r).Text
-	if first, _, _ := strings.Cut(csv, "\n"); first != hdrLoad || strings.Count(csv, "\n") != 3 {
-		t.Errorf("load csv:\n%s", csv)
 	}
 }

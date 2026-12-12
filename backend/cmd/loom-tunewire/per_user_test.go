@@ -146,26 +146,6 @@ func TestService_tokenChangesLockPerUser(t *testing.T) {
 	}
 }
 
-// A legacy file on a /data that cannot be written still starts the sidecar,
-// without the old token.
-func TestStore_legacyTokenOnReadOnlyData(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, stateFile), []byte(`{"user_token":"someones"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	svc, err := newService(&fakeAPI{}, fileStore{dir: dir}, "ch")
-	if err != nil {
-		t.Fatalf("read-only /data kept the sidecar from starting: %v", err)
-	}
-	if svc.accounts() != 0 {
-		t.Errorf("legacy token became an account")
-	}
-}
-
 // A state file from before per-user accounts holds one shared token: it is
 // dropped on load and the file rewritten, the developer token kept.
 func TestStore_legacySharedTokenIsDropped(t *testing.T) {

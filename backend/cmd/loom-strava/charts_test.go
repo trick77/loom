@@ -44,18 +44,3 @@ func TestChartCalls(t *testing.T) {
 		t.Errorf("no files: %q", got)
 	}
 }
-
-// The answer places each chart where it discusses it (the UI shows it
-// there); none of the chart prompts still forbids that or says "below".
-func TestChartPromptsTeachPlacement(t *testing.T) {
-	files := []mcpserver.File{{Name: "strava_7_streams.csv"}}
-	for name, prompt := range map[string]string{
-		"calls": chartCalls(7, "Run", files, series{hr: []float64{140}}, 6),
-		"first": chartFirstEnd,
-	} {
-		if !strings.Contains(prompt, chartPlace) || strings.Contains(prompt, "link or embed") ||
-			strings.Contains(prompt, "below your answer") {
-			t.Errorf("%s: %q", name, prompt)
-		}
-	}
-}

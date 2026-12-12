@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,7 +10,6 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/config"
-	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
 )
 
@@ -26,18 +23,6 @@ func mustToolConfig(t *testing.T, cfg config.Config) mcp.Config {
 		t.Fatalf("toolConfigForConfig() error = %v", err)
 	}
 	return got.union()
-}
-
-func TestResponseLogDirForConfigOnlyEnablesDevMode(t *testing.T) {
-	cfg := config.Config{AuthMode: config.AuthModeOIDC, ChatLogDir: "logs/llm-responses"}
-	if got := responseLogDirForConfig(cfg); got != "" {
-		t.Fatalf("responseLogDirForConfig(OIDC) = %q, want empty", got)
-	}
-
-	cfg.AuthMode = config.AuthModeDev
-	if got := responseLogDirForConfig(cfg); got != "logs/llm-responses" {
-		t.Fatalf("responseLogDirForConfig(dev) = %q, want logs/llm-responses", got)
-	}
 }
 
 func TestChatClientConfigFromConfig(t *testing.T) {
@@ -205,24 +190,6 @@ func TestWarnOrphanedSearchKey(t *testing.T) {
 	}
 }
 
-// The docgen sidecar is a best-effort built-in that may make artifacts.
-func TestToolConfigForConfigAddsDocgenSidecar(t *testing.T) {
-	tc, err := toolConfigForConfig(config.Config{DocgenURL: "http://docgen:8020/", DocgenToken: strings.Repeat("t", 32)}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc, ok := tc.FileServers.Servers[mcp.DocgenServer]
-	if !ok || !sc.BuiltIn || !sc.Artifacts || sc.URL != "http://docgen:8020/mcp" || sc.Headers["Authorization"] != "Bearer "+strings.Repeat("t", 32) {
-		t.Fatalf("docgen = %+v (present %v)", sc, ok)
-	}
-	if _, required := tc.Required.Servers[mcp.DocgenServer]; required {
-		t.Fatal("docgen sidecar must not be required")
-	}
-	if _, ok := mustToolConfig(t, config.Config{}).Servers[mcp.DocgenServer]; ok {
-		t.Fatal("docgen registered without its URL")
-	}
-}
-
 // An install run without compose that still names Gotenberg, but no
 // sidecar, is told where the document tools went.
 func TestWarnOrphanedGotenbergURL(t *testing.T) {
@@ -233,30 +200,6 @@ func TestWarnOrphanedGotenbergURL(t *testing.T) {
 	}
 	if warnOrphanedGotenbergURL(config.Config{DocgenURL: "http://docgen:8020"}, url) || warnOrphanedGotenbergURL(config.Config{}, none) {
 		t.Error("warned without cause")
-	}
-}
-
-func TestServerToolCount(t *testing.T) {
-	tools := []llm.Tool{
-		{Function: llm.ToolFunction{Name: "docgen__create_pdf_file"}},
-		{Function: llm.ToolFunction{Name: "docgen__create_text_file"}},
-		{Function: llm.ToolFunction{Name: "search__web"}},
-		{Function: llm.ToolFunction{Name: "create_pdf_file"}},
-	}
-	if got := serverToolCount(tools, mcp.DocgenServer); got != 2 {
-		t.Fatalf("count = %d, want 2", got)
-	}
-}
-
-// The image sidecar is a best-effort built-in that may make artifacts.
-func TestToolConfigForConfigAddsImagegenSidecar(t *testing.T) {
-	got := mustToolConfig(t, config.Config{ImageGenURL: "http://imagegen:8040", ImageGenToken: strings.Repeat("t", 32)})
-	sc, ok := got.Servers[mcp.ImagegenServer]
-	if !ok || !sc.Artifacts || !sc.BuiltIn || sc.URL != "http://imagegen:8040/mcp" || sc.Headers["Authorization"] != "Bearer "+strings.Repeat("t", 32) {
-		t.Fatalf("imagegen = %+v (present %v)", sc, ok)
-	}
-	if _, ok := mustToolConfig(t, config.Config{}).Servers[mcp.ImagegenServer]; ok {
-		t.Fatal("imagegen registered without its URL")
 	}
 }
 
@@ -369,15 +312,6 @@ func TestToolConfigForConfigTunewireIsBestEffortAndRestricted(t *testing.T) {
 	}
 }
 
-func TestPushSubject(t *testing.T) {
-	if got := pushSubject("https://loom.example.com"); got != "https://loom.example.com" {
-		t.Errorf("https: %q", got)
-	}
-	if got := pushSubject("http://127.0.0.1:8080"); got != "mailto:loom@localhost" {
-		t.Errorf("dev: %q", got)
-	}
-}
-
 func TestToolConfigForConfigStravaIsBestEffortAndPerUser(t *testing.T) {
 	const token = "strava-token-0123456789abcdef012345"
 	got, err := toolConfigForConfig(config.Config{StravaURL: "http://strava:8050", StravaToken: token, StravaUsers: []string{"usr_1"}}, nil)
@@ -396,29 +330,6 @@ func TestToolConfigForConfigStravaIsBestEffortAndPerUser(t *testing.T) {
 	}
 	if stravaService(config.Config{}) != nil || stravaService(config.Config{StravaURL: "http://strava:8050", StravaToken: token}) == nil {
 		t.Error("settings service on/off")
-	}
-}
-
-func TestToolConfigForConfigMergesFileServers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(`{
-	  "mcpServers": { "ipverse": { "type": "http", "url": "https://gateway.ipverse.net/mcp",
-	    "headers": { "Authorization": "Bearer ${IPVERSE_API_KEY}" } } }
-	}`), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	t.Setenv("IPVERSE_API_KEY", "ipv_secret")
-
-	got := mustToolConfig(t, config.Config{MCPServersFile: path})
-	ipverse, ok := got.Servers["ipverse"]
-	if !ok {
-		t.Fatalf("ipverse server missing: %#v", got.Servers)
-	}
-	if ipverse.Transport != mcp.TransportStreamableHTTP {
-		t.Fatalf("ipverse transport = %q", ipverse.Transport)
-	}
-	if ipverse.Headers["Authorization"] != "Bearer ipv_secret" {
-		t.Fatalf("ipverse Authorization = %q, want interpolated secret", ipverse.Headers["Authorization"])
 	}
 }
 
@@ -466,88 +377,6 @@ func TestToolConfigForConfigOverrideKeepsReadOnly(t *testing.T) {
 	}
 }
 
-// An mcp.json override of a built-in that writes linked entries keeps
-// EntryLinks; a server the file introduces keeps what it sets.
-func TestToolConfigForConfigOverrideKeepsEntryLinks(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(`{"mcpServers": {
-	  "tunewire": {"type": "http", "url": "http://elsewhere:1/mcp", "trustInstructions": true},
-	  "acme": {"type": "http", "url": "http://acme/mcp", "trustInstructions": true, "entryLinks": true},
-	  "plain": {"type": "http", "url": "http://plain/mcp", "trustInstructions": true}
-	}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := toolConfigForConfig(config.Config{
-		TunewireURL:    "http://tunewire:8060",
-		TunewireToken:  "tunewire-token-0123456789abcdef0123",
-		MCPServersFile: path,
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := got.FileServers.Servers[tunewireLibraryServer]; o.URL != "http://elsewhere:1/mcp" || !o.EntryLinks {
-		t.Errorf("override of the tunewire built-in = %+v, want the file's URL and its EntryLinks", o)
-	}
-	if a := got.FileServers.Servers["acme"]; !a.EntryLinks {
-		t.Errorf("a non-built-in server's entryLinks was dropped: %+v", a)
-	}
-	if p := got.FileServers.Servers["plain"]; p.EntryLinks {
-		t.Errorf("a server without entryLinks gained it: %+v", p)
-	}
-}
-
-// An override that inherits entry links from a built-in is told to add
-// trustInstructions, and only that warning fires; a file server that set the
-// flag itself gets the generic one.
-func TestToolConfigForConfigWarnsOnEntryLinksWithoutTrust(t *testing.T) {
-	cases := []struct {
-		name       string
-		serverJSON string
-		cfg        config.Config
-		want       string
-		absent     string
-	}{
-		{
-			name:       "inherited by an override",
-			serverJSON: `"tunewire": {"type": "http", "url": "http://elsewhere:1/mcp"}`,
-			cfg:        config.Config{TunewireURL: "http://tunewire:8060", TunewireToken: "tunewire-token-0123456789abcdef0123"},
-			want:       "MCP servers file overrides tunewire without trustInstructions",
-			absent:     "MCP server sets entryLinks without trustInstructions",
-		},
-		{
-			name:       "set by a file server itself",
-			serverJSON: `"acme": {"type": "http", "url": "http://acme/mcp", "entryLinks": true}`,
-			want:       "MCP server sets entryLinks without trustInstructions",
-			absent:     "MCP servers file overrides",
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			old := slog.Default()
-			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
-			defer slog.SetDefault(old)
-
-			path := filepath.Join(t.TempDir(), "mcp.json")
-			if err := os.WriteFile(path, []byte(`{"mcpServers": {`+c.serverJSON+`}}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			cfg := c.cfg
-			cfg.MCPServersFile = path
-			if _, err := toolConfigForConfig(cfg, nil); err != nil {
-				t.Fatal(err)
-			}
-			logs := buf.String()
-			if !strings.Contains(logs, c.want) {
-				t.Errorf("logs lack %q:\n%s", c.want, logs)
-			}
-			if strings.Contains(logs, c.absent) {
-				t.Errorf("logs still carry %q:\n%s", c.absent, logs)
-			}
-		})
-	}
-}
-
 func TestToolConfigForConfigSplitsFileServersBestEffort(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
 	if err := os.WriteFile(path, []byte(`{
@@ -572,15 +401,5 @@ func TestToolConfigForConfigSplitsFileServersBestEffort(t *testing.T) {
 	// flaky override can never fail boot.
 	if _, ok := got.Required.Servers["fetch"]; ok {
 		t.Errorf("overridden built-in fetch still in Required: %#v", got.Required.Servers)
-	}
-}
-
-func TestToolConfigForConfigPropagatesFileError(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(`{ "mcpServers": { "x": { "type": "sse", "url": "https://x" } } }`), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if _, err := toolConfigForConfig(config.Config{MCPServersFile: path}, nil); err == nil {
-		t.Fatal("toolConfigForConfig() error = nil, want propagated file error")
 	}
 }

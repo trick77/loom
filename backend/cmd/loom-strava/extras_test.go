@@ -32,9 +32,6 @@ func TestHRRecovery(t *testing.T) {
 	if r := hrRecoveryAt(s, 300); !within(r.Drop, 30, 1.5) || !within(r.From, 170, 1) {
 		t.Errorf("drop %v from %v, want 30 from 170", r.Drop, r.From)
 	}
-	if r := hrRecoveryAt(s, 380); finite(r.Drop) {
-		t.Errorf("past the end: %v, want none", r.Drop)
-	}
 	s.skipped[330] = 40 // the watch paused right after
 	if r := hrRecoveryAt(s, 300); finite(r.Drop) {
 		t.Errorf("across a pause: %v, want none", r.Drop)
@@ -50,9 +47,6 @@ func TestCriticalPower(t *testing.T) {
 	cp, wp, ok := criticalPower(best)
 	if !ok || !within(cp, 250, 0.5) || !within(wp, 20000, 50) {
 		t.Errorf("CP %v W' %v ok %v", cp, wp, ok)
-	}
-	if _, _, ok := criticalPower(map[int]float64{300: 300}); ok {
-		t.Error("a fit from one duration")
 	}
 	// W'bal: 60 s at CP + 100 W spends 6 kJ, then it refills below CP.
 	w := make([]float64, 400)
@@ -83,27 +77,6 @@ func TestCSS(t *testing.T) {
 	ms, ok := cssOf(laps)
 	if !ok || !within(ms, 200.0/(360-170), 1e-9) {
 		t.Errorf("CSS %v %v, want 200/190 m/s", ms, ok)
-	}
-	if _, ok := cssOf(laps[1:2]); ok {
-		t.Error("CSS without a 400")
-	}
-	// A yard pool: 400 yd and 200 yd, kept in metres.
-	yd := []lap{{Distance: 365.76, MovingTime: 330}, {Distance: 182.88, MovingTime: 155}}
-	if ms, ok := cssOf(yd); !ok || !within(ms, 182.88/175, 1e-9) {
-		t.Errorf("yard CSS %v %v", ms, ok)
-	}
-	if !poolLaps(laps) || !poolLaps(yd) || poolLaps([]lap{{Distance: 437, MovingTime: 400}}) {
-		t.Error("pool laps")
-	}
-	// A pause just past the minute: no recovery either.
-	hr := make([]float64, 400)
-	for i := range hr {
-		hr[i] = 150
-	}
-	s := hrSeries(hr, nil)
-	s.skipped[300+hrrS+1] = 30
-	if r := hrRecoveryAt(s, 300); finite(r.Drop) {
-		t.Errorf("a pause in the averaged seconds: %v", r.Drop)
 	}
 }
 

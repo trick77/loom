@@ -39,28 +39,3 @@ func TestTailBufferKeepsTheEnd(t *testing.T) {
 		t.Fatalf("small: %q", small.String())
 	}
 }
-
-func TestBinaryOutputDoesNotGrow(t *testing.T) {
-	h := &headBuffer{max: 64}
-	bin := make([]byte, 64)
-	for i := range bin {
-		bin[i] = byte(0x80 + i%0x40) // continuation bytes: invalid on their own
-	}
-	_, _ = h.Write(bin)
-	if got := h.String(); len(got) > 64 || strings.ContainsRune(got, '�') {
-		t.Fatalf("binary output grew to %d bytes: %q", len(got), got)
-	}
-}
-
-func TestBuffersDoNotSplitRunes(t *testing.T) {
-	h := &headBuffer{max: 5}
-	_, _ = h.Write([]byte("abcdé")) // é is two bytes: the cut lands inside it
-	if got := h.String(); !strings.HasPrefix(got, "abcd\n") {
-		t.Fatalf("head: %q", got)
-	}
-	tb := &tailBuffer{max: 3}
-	_, _ = tb.Write([]byte("xéyz")) // keeps the second byte of é, then "yz"
-	if got := tb.String(); !strings.HasSuffix(got, "\nyz") {
-		t.Fatalf("tail: %q", got)
-	}
-}

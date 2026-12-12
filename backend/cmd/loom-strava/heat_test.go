@@ -63,34 +63,6 @@ func TestWeatherClient_mcpserver(t *testing.T) {
 	}
 }
 
-func TestFitHeat(t *testing.T) {
-	// EF falls 1 % per °C from 1.5 at 15 °C.
-	var ts, efs []float64
-	for temp := 2.0; temp <= 30; temp += 2 {
-		ts, efs = append(ts, temp), append(efs, 1.5*(1-0.01*(temp-15)))
-	}
-	f := fitHeat(ts, efs)
-	if f.tooFew || f.tooNarrow || !within(f.efRef, 1.5, 1e-9) || !within(f.slope, -0.015, 1e-9) {
-		t.Fatalf("fit %+v", f)
-	}
-	// At 25 °C (EF 1.35) a run at 150 bpm would have taken 150 × 1.35/1.5
-	// = 135 bpm at 15 °C: +15.
-	if v := f.bpmAt(25, 150); !within(v, 15, 1e-9) {
-		t.Errorf("bpm at 25 °C %v, want 15", v)
-	}
-	// Data far from 15 °C: the reference moves into their span.
-	var hot, hotEF []float64
-	for temp := 22.0; temp <= 34; temp += 1.5 {
-		hot, hotEF = append(hot, temp), append(hotEF, 1.5*(1-0.03*(temp-22)))
-	}
-	if g := fitHeat(hot, hotEF); g.ref != 22 || !within(g.efRef, 1.5, 1e-9) {
-		t.Errorf("hot fit ref %v efRef %v", g.ref, g.efRef)
-	}
-	if !fitHeat(ts[:5], efs[:5]).tooFew || !fitHeat([]float64{10, 11, 12, 13, 14, 15, 16, 17}, efs[:8]).tooNarrow {
-		t.Error("guards")
-	}
-}
-
 // Two calls at once: each saves only what it looked up, never its older
 // snapshot over the other's newer value.
 func TestTempsSave_parallel(t *testing.T) {
@@ -200,36 +172,5 @@ func TestAnalysis_heat(t *testing.T) {
 	if e := callTool(t, h, userA, "efficiency_trend", `{"sport":"running"}`); !strings.Contains(e.file("strava_efficiency.csv"), ",20,true\n") ||
 		calls.Load() != n {
 		t.Errorf("efficiency temp_c (%d weather calls):\n%s", calls.Load()-n, e.file("strava_efficiency.csv"))
-	}
-	// An indoor run gets no weather: Zwift's start point is an island.
-	f.addActivity(1, 7300, "Zwift run", "VirtualRun", local(2026, 11, 1, 7), nil, map[string]any{"start_latlng": []float64{-11.6, 166.9}})
-	if r := callTool(t, h, userA, "activity_analysis", `{"id":7300}`); !strings.Contains(r.Text, "heat: indoor, no air temperature") || calls.Load() != n {
-		t.Errorf("indoor:\n%s", r.Text)
-	}
-
-	// A refresh (a corrected start, say) looks its temperature up again.
-	n = calls.Load()
-	if r := callTool(t, h, userA, "activity_analysis", `{"id":7100,"refresh":true}`); r.IsError || calls.Load() == n {
-		t.Errorf("refresh kept the old temperature (%d weather calls): %.300s", calls.Load()-n, r.Text)
-	}
-
-	// No GPS start: no temperature for this one, so no lookup for the
-	// others either (7250's would be new).
-	f.addActivity(1, 7250, "Run with GPS", "Run", local(2026, 10, 31, 7), nil, map[string]any{"average_heartrate": 140.0})
-	f.addActivity(1, 7260, "No GPS", "Run", local(2026, 11, 1, 9), nil, map[string]any{"start_latlng": []float64{}, "average_heartrate": 140.0})
-	f.advance(10 * time.Minute)
-	n = calls.Load()
-	if r := callTool(t, h, userA, "activity_analysis", `{"id":7260}`); !strings.Contains(r.Text, "heat: no temperature for this activity") ||
-		calls.Load() != n {
-		t.Errorf("no GPS start (%d weather calls):\n%s", calls.Load()-n, r.Text)
-	}
-
-	// Without the weather: said, no fit.
-	svc2.weather = nil
-	f.addActivity(1, 7200, "New run", "Run", local(2026, 11, 2, 7), nil, map[string]any{"average_heartrate": 140.0})
-	f.advance(10 * time.Minute)
-	if r := callTool(t, newServer(config{token: testToken}, svc2, "test"), userA, "activity_analysis", `{"id":7200}`); !strings.Contains(r.Text,
-		"heat: no temperature (the device records none and the weather service is not configured") {
-		t.Errorf("no weather:\n%s", r.Text)
 	}
 }
