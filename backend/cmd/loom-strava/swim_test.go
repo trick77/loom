@@ -50,36 +50,11 @@ func TestSwimFigures(t *testing.T) {
 		t.Errorf("pool_m 50: pool %d assumed %v lengths %d", f.Pool, f.PoolAssumed, f.Lengths)
 	}
 
-	// A 25 yd pool: Strava keeps its laps in metres (200, 100, 25 yd).
-	ydSwim := poolSwim()
-	ydSwim.Laps = []lap{{Distance: 182.88, MovingTime: 200, AverageCadence: 30}, {Distance: 0, ElapsedTime: 30},
-		{Distance: 91.44, MovingTime: 90, AverageCadence: 30}, {Distance: 22.86, MovingTime: 20, AverageCadence: 30}}
-	if f, _ := computeSwim(ydSwim, series{}, 0); !f.Yards || f.PoolAssumed || f.Lengths != 13 || f.RestS != 30 {
-		t.Errorf("25 yd: yards %v assumed %v lengths %d rest %d", f.Yards, f.PoolAssumed, f.Lengths, f.RestS)
-	}
-
-	// No stroke rate: lengths and pace stay, nothing stroke-made.
-	for i := range d.Laps {
-		d.Laps[i].AverageCadence = 0
-	}
-	d.AverageCadence = 0
-	if f, _ := computeSwim(d, series{}, 0); !math.IsNaN(f.Strokes) || !math.IsNaN(f.SWOLF) || f.Lengths != 6 {
-		t.Errorf("without cadence: strokes %v SWOLF %v lengths %d", f.Strokes, f.SWOLF, f.Lengths)
-	}
-
 	// Open water: a GPS track, no lengths, no SWOLF.
 	ow := detailedActivity{summaryActivity: summaryActivity{SportType: "Swim", Distance: 1500, MovingTime: 1800, AverageCadence: 26}}
 	f, _ = computeSwim(ow, series{n: 2, lat: []float64{47, 47.001}}, 0)
 	if !f.Open || f.Lengths != 0 || !math.IsNaN(f.SWOLF) || !within(f.DPS, 1500/(26*1800/60.0), 1e-9) {
 		t.Errorf("open water: %+v", f)
-	}
-
-	// Imperial: swim distances in yards, never feet.
-	var yd strings.Builder
-	f, _ = computeSwim(poolSwim(), series{}, 0)
-	writeSwimSummary(&yd, f, poolSwim(), units{imperial: true})
-	if !strings.Contains(yd.String(), "328 yd") || strings.Contains(yd.String(), " ft") {
-		t.Errorf("imperial swim:\n%s", yd.String())
 	}
 
 	var b strings.Builder

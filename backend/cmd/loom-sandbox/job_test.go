@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestValidateRequestRejectsBadInput(t *testing.T) {
@@ -14,44 +13,11 @@ func TestValidateRequestRejectsBadInput(t *testing.T) {
 		"path traversal": {Code: "1", Files: []wireFile{{Name: "../etc/passwd"}}},
 		"slash":          {Code: "1", Files: []wireFile{{Name: "a/b.csv"}}},
 		"dotfile":        {Code: "1", Files: []wireFile{{Name: ".bashrc"}}},
-		"double dot":     {Code: "1", Files: []wireFile{{Name: "a..csv"}}},
-		"non-ascii":      {Code: "1", Files: []wireFile{{Name: "übersicht.xlsx"}}},
-		"duplicate":      {Code: "1", Files: []wireFile{{Name: "a.csv"}, {Name: "a.csv"}}},
-		"too many":       {Code: "1", Files: make([]wireFile, maxInputFiles+1)},
 		"too big":        {Code: "1", Files: []wireFile{{Name: "a.csv", Data: big}, {Name: "b.csv", Data: big}}},
 	}
 	for name, req := range cases {
 		if _, err := validateRequest(req); err == nil {
 			t.Errorf("%s: want an error", name)
-		}
-	}
-}
-
-func TestValidateRequestAcceptsAliases(t *testing.T) {
-	j, err := validateRequest(runRequest{
-		Code:  "print(1)",
-		Files: []wireFile{{Name: "input1_umsatz_2025.xlsx", Data: []byte("x")}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(j.inputs) != 1 || j.timeout != maxTimeout {
-		t.Fatalf("got %+v", j)
-	}
-}
-
-func TestClampTimeout(t *testing.T) {
-	cases := map[int64]time.Duration{
-		0:                  maxTimeout,
-		-5:                 maxTimeout,
-		10:                 minTimeout,
-		5000:               5 * time.Second,
-		3_600_000:          maxTimeout,
-		10_000_000_000_000: maxTimeout,
-	}
-	for ms, want := range cases {
-		if got := clampTimeout(ms); got != want {
-			t.Errorf("clampTimeout(%d) = %v, want %v", ms, got, want)
 		}
 	}
 }

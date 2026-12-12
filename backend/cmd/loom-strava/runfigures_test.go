@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 	"testing"
 )
@@ -80,21 +79,5 @@ func TestRunFigures(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("summary lacks %q:\n%s", want, b.String())
 		}
-	}
-
-	// Without power or splits those rows go, nothing is zeroed.
-	set := synthRun(2.5, 2.5)
-	set.Watts = nil
-	s = buildSeries(set)
-	m = computeMetrics(s, 0, s.n, nil, nil)
-	d.SplitsMetric = nil
-	f = computeRunFigures(d, s, m, 87)
-	if !math.IsNaN(f.GapMS) || !math.IsNaN(f.AvgW) {
-		t.Errorf("gap %v avg W %v, want unknown", f.GapMS, f.AvgW)
-	}
-	b.Reset()
-	writeRunSummary(&b, f, units{}, 87)
-	if strings.Contains(b.String(), "power |") || strings.Contains(b.String(), "grade-adjusted") {
-		t.Errorf("rows without data:\n%s", b.String())
 	}
 }

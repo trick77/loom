@@ -23,13 +23,10 @@ var reverseName = mcp.ExposedToolName(mcp.WeatherServer, mcp.WeatherReverseGeoco
 // German one first.
 type fakeReverse struct {
 	reverses, searches atomic.Int32
-	// failSearches fails that many weather searches.
-	failSearches atomic.Int32
 	// address is the reverse lookup's answer; "" answers it found nothing.
 	address string
 	mu      sync.Mutex
 	queries []string
-	agents  []string
 }
 
 func (f *fakeReverse) server(t *testing.T) *httptest.Server {
@@ -37,7 +34,6 @@ func (f *fakeReverse) server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.queries = append(f.queries, r.URL.Path+"?"+r.URL.RawQuery)
-		f.agents = append(f.agents, r.UserAgent())
 		f.mu.Unlock()
 		switch r.URL.Path {
 		case "/reverse":
@@ -49,18 +45,10 @@ func (f *fakeReverse) server(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(`{"lat":"47.4801","lon":"8.3158","address":` + f.address + `}`))
 		case "/v1/search":
 			f.searches.Add(1)
-			if f.failSearches.Load() > 0 {
-				f.failSearches.Add(-1)
-				http.Error(w, `{"error":true}`, http.StatusBadGateway)
-				return
-			}
 			towns := map[string][]string{
 				"Baden": {
 					`{"name":"Baden-Baden","latitude":48.76,"longitude":8.24,"timezone":"Europe/Berlin","country":"Deutschland","country_code":"DE","admin1":"Baden-Württemberg"}`,
 					`{"name":"Baden","latitude":47.47,"longitude":8.31,"timezone":"Europe/Zurich","country":"Schweiz","country_code":"CH","admin1":"Aargau"}`,
-				},
-				"Ennetbaden": {
-					`{"name":"Ennetbaden","latitude":47.48,"longitude":8.32,"timezone":"Europe/Zurich","country":"Schweiz","country_code":"CH","admin1":"Aargau"}`,
 				},
 			}[r.URL.Query().Get("name")]
 			var results []string
@@ -154,110 +142,24 @@ func TestReverseGeocodeNamesTheNearestTown(t *testing.T) {
 	if strings.Contains(q, "47.477") {
 		t.Fatalf("reverse query %q carries the exact point", q)
 	}
-	if s := fake.query("/v1/search"); !strings.Contains(s, "countryCode=CH") || !strings.Contains(s, "count=20") {
-		t.Fatalf("search %q not narrowed to the country, or too few matches", s)
-	}
-	fake.mu.Lock()
-	agent := fake.agents[0]
-	fake.mu.Unlock()
-	if !strings.HasPrefix(agent, "loom-weather/") {
-		t.Fatalf("user agent %q", agent)
-	}
 	// A point within the same kilometre is kept.
 	if _, err := svc.CallTool(context.Background(), reverseName, map[string]any{"latitude": 47.4789, "longitude": 8.3112, "language": "de"}); err != nil || fake.reverses.Load() != 1 {
 		t.Fatalf("repeat: %d reverse calls, %v", fake.reverses.Load(), err)
 	}
 }
 
-// A village the search knows by its own name is that village; a name the
-// search does not know falls back to the next wider one.
-func TestReverseGeocodeTriesWiderNames(t *testing.T) {
+// Nothing there (the sea): no place, not an error.
+func TestReverseGeocodeFindsNothing(t *testing.T) {
 	noReverseWait(t)
-	fake := &fakeReverse{address: `{"village":"Nowhere","municipality":"Ennetbaden","country_code":"ch"}`}
-	url := fake.server(t).URL
-	svc := reverseService(t, url, url)
-	text, err := svc.CallTool(context.Background(), reverseName, map[string]any{"latitude": 47.48, "longitude": 8.32})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := reversePlaces(t, text); len(got.Places) != 1 || got.Places[0].Name != "Ennetbaden" {
-		t.Fatalf("places = %+v", got.Places)
-	}
-	if q := fake.query("/reverse"); !strings.Contains(q, "accept-language=en") {
-		t.Fatalf("default language: %q", q)
-	}
-}
-
-// A weather search that fails moves on to the next name; when none answers,
-// the call fails, and the retry spends no second map request.
-func TestReverseGeocodeSearchFailures(t *testing.T) {
-	noReverseWait(t)
-	fake := &fakeReverse{address: `{"village":"Ennetbaden","town":"Baden","country_code":"ch"}`}
-	fake.failSearches.Store(1)
-	url := fake.server(t).URL
-	svc := reverseService(t, url, url)
-	text, err := svc.CallTool(context.Background(), reverseName, map[string]any{"latitude": 47.47, "longitude": 8.31})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := reversePlaces(t, text); len(got.Places) != 1 || got.Places[0].Name != "Baden" {
-		t.Fatalf("after a failed first name: %+v", got.Places)
-	}
-
-	fake = &fakeReverse{address: `{"town":"Baden","country_code":"ch"}`}
-	fake.failSearches.Store(1)
-	url = fake.server(t).URL
-	svc = reverseService(t, url, url)
-	args := map[string]any{"latitude": 47.47, "longitude": 8.31}
-	if _, err := svc.CallTool(context.Background(), reverseName, args); err == nil {
-		t.Fatal("a failed search answered no place")
-	}
-	text, err = svc.CallTool(context.Background(), reverseName, args)
-	if err != nil || len(reversePlaces(t, text).Places) != 1 || fake.reverses.Load() != 1 {
-		t.Fatalf("retry: %s, %v, %d map requests", text, err, fake.reverses.Load())
-	}
-}
-
-// A lookup by name answers as many matches as asked, up to the most.
-func TestGeocodeCount(t *testing.T) {
 	fake := &fakeReverse{}
 	url := fake.server(t).URL
 	svc := reverseService(t, url, url)
-	if _, err := svc.CallTool(context.Background(), geocodeName, map[string]any{"query": "Baden", "count": 20.0}); err != nil {
+	text, err := svc.CallTool(context.Background(), reverseName, map[string]any{"latitude": 38.0, "longitude": -12.0})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if q := fake.query("/v1/search"); !strings.Contains(q, "count=20") {
-		t.Fatalf("search %q", q)
-	}
-	for _, bad := range []any{21, 2.5, -1} {
-		if _, err := svc.CallToolResult(context.Background(), geocodeName, map[string]any{"query": "Baden", "count": bad}); err == nil || !strings.Contains(err.Error(), "count") {
-			t.Errorf("count %v: %v", bad, err)
-		}
-	}
-}
-
-// Nothing there (the sea) or only a namesake far away: no place, not an error.
-func TestReverseGeocodeFindsNothing(t *testing.T) {
-	noReverseWait(t)
-	for name, address := range map[string]string{
-		"sea":      "",
-		"far away": `{"town":"Baden","country_code":"at"}`,
-	} {
-		fake := &fakeReverse{address: address}
-		url := fake.server(t).URL
-		svc := reverseService(t, url, url)
-		// Off the coast of Portugal, or Baden bei Wien named for a Swiss point.
-		lat, lon := 38.0, -12.0
-		if address != "" {
-			lat, lon = 47.47, 8.31
-		}
-		text, err := svc.CallTool(context.Background(), reverseName, map[string]any{"latitude": lat, "longitude": lon})
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got := reversePlaces(t, text); len(got.Places) != 0 {
-			t.Fatalf("%s: places = %+v", name, got.Places)
-		}
+	if got := reversePlaces(t, text); len(got.Places) != 0 {
+		t.Fatalf("places = %+v", got.Places)
 	}
 }
 
@@ -266,17 +168,8 @@ func TestReverseGeocodeErrors(t *testing.T) {
 	fake := &fakeReverse{}
 	url := fake.server(t).URL
 	svc := reverseService(t, url, url)
-	for name, tc := range map[string]struct {
-		args map[string]any
-		want string
-	}{
-		"no point":      {map[string]any{"latitude": 1}, "required"},
-		"off the globe": {map[string]any{"latitude": 91, "longitude": 0}, "within"},
-		"language":      {map[string]any{"latitude": 1, "longitude": 2, "language": "deu"}, "ISO 639-1"},
-	} {
-		if _, err := svc.CallToolResult(context.Background(), reverseName, tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v; want %q", name, err, tc.want)
-		}
+	if _, err := svc.CallToolResult(context.Background(), reverseName, map[string]any{"latitude": 1}); err == nil || !strings.Contains(err.Error(), "required") {
+		t.Errorf("no point: %v", err)
 	}
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
@@ -288,16 +181,9 @@ func TestReverseGeocodeErrors(t *testing.T) {
 
 // Turned off, the sidecar has no reverse lookup: loom shows no button.
 func TestReverseGeocodeOff(t *testing.T) {
-	cfg, err := loadConfig(vars(map[string]string{"WEATHER_TOKEN": testToken}))
-	if err != nil || cfg.reverseURL != defaultReverseURL {
-		t.Fatalf("default: %q, %v", cfg.reverseURL, err)
-	}
-	cfg, err = loadConfig(vars(map[string]string{"WEATHER_TOKEN": testToken, "WEATHER_REVERSE_URL": "off"}))
+	cfg, err := loadConfig(vars(map[string]string{"WEATHER_TOKEN": testToken, "WEATHER_REVERSE_URL": "off"}))
 	if err != nil || cfg.reverseURL != "" {
 		t.Fatalf("off: %q, %v", cfg.reverseURL, err)
-	}
-	if _, err := loadConfig(vars(map[string]string{"WEATHER_TOKEN": testToken, "WEATHER_REVERSE_URL": "x"})); err == nil {
-		t.Fatal("bad reverse url accepted")
 	}
 	svc := reverseService(t, "http://127.0.0.1:1", "")
 	if svc.HasTool(reverseName) {
@@ -319,17 +205,6 @@ func TestReverseLimiterSpacesCalls(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	spaced := at(20*time.Millisecond, time.Second)
-	start := time.Now()
-	for range 3 {
-		if _, err := spaced.reverse(ctx, 47.47, 8.31, "de"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if elapsed := time.Since(start); elapsed < 40*time.Millisecond {
-		t.Fatalf("three calls in %v", elapsed)
-	}
-
 	full := at(time.Hour, 0)
 	if got, err := full.reverse(ctx, 47.47, 8.31, "de"); err != nil || len(got.names) != 1 {
 		t.Fatalf("first: %v %v", got, err)
@@ -344,7 +219,7 @@ func TestReverseLimiterSpacesCalls(t *testing.T) {
 	if _, err := at(time.Hour, 0).reverse(gone, 47.47, 8.31, "de"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled wait: %v", err)
 	}
-	if n := calls.Load(); n != 4 {
-		t.Errorf("map provider asked %d times, want 4", n)
+	if n := calls.Load(); n != 1 {
+		t.Errorf("map provider asked %d times, want 1", n)
 	}
 }

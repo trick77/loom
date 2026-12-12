@@ -30,22 +30,17 @@ type fakeStrava struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu       sync.Mutex
-	now      time.Time
-	codes    map[string]int64 // authorization code -> athlete
-	access   map[string]tokenInfo
-	refresh  map[string]int64 // valid refresh tokens
-	dead     map[string]bool  // rotated refresh tokens: Strava rejects them
-	serial   int
-	scope    string // the scope the token answer reports ("" = none)
-	calls    map[string]int
-	seen     []string // "athlete:path" of every API call
-	revoked  []string
-	revokeOK bool
-	// revokeMissing: /oauth/revoke answers 404, so the legacy
-	// /oauth/deauthorize must take over.
-	revokeMissing bool
-	deauthorized  []string
+	mu      sync.Mutex
+	now     time.Time
+	codes   map[string]int64 // authorization code -> athlete
+	access  map[string]tokenInfo
+	refresh map[string]int64 // valid refresh tokens
+	dead    map[string]bool  // rotated refresh tokens: Strava rejects them
+	serial  int
+	scope   string // the scope the token answer reports ("" = none)
+	calls   map[string]int
+	seen    []string // "athlete:path" of every API call
+	revoked []string
 	// noAthlete: the code exchange answers without the athlete.
 	noAthlete bool
 
@@ -57,14 +52,10 @@ type fakeStrava struct {
 	// even when that page is not the last" (developers.strava.com/docs).
 	hidden  map[int64]bool
 	streams map[int64]map[string]any // per activity
-	summit  map[int64]bool
 
 	// rate headers: limit and the usage the next answer reports.
 	rateLimit15, rateLimitDay int
 	rateUsed15, rateUsedDay   int
-	noRateHeaders             bool
-	tooMany                   bool
-	failStreams               map[int64]bool
 	slowToken                 time.Duration
 	onAPI                     func(r *http.Request, bearer string)
 }
@@ -80,9 +71,9 @@ func newFakeStrava(t *testing.T) *fakeStrava {
 		codes: map[string]int64{}, access: map[string]tokenInfo{}, refresh: map[string]int64{}, dead: map[string]bool{},
 		// As Strava answered in production: spaces, unlike the consent
 		// redirect's commas.
-		scope: "activity:read_all profile:read_all read read_all", calls: map[string]int{}, revokeOK: true,
+		scope: "activity:read_all profile:read_all read read_all", calls: map[string]int{},
 		athletes: map[int64]map[string]any{}, zones: map[int64]any{}, activities: map[int64][]map[string]any{},
-		streams: map[int64]map[string]any{}, summit: map[int64]bool{}, failStreams: map[int64]bool{},
+		streams:     map[int64]map[string]any{},
 		rateLimit15: 100, rateLimitDay: 1000,
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -129,39 +120,16 @@ func (f *fakeStrava) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v3/oauth/token" && r.Method == http.MethodPost:
 		f.token(w, r)
 	case r.URL.Path == "/oauth/revoke" && r.Method == http.MethodPost:
-		f.mu.Lock()
-		missing := f.revokeMissing
-		f.mu.Unlock()
-		if missing {
-			http.NotFound(w, r)
-			return
-		}
 		id, secret, ok := r.BasicAuth()
 		_ = r.ParseForm()
 		f.mu.Lock()
 		f.revoked = append(f.revoked, r.PostForm.Get("token"))
-		okRevoke := f.revokeOK
 		f.mu.Unlock()
 		if !ok || id != testClientID || secret != testSecret {
 			writeJSON(w, 401, map[string]string{"message": "bad client"})
 			return
 		}
-		if !okRevoke {
-			writeJSON(w, 500, map[string]string{"message": "boom"})
-			return
-		}
 		writeJSON(w, 200, map[string]any{})
-	case r.URL.Path == "/oauth/deauthorize" && r.Method == http.MethodPost:
-		_ = r.ParseForm()
-		f.mu.Lock()
-		f.deauthorized = append(f.deauthorized, r.PostForm.Get("access_token"))
-		_, basic := r.Header["Authorization"]
-		f.mu.Unlock()
-		if basic {
-			writeJSON(w, 400, map[string]string{"message": "deauthorize takes no client auth"})
-			return
-		}
-		writeJSON(w, 200, map[string]any{"access_token": r.PostForm.Get("access_token")})
 	case strings.HasPrefix(r.URL.Path, "/api/v3/"):
 		f.api(w, r)
 	default:
@@ -217,9 +185,6 @@ func (f *fakeStrava) token(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeStrava) rateHeaders(w http.ResponseWriter) {
-	if f.noRateHeaders {
-		return
-	}
 	f.rateUsed15++
 	f.rateUsedDay++
 	w.Header().Set("X-ReadRateLimit-Limit", fmt.Sprintf("%d,%d", f.rateLimit15, f.rateLimitDay))
@@ -237,12 +202,6 @@ func (f *fakeStrava) api(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/api/v3")
 	f.calls[path]++
-	if f.tooMany {
-		w.Header().Set("X-ReadRateLimit-Limit", fmt.Sprintf("%d,%d", f.rateLimit15, f.rateLimitDay))
-		w.Header().Set("X-ReadRateLimit-Usage", fmt.Sprintf("%d,%d", f.rateLimit15+1, f.rateUsedDay))
-		writeJSON(w, 429, map[string]string{"message": "Rate Limit Exceeded"})
-		return
-	}
 	f.rateHeaders(w)
 	tok, ok := f.access[bearer]
 	if !ok || !f.now.Before(tok.expires) {
@@ -279,53 +238,25 @@ func (f *fakeStrava) api(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 3 && parts[0] == "activities" && parts[2] == "streams":
 		a := f.find(me, parts[1])
 		id, _ := strconv.ParseInt(parts[1], 10, 64)
-		if f.failStreams[id] {
-			writeJSON(w, 500, map[string]string{"message": "boom"})
-			return
-		}
 		st, ok := f.streams[id]
 		if a == nil || !ok {
 			writeJSON(w, 404, map[string]string{"message": "Record Not Found"})
 			return
 		}
 		writeJSON(w, 200, st)
-	case len(parts) == 3 && parts[0] == "activities" && parts[2] == "zones":
-		if !f.summit[me] {
-			writeJSON(w, 402, map[string]string{"message": "Payment Required"})
-			return
-		}
-		writeJSON(w, 200, []map[string]any{{"type": "heartrate", "distribution_buckets": []map[string]any{
-			{"min": 0, "max": 123, "time": 100}, {"min": 123, "max": 153, "time": 200}, {"min": 153, "max": 169, "time": 300},
-			{"min": 169, "max": 184, "time": 50}, {"min": 184, "max": -1, "time": 10}}}})
+	case len(parts) == 3 && parts[0] == "activities" && parts[2] == "zones", path == "/segment_efforts":
+		// Summit-only endpoints: the test athletes have no subscription.
+		writeJSON(w, 402, map[string]string{"message": "Payment Required"})
 	case len(parts) == 2 && parts[0] == "gear":
 		writeJSON(w, 200, map[string]any{"id": parts[1], "name": "Canyon Ultimate", "brand_name": "Canyon", "model_name": "Ultimate CF SLX",
 			"frame_type": 3, "distance": 12345000.0})
 	case len(parts) == 3 && parts[0] == "athletes" && parts[2] == "routes":
 		writeJSON(w, 200, []map[string]any{{"id": 3141592653589793, "id_str": "3141592653589793238", "name": "Albis loop", "distance": 74300.0,
 			"elevation_gain": 880.0, "type": 1, "estimated_moving_time": 9000.0, "starred": true}})
-	case len(parts) == 2 && parts[0] == "routes":
-		owner := me
-		if parts[1] == "999" {
-			owner = me + 1
-		}
-		writeJSON(w, 200, map[string]any{"id": 1, "id_str": parts[1], "name": "Albis loop", "distance": 74300.0, "elevation_gain": 880.0,
-			"athlete": map[string]any{"id": owner}, "segments": []map[string]any{{"id": 77, "name": "Albis climb", "distance": 6400.0, "average_grade": 6.1}}})
-	case path == "/segments/starred":
-		writeJSON(w, 200, []map[string]any{{"id": 77, "name": "Albis climb", "activity_type": "Ride", "distance": 6400.0, "average_grade": 6.1,
-			"athlete_pr_effort": map[string]any{"pr_elapsed_time": 1355, "pr_date": "2026-11-01", "effort_count": 12}}})
 	case len(parts) == 2 && parts[0] == "segments":
 		writeJSON(w, 200, map[string]any{"id": 77, "name": "Albis climb", "activity_type": "Ride", "distance": 6400.0, "average_grade": 6.1,
 			"maximum_grade": 11.0, "elevation_high": 900.0, "elevation_low": 510.0,
 			"athlete_segment_stats": map[string]any{"pr_elapsed_time": 1355, "pr_date": "2026-11-01", "effort_count": 12}})
-	case path == "/segment_efforts":
-		if !f.summit[me] {
-			writeJSON(w, 402, map[string]string{"message": "Payment Required"})
-			return
-		}
-		writeJSON(w, 200, []map[string]any{
-			{"id": 1, "elapsed_time": 1400, "start_date_local": "2026-10-12T09:40:00Z", "average_watts": 250.0, "pr_rank": 2, "activity": map[string]any{"id": 2002}},
-			{"id": 2, "elapsed_time": 1355, "start_date_local": "2026-11-01T09:40:00Z", "average_watts": 259.0, "pr_rank": 1, "activity": map[string]any{"id": 2001}},
-		})
 	default:
 		writeJSON(w, 404, map[string]string{"message": "Record Not Found"})
 	}

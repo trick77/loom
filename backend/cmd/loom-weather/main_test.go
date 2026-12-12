@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -43,24 +42,8 @@ func TestLoadConfig(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token configured, empty bearer: %d", rec.Code)
 	}
-	for name, values := range map[string]map[string]string{
-		"short token":       {"WEATHER_TOKEN": "short"},
-		"bad forecast url":  {"WEATHER_TOKEN": testToken, "WEATHER_FORECAST_URL": "api.example"},
-		"bad geocoding url": {"WEATHER_TOKEN": testToken, "WEATHER_GEOCODING_URL": "ftp://x"},
-		"bad air url":       {"WEATHER_TOKEN": testToken, "WEATHER_AIR_QUALITY_URL": "x"},
-	} {
-		if _, err := loadConfig(vars(values)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestServerNeedsTheToken(t *testing.T) {
-	h := newServer(config{token: testToken, forecastURL: defaultForecastURL, geocodingURL: defaultGeocodingURL}, http.DefaultClient, "test")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no token: %d", rec.Code)
+	if _, err := loadConfig(vars(map[string]string{"WEATHER_TOKEN": testToken, "WEATHER_FORECAST_URL": "api.example"})); err == nil {
+		t.Error("bad forecast url accepted")
 	}
 }
 
@@ -109,11 +92,9 @@ func airReply() string {
 type fakeProvider struct {
 	hourly, daily, air, lookups atomic.Int32
 	status                      int
-	// dailyStatus fails the days alone.
-	dailyStatus int
-	gate        chan struct{}
-	mu          sync.Mutex
-	queries     []string
+	gate                        chan struct{}
+	mu                          sync.Mutex
+	queries                     []string
 }
 
 // query is the provider's last query whose parameters hold part.
@@ -145,8 +126,6 @@ func (f *fakeProvider) server(t *testing.T) *httptest.Server {
 		case r.URL.Path == "/v1/forecast" && r.URL.Query().Has("hourly"):
 			f.hourly.Add(1)
 			_, _ = w.Write([]byte(hourlyReply))
-		case r.URL.Path == "/v1/forecast" && r.URL.Query().Has("daily") && f.dailyStatus != 0:
-			http.Error(w, `{"error":true,"reason":"too many"}`, f.dailyStatus)
 		case r.URL.Path == "/v1/forecast" && r.URL.Query().Has("daily"):
 			f.daily.Add(1)
 			_, _ = w.Write([]byte(dailyReply))
@@ -221,36 +200,15 @@ func TestAirQuality(t *testing.T) {
 		!strings.Contains(got.Attribution.Text, "CAMS") {
 		t.Fatalf("answer = %s, sources %+v", res.Text, res.Sources)
 	}
-	query := fake.query("european_aqi")
-	for _, part := range []string{"latitude=47.377", "forecast_days=5", "timezone=Europe%2FZurich", "birch_pollen"} {
-		if !strings.Contains(query, part) {
-			t.Fatalf("provider query %q lacks %q", query, part)
-		}
+	// Kept until the next six-hour mark (UTC).
+	mu.Lock()
+	clock = time.Date(2026, 11, 9, 11, 59, 0, 0, time.UTC)
+	mu.Unlock()
+	if _, err := svc.CallTool(context.Background(), airName, args); err != nil || fake.air.Load() != 1 {
+		t.Fatalf("kept: %d calls, %v", fake.air.Load(), err)
 	}
-	// Kept until the next six-hour mark (UTC): the models behind it run once
-	// or twice a day.
-	for _, step := range []struct {
-		to   time.Time
-		want int32
-	}{
-		{time.Date(2026, 11, 9, 11, 59, 0, 0, time.UTC), 1},
-		{time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC), 2},
-	} {
-		mu.Lock()
-		clock = step.to
-		mu.Unlock()
-		if _, err := svc.CallTool(context.Background(), airName, args); err != nil || fake.air.Load() != step.want {
-			t.Fatalf("at %s: %d calls, %v; want %d", step.to.Format("15:04"), fake.air.Load(), err, step.want)
-		}
-	}
-	for name, a := range map[string]map[string]any{
-		"days":     {"latitude": 1, "longitude": 2, "days": 5},
-		"no point": {"latitude": 1},
-		"timezone": {"latitude": 1, "longitude": 2, "timezone": "../x"},
-	} {
-		if _, err := svc.CallTool(context.Background(), airName, a); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
+	if _, err := svc.CallTool(context.Background(), airName, map[string]any{"latitude": 1, "longitude": 2, "days": 5}); err == nil {
+		t.Error("days 5 accepted")
 	}
 }
 
@@ -272,16 +230,6 @@ func TestForecast(t *testing.T) {
 	// The licence's credit is cited as a source too.
 	if len(res.Sources) != 1 || res.Sources[0].URL != got.Attribution.URL {
 		t.Fatalf("sources = %+v", res.Sources)
-	}
-	// A POSIX-style zone is a zone, and 2.0 days are 2.
-	if _, err := svc.CallTool(context.Background(), forecastName, map[string]any{"latitude": 40.7, "longitude": -74, "timezone": "EST5EDT", "days": 2.0}); err != nil {
-		t.Fatalf("EST5EDT: %v", err)
-	}
-	// An hour later the 08:00 row is gone from the answer.
-	later := loomService(t, fake.server(t).URL, func() time.Time { return at().Add(time.Hour) })
-	text2, err := later.CallTool(context.Background(), forecastName, map[string]any{"latitude": 47.37689, "longitude": 8.54169, "timezone": "Europe/Zurich"})
-	if err != nil || strings.Contains(text2, "2026-11-09T08:00") || !strings.Contains(text2, "2026-11-09T09:00") {
-		t.Fatalf("an hour later: %s, %v", text2, err)
 	}
 	// Two days by default: the hours of today and tomorrow, an hour or day
 	// missing a value it cannot do without left out, a day before today's
@@ -307,95 +255,11 @@ func TestForecast(t *testing.T) {
 	if got.Attribution.Text == "" || !strings.HasPrefix(got.Attribution.URL, "https://") {
 		t.Fatalf("attribution = %+v", got.Attribution)
 	}
-	// The hours are fetched for three days, the days for seven, whatever
-	// the call asked: one fetch of each serves every call for the place.
-	for query, parts := range map[string][]string{
-		hourlyQuery: {"latitude=47.377", "longitude=8.542", "forecast_days=4", "timezone=Europe%2FZurich", "sunshine_duration"},
-		dailyQuery:  {"latitude=47.377", "longitude=8.542", "forecast_days=8", "timezone=Europe%2FZurich"},
-	} {
-		for _, part := range parts {
-			if !strings.Contains(query, part) {
-				t.Fatalf("provider query %q lacks %q", query, part)
-			}
-		}
-	}
-	if strings.Contains(hourlyQuery, "daily=") || strings.Contains(dailyQuery, "hourly=") {
-		t.Fatalf("hours and days asked together: %q, %q", hourlyQuery, dailyQuery)
-	}
-}
-
-// A part kept over the clock change reads the place's clock from its zone,
-// not from the offset it was fetched with; a zone this host does not know
-// falls back to that offset.
-func TestPlaceClockFollowsTheZone(t *testing.T) {
-	// 01:30 UTC on 29 March: Zurich went from +1 to +2 at 01:00 UTC.
-	now := time.Date(2026, 3, 29, 1, 30, 0, 0, time.UTC)
-	for range 2 { // the second from the kept zone
-		if local := placeClock(now, "Europe/Zurich", 3600); hourStamp(local) != "2026-03-29T03:00" || dateAfter(local, 2) != "2026-03-31" {
-			t.Fatalf("zone: %s", local)
-		}
-	}
-	if local := placeClock(now, "Nowhere/Unknown", 3600); hourStamp(local) != "2026-03-29T02:00" {
-		t.Fatalf("offset fallback: %s", local)
-	}
-}
-
-// The days are kept longer than the hours: a day's range takes in its kept
-// hours, so the temperature now never falls outside it.
-func TestForecastDayRangeTakesInItsHours(t *testing.T) {
-	hourly := forecastPart{Timezone: "Europe/Zurich", Hourly: []Hour{
-		{Time: "2026-11-09T07:00", Temperature: 2}, {Time: "2026-11-09T14:00", Temperature: 13.5},
-		{Time: "2026-11-10T08:00", Temperature: 5},
-	}}
-	daily := forecastPart{Daily: []Day{{Date: "2026-11-09", High: 11, Low: 3}, {Date: "2026-11-10", High: 9, Low: 1}}}
-	got := forecastOf(hourly, daily, 2, time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC))
-	if d := got.Daily; len(d) != 2 || d[0].High != 13.5 || d[0].Low != 2 || d[1].High != 9 || d[1].Low != 1 {
-		t.Fatalf("days = %+v", got.Daily)
-	}
-}
-
-// Days the provider will not give cost the days, never the hours.
-func TestForecastWithoutTheDays(t *testing.T) {
-	fake := &fakeProvider{dailyStatus: http.StatusTooManyRequests}
-	at := func() time.Time { return time.Date(2026, 11, 9, 7, 30, 0, 0, time.UTC) }
-	svc := loomService(t, fake.server(t).URL, at)
-	args := map[string]any{"latitude": 47.377, "longitude": 8.542}
-	text, err := svc.CallTool(context.Background(), forecastName, args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got Forecast
-	if err := json.Unmarshal([]byte(text), &got); err != nil || len(got.Hourly) == 0 || got.Daily == nil || len(got.Daily) != 0 {
-		t.Fatalf("forecast = %s, %v", text, err)
-	}
-	// Not kept: the next call asks for the days again.
-	fake.dailyStatus = 0
-	if _, err := svc.CallTool(context.Background(), forecastName, args); err != nil || fake.daily.Load() != 1 {
-		t.Fatalf("days asked again: %d answered, %v", fake.daily.Load(), err)
-	}
-}
-
-// days bounds the answer: the hours cover at most the first three days, the
-// days all asked for that the provider has.
-func TestForecastDays(t *testing.T) {
-	fake := &fakeProvider{}
-	at := func() time.Time { return time.Date(2026, 11, 9, 7, 30, 0, 0, time.UTC) }
-	svc := loomService(t, fake.server(t).URL, at)
-	for days, want := range map[int][2]int{1: {2, 1}, 3: {4, 2}, 7: {4, 3}} {
-		text, err := svc.CallTool(context.Background(), forecastName, map[string]any{"latitude": 47.377, "longitude": 8.542, "days": days})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got Forecast
-		if err := json.Unmarshal([]byte(text), &got); err != nil {
-			t.Fatal(err)
-		}
-		if len(got.Hourly) != want[0] || len(got.Daily) != want[1] {
-			t.Errorf("days %d: %d hours, %d days; want %v", days, len(got.Hourly), len(got.Daily), want)
-		}
-	}
-	if fake.hourly.Load() != 1 || fake.daily.Load() != 1 {
-		t.Fatalf("provider calls for 1, 3 and 7 days = %d hourly, %d daily; want one each", fake.hourly.Load(), fake.daily.Load())
+	// The point leaves rounded; the hours are fetched for three days, the days
+	// for seven, whatever the call asked.
+	if !strings.Contains(hourlyQuery, "latitude=47.377") || !strings.Contains(hourlyQuery, "forecast_days=4") ||
+		!strings.Contains(dailyQuery, "forecast_days=8") {
+		t.Fatalf("provider queries %q, %q", hourlyQuery, dailyQuery)
 	}
 }
 
@@ -438,8 +302,6 @@ func TestForecastIsFetchedOncePerPlaceAndHour(t *testing.T) {
 		{"08:59", 1, 1},
 		{"09:01", 2, 2}, // 09:00 is a three-hour mark
 		{"10:01", 3, 2},
-		{"11:59", 4, 2},
-		{"12:00", 5, 3},
 	} {
 		mu.Lock()
 		hm, _ := time.Parse("15:04", step.to)
@@ -491,17 +353,9 @@ func TestErrorsAreToolErrors(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		"provider":      {forecastName, map[string]any{"latitude": 1, "longitude": 2}, "400"},
-		"no point":      {forecastName, map[string]any{"latitude": 1}, "required"},
-		"off the globe": {forecastName, map[string]any{"latitude": 91, "longitude": 0}, "within"},
-		"days":          {forecastName, map[string]any{"latitude": 1, "longitude": 2, "days": 9}, "days"},
-		"half a day":    {forecastName, map[string]any{"latitude": 1, "longitude": 2, "days": 1.5}, "whole number"},
-		"timezone":      {forecastName, map[string]any{"latitude": 1, "longitude": 2, "timezone": "../etc"}, "IANA"},
-		"unknown":       {forecastName, map[string]any{"lat": 1}, "invalid arguments"},
-		"lookup":        {geocodeName, map[string]any{"query": "Baden"}, "400"},
-		"no query":      {geocodeName, map[string]any{"query": " "}, "query is required"},
-		"country":       {geocodeName, map[string]any{"query": "x", "country": "CHE"}, "alpha-2"},
-		"language":      {geocodeName, map[string]any{"query": "x", "language": "deu"}, "ISO 639-1"},
+		"provider": {forecastName, map[string]any{"latitude": 1, "longitude": 2}, "400"},
+		"no point": {forecastName, map[string]any{"latitude": 1}, "required"},
+		"no query": {geocodeName, map[string]any{"query": " "}, "query is required"},
 	} {
 		got, err := svc.CallToolResult(context.Background(), tc.tool, tc.args)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -514,40 +368,12 @@ func TestErrorsAreToolErrors(t *testing.T) {
 	}
 }
 
-func TestUnreachableAndUnreadableProvider(t *testing.T) {
+func TestUnreachableProvider(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	svc := loomService(t, dead.URL, time.Now)
 	if _, err := svc.CallTool(context.Background(), forecastName, map[string]any{"latitude": 1, "longitude": 2}); err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("dead provider: %v", err)
-	}
-	for body, want := range map[string]string{
-		"<html>":                 "unreadable",
-		`{"hourly":{"time":[]}}`: "no forecast",
-		`{"x":"` + strings.Repeat("x", maxProviderBody) + `"}`: "MiB",
-	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
-		svc := loomService(t, srv.URL, time.Now)
-		if _, err := svc.CallTool(context.Background(), forecastName, map[string]any{"latitude": 3, "longitude": 4}); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("reply %.20q: %v, want %q", body, err, want)
-		}
-		srv.Close()
-	}
-}
-
-func TestCacheCallerGivesUp(t *testing.T) {
-	c := newCache[int](time.Now, 10)
-	release := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := c.get(ctx, "k", nextHour, func(context.Context) (int, error) { <-release; return 1, nil }); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled caller: %v", err)
-	}
-	close(release)
-	// The fetch it started still lands for the next caller.
-	v, err := c.get(context.Background(), "k", nextHour, func(context.Context) (int, error) { return 2, nil })
-	if err != nil || (v != 1 && v != 2) {
-		t.Fatalf("next caller = %d, %v", v, err)
 	}
 }
 

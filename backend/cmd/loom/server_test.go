@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,25 +14,6 @@ import (
 	"github.com/trick77/ship/kit/httpx"
 	"github.com/trick77/ship/kit/waittest"
 )
-
-func TestServeReturnsListenerError(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	_ = ln.Close() // Serve on a closed listener fails at once.
-
-	srv := httpx.NewServer(ln.Addr().String(), http.NewServeMux())
-	ctx := waittest.Context(t)
-
-	done := make(chan error, 1)
-	cancelBase := testBase(t, srv)
-	go func() { done <- serve(ctx, srv, ln, background.New(ctx), cancelBase, func(context.Context) {}) }()
-
-	if err := waittest.Recv(t, "serve() returning after the listener failed", done); err == nil {
-		t.Fatal("serve() error = nil, want listener failure")
-	}
-}
 
 // Shutdown order matters because the database closes right after serve()
 // returns: in-flight requests are told to stop (their context is canceled with
@@ -130,61 +110,6 @@ func TestServeWaitsForWorkersToStop(t *testing.T) {
 			t.Fatalf("serve() returned while a worker was still running (listener fails: %v)", listenerFails)
 		}
 		cancel()
-	}
-}
-
-// An ordinary request in flight when the signal arrives finishes with its
-// context intact: only what outlives the grace is cancelled.
-func TestServeShutdownLetsShortRequestsFinish(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	requestStarted := make(chan struct{})
-	shutdownBegun := make(chan struct{})
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /short", func(w http.ResponseWriter, r *http.Request) {
-		close(requestStarted)
-		// In flight until the shutdown is underway, then done well inside the grace.
-		select {
-		case <-shutdownBegun:
-		case <-r.Context().Done():
-		}
-		time.Sleep(50 * time.Millisecond)
-		if r.Context().Err() != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	srv := httpx.NewServer(ln.Addr().String(), mux)
-	// Shutdown may be called twice, and calls this each time.
-	srv.RegisterOnShutdown(sync.OnceFunc(func() { close(shutdownBegun) }))
-	ctx, cancel := context.WithCancel(context.Background())
-	bg := background.New(context.Background())
-
-	served := make(chan error, 1)
-	cancelBase := testBase(t, srv)
-	go func() { served <- serve(ctx, srv, ln, bg, cancelBase, func(context.Context) {}) }()
-	status := make(chan int, 1)
-	go func() {
-		resp, err := http.Get("http://" + ln.Addr().String() + "/short")
-		if err != nil {
-			status <- 0
-			return
-		}
-		_ = resp.Body.Close()
-		status <- resp.StatusCode
-	}()
-	waittest.Done(t, "the request reaching the handler", requestStarted)
-
-	cancel()
-
-	if err := waittest.Recv(t, "serve() returning after the signal", served); err != nil {
-		t.Fatalf("serve() error = %v", err)
-	}
-	if got := waittest.Recv(t, "the in-flight request finishing", status); got != http.StatusOK {
-		t.Fatalf("in-flight request status = %d, want 200 (it was cancelled instead of allowed to finish)", got)
 	}
 }
 

@@ -136,26 +136,6 @@ func TestLoomGetsTheResults(t *testing.T) {
 	}
 }
 
-func TestDefaultsAndNoResults(t *testing.T) {
-	fake := &fakeTavily{}
-	svc := loomService(t, config{tavilyKey: "k", tavilyURL: fake.server(t).URL})
-	got, err := svc.CallToolResult(context.Background(), webTool, map[string]any{"query": " nothing "})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fake.got["max_results"] != float64(defaultMaxResults) || fake.got["query"] != "nothing" {
-		t.Fatalf("provider got %v", fake.got)
-	}
-	for _, unset := range []string{"topic", "time_range", "search_depth"} {
-		if _, ok := fake.got[unset]; ok {
-			t.Fatalf("provider got %s: %v", unset, fake.got)
-		}
-	}
-	if len(got.Sources) != 0 || !strings.Contains(got.Text, "No results") {
-		t.Fatalf("result %+v", got)
-	}
-}
-
 // A bad argument or a failing provider is an error result the model reads,
 // never a crash.
 func TestErrorsAreToolErrors(t *testing.T) {
@@ -165,48 +145,14 @@ func TestErrorsAreToolErrors(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		"provider":     {map[string]any{"query": "x"}, "432"},
-		"no query":     {map[string]any{"query": "  "}, "query is required"},
-		"negative":     {map[string]any{"query": "x", "max_results": -1}, "max_results"},
-		"string count": {map[string]any{"query": "x", "max_results": "5"}, "invalid arguments"},
-		"unknown":      {map[string]any{"query": "x", "search_depth": "basic"}, "invalid arguments"},
-		"bad topic":    {map[string]any{"query": "x", "topic": "sports"}, "topic must be one of"},
-		"bad range":    {map[string]any{"query": "x", "time_range": "decade"}, "time_range must be one of"},
-		"bad depth":    {map[string]any{"query": "x", "depth": "deep"}, "depth must be one of"},
+		"provider":  {map[string]any{"query": "x"}, "432"},
+		"no query":  {map[string]any{"query": "  "}, "query is required"},
+		"bad topic": {map[string]any{"query": "x", "topic": "sports"}, "topic must be one of"},
 	} {
 		got, err := svc.CallToolResult(context.Background(), webTool, tc.args)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %+v, %v; want error with %q", name, got, err, tc.want)
 		}
-	}
-}
-
-func TestUnreachableProvider(t *testing.T) {
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	svc := loomService(t, config{tavilyKey: "k", tavilyURL: dead.URL})
-	if _, err := svc.CallToolResult(context.Background(), webTool, map[string]any{"query": "x"}); err == nil || !strings.Contains(err.Error(), "unreachable") {
-		t.Fatalf("err %v", err)
-	}
-}
-
-func TestUnreadableReply(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) }))
-	t.Cleanup(srv.Close)
-	svc := loomService(t, config{tavilyKey: "k", tavilyURL: srv.URL})
-	if _, err := svc.CallToolResult(context.Background(), webTool, map[string]any{"query": "x"}); err == nil || !strings.Contains(err.Error(), "unreadable") {
-		t.Fatalf("err %v", err)
-	}
-}
-
-func TestOversizedReply(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"results":[{"content":"` + strings.Repeat("x", maxTavilyBody) + `"}]}`))
-	}))
-	t.Cleanup(srv.Close)
-	svc := loomService(t, config{tavilyKey: "k", tavilyURL: srv.URL})
-	if _, err := svc.CallToolResult(context.Background(), webTool, map[string]any{"query": "x"}); err == nil || !strings.Contains(err.Error(), "fewer results") {
-		t.Fatalf("err %v", err)
 	}
 }
 

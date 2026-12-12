@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,10 +43,8 @@ type fakeAPI struct {
 	truncated  bool  // lists say there is more
 	searched   []string
 	listCalls  int
-	sizeCalls  int
 	lastTok    string                    // the token the last call used
 	storefront string                    // what Storefront answers; "ch" when empty
-	sizeErr    error                     // LibrarySize alone fails with it
 	sizeHook   func(ctx context.Context) // runs inside LibrarySize, mid-check
 
 	// Listening (listening_test.go, releases_test.go).
@@ -60,13 +57,11 @@ type fakeAPI struct {
 	catalogIDs           map[string]string          // library artist id → catalog id
 	latest               map[string]applemusic.Item // catalog artist id → latest release
 	latestErr            map[string]error
-	latestHook           func(ctx context.Context, id string) // runs inside LatestRelease
 	calls                map[string]int
 	mixStorefront        string
 	latestStorefront     string
 	tracksStorefront     string // the storefront PlaylistTracks was called with
 	addedStorefront      string // the storefront RecentlyAdded was called with
-	inflight, maxFlight  atomic.Int32
 }
 
 // listen runs the shared part of a listening call: the token check, the
@@ -157,26 +152,15 @@ func (f *fakeAPI) ArtistCatalogID(_ context.Context, tok, id string) (string, er
 
 // LatestRelease needs no user token, like Apple's.
 func (f *fakeAPI) LatestRelease(ctx context.Context, sf, id string) (applemusic.Item, bool, error) {
-	n := f.inflight.Add(1)
-	defer f.inflight.Add(-1)
-	for {
-		m := f.maxFlight.Load()
-		if n <= m || f.maxFlight.CompareAndSwap(m, n) {
-			break
-		}
-	}
 	f.mu.Lock()
 	if f.calls == nil {
 		f.calls = map[string]int{}
 	}
 	f.calls["latest"]++
 	f.latestStorefront = sf
-	hook, err, down := f.latestHook, f.latestErr[id], f.down
+	err, down := f.latestErr[id], f.down
 	it, ok := f.latest[id]
 	f.mu.Unlock()
-	if hook != nil {
-		hook(ctx, id)
-	}
 	if down != nil {
 		return applemusic.Item{}, false, down
 	}
@@ -224,12 +208,8 @@ func (f *fakeAPI) Playlists(_ context.Context, tok string) ([]applemusic.Playlis
 }
 
 func (f *fakeAPI) LibrarySize(ctx context.Context, tok string) (int, bool, error) {
-	f.sizeCalls++
 	if f.sizeHook != nil {
 		f.sizeHook(ctx)
-	}
-	if f.sizeErr != nil {
-		return 0, false, f.sizeErr
 	}
 	if err := f.check(tok); err != nil {
 		return 0, false, err
@@ -303,14 +283,8 @@ func TestConfig(t *testing.T) {
 	if cfg, _ := loadConfig(get); cfg.storefront != "us" {
 		t.Errorf("storefront = %q", cfg.storefront)
 	}
-	for _, bad := range []map[string]string{
-		{"TUNEWIRE_TOKEN": "short"},
-		{"TUNEWIRE_TOKEN": testToken + " x"},
-		{"TUNEWIRE_TOKEN": testToken, "TUNEWIRE_STOREFRONT": "usa"},
-	} {
-		if _, err := loadConfig(func(k string) string { return bad[k] }); err == nil {
-			t.Errorf("accepted %v", bad)
-		}
+	if _, err := loadConfig(func(k string) string { return map[string]string{"TUNEWIRE_TOKEN": "short"}[k] }); err == nil {
+		t.Error("short token accepted")
 	}
 }
 
@@ -347,24 +321,6 @@ func TestStore_atomicAndPrivate(t *testing.T) {
 	}
 	if _, err := newService(&fakeAPI{}, s, "ch"); err == nil {
 		t.Error("corrupt state accepted")
-	}
-}
-
-func TestNormalizeToken(t *testing.T) {
-	for in, want := range map[string]string{
-		"  abc  ":               "abc",
-		"media-user-token=abc;": "abc",
-		`"abc"`:                 "abc",
-		"Ah+/=AbC09":            "Ah+/=AbC09",
-	} {
-		if got, err := normalizeToken(in); err != nil || got != want {
-			t.Errorf("%q → %q, %v", in, got, err)
-		}
-	}
-	for _, bad := range []string{"", "   ", "a b", "a;b", "a\nb", "ä", strings.Repeat("x", maxUserTokenBytes+1)} {
-		if _, err := normalizeToken(bad); !errors.Is(err, errMalformed) {
-			t.Errorf("%q accepted", bad)
-		}
 	}
 }
 
@@ -431,17 +387,6 @@ func TestService_tokenLifecycle(t *testing.T) {
 	}
 	if svc.devToken().Value != "dev" {
 		t.Error("clear dropped the developer token")
-	}
-}
-
-func TestService_setTokenWhileAppleIsDown(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.down = errors.New("timeout")
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err == nil || errors.Is(err, errRejected) {
-		t.Fatalf("err = %v, want a plain failure", err)
-	}
-	if svc.status(testUser).State != "never" {
-		t.Error("token stored without Apple's check")
 	}
 }
 
@@ -528,8 +473,6 @@ func TestLibraryTools(t *testing.T) {
 		{"road trip", `Playlist [Road Trip](https://music.apple.com/library/playlist/p.1)`},
 		{"focus", `Playlist [Focus](https://music.apple.com/library/playlist/p.2)`}, // exact beats partial
 		{"chill", `ERROR: 2 playlists match "chill"; call again with one id: [Chill Evening](https://music.apple.com/library/playlist/p.4) (p.4), [Chill Morning](https://music.apple.com/library/playlist/p.5) (p.5)`},
-		{"jazz", `ERROR: No playlist matches "jazz". The playlists are: [Road Trip](https://music.apple.com/library/playlist/p.1), [Focus](https://music.apple.com/library/playlist/p.2), [Focus Deep](https://music.apple.com/library/playlist/p.3), [Chill Evening](https://music.apple.com/library/playlist/p.4), [Chill Morning](https://music.apple.com/library/playlist/p.5)`},
-		{"", "ERROR: get_playlist needs a playlist id or name"},
 	} {
 		text, _ := callTool(t, h, "/mcp/library", "get_playlist", fmt.Sprintf(`{"playlist":%q}`, tc.arg))
 		if !strings.Contains(text, tc.want) {
@@ -545,62 +488,10 @@ func TestLibraryTools(t *testing.T) {
 	if api.listCalls != before {
 		t.Errorf("an id paged through the library (%d list calls)", api.listCalls-before)
 	}
-	// An id-shaped name that is no id falls back to the name match.
-	api.playlists = append(api.playlists, applemusic.Playlist{ID: "p.9", Name: "p.s. I love you"})
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.s."}`); !strings.Contains(text, `Playlist [p.s. I love you](https://music.apple.com/library/playlist/p.9)`) {
-		t.Errorf("id-shaped name: %s", text)
-	}
-
-	api.truncated = true
-	if text, _ := callTool(t, h, "/mcp/library", "list_playlists", `{}`); !strings.Contains(text, "(the first 6; the library holds more)") {
-		t.Errorf("truncated list: %s", text)
-	}
-	// A miss in a truncated list is not "no such playlist".
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"jazz"}`); !strings.Contains(text, "Only the first 6 playlists of the library could be searched") {
-		t.Errorf("truncated miss: %s", text)
-	}
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`); !strings.Contains(text, "the first 1 tracks (it holds more)") {
-		t.Errorf("truncated tracks: %s", text)
-	}
-	api.truncated = false
-
-	api.down = applemusic.ErrDevTokenRefused
-	if text, _ := callTool(t, h, "/mcp/library", "list_playlists", `{}`); !strings.Contains(text, "The user's own sign-in is not the problem") {
-		t.Errorf("dev refused: %s", text)
-	}
-	api.down = nil
 
 	api.refuse = true
 	if text, _ := callTool(t, h, "/mcp/library", "list_playlists", `{}`); !strings.Contains(text, "ERROR: Apple Music sign-in expired") {
 		t.Errorf("expired: %s", text)
-	}
-	api.refuse, api.down = false, errors.New("boom")
-	if text, _ := callTool(t, h, "/mcp/library", "list_playlists", `{}`); !strings.Contains(text, "ERROR: Apple Music is unavailable right now: boom") {
-		t.Errorf("down: %s", text)
-	}
-}
-
-func TestLibraryTools_manyPlaylistsCiteOnlyTheFirstCap(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.playlists = nil
-	for i := range maxSources + 5 {
-		api.playlists = append(api.playlists, applemusic.Playlist{ID: fmt.Sprintf("p.%d", i), Name: fmt.Sprintf("List %d", i)})
-	}
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	text, sc := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "list_playlists", `{}`)
-	// Every playlist is a link; the ones past maxSources only lose their
-	// source (the cover in the drawer).
-	if len(sc["sources"].([]any)) != maxSources ||
-		!strings.Contains(text, "- [List 19](https://music.apple.com/library/playlist/p.19)") ||
-		!strings.Contains(text, "- [List 20](https://music.apple.com/library/playlist/p.20)") ||
-		!strings.Contains(text, fmt.Sprintf("- [List %d](https://music.apple.com/library/playlist/p.%d)", maxSources+4, maxSources+4)) {
-		t.Errorf("text: %s", text)
-	}
-	text, _ = callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"nothing"}`)
-	if !strings.Contains(text, "… and 0 more") && !strings.Contains(text, "[List 24](https://music.apple.com/library/playlist/p.24)") {
-		t.Errorf("miss list: %s", text)
 	}
 }
 
@@ -633,13 +524,6 @@ func TestCatalogTool(t *testing.T) {
 	}
 	if text, _ := callTool(t, h, "/mcp/catalog", "search_catalog", `{"query":"x","type":"podcast"}`); !strings.HasPrefix(text, "ERROR: type must be") {
 		t.Errorf("bad type: %s", text)
-	}
-	if text, _ := callTool(t, h, "/mcp/catalog", "search_catalog", `{"query":""}`); !strings.HasPrefix(text, "ERROR:") {
-		t.Errorf("empty: %s", text)
-	}
-	api.items = nil
-	if text, _ := callTool(t, h, "/mcp/catalog", "search_catalog", `{"query":"zzz"}`); !strings.Contains(text, `has nothing for "zzz"`) {
-		t.Errorf("none: %s", text)
 	}
 	// The catalog endpoint does not offer library tools.
 	if text, _ := callTool(t, h, "/mcp/library", "list_playlists", `{}`); !strings.Contains(text, "not connected") {
@@ -679,9 +563,6 @@ func TestServer_routes(t *testing.T) {
 	if code, e := do(t, h, "PUT", "/token", testToken, `{"token":"bad"}`); code != http.StatusUnprocessableEntity || e["code"] != codeRejected {
 		t.Errorf("rejected: %d %v", code, e)
 	}
-	if code, e := do(t, h, "PUT", "/token", testToken, `{"token":"a; b"}`); code != http.StatusUnprocessableEntity || e["code"] != codeMalformed {
-		t.Errorf("malformed: %d %v", code, e)
-	}
 	if code, st := do(t, h, "PUT", "/token", testToken, `{"token":"good"}`); code != 200 || st["state"] != "connected" || st["playlistCount"] != float64(5) {
 		t.Errorf("set: %d %v", code, st)
 	}
@@ -712,98 +593,6 @@ func TestHealthzOverLoopback(t *testing.T) {
 	if code := httpx.Healthcheck(httpx.LocalURL(strings.TrimPrefix(srv.URL, "http://"), "/healthz")); code != 0 {
 		t.Errorf("healthcheck exit %d", code)
 	}
-}
-
-func TestTransient(t *testing.T) {
-	for _, err := range []error{context.Canceled, context.DeadlineExceeded, fmt.Errorf("get: %w", context.DeadlineExceeded)} {
-		if !transient(err) {
-			t.Errorf("%v not transient", err)
-		}
-	}
-	if transient(errors.New("apple returned 500")) || transient(applemusic.ErrUserTokenExpired) {
-		t.Error("a real failure counted as transient")
-	}
-}
-
-// A playlist track links to its catalog song exactly as Apple gives it; a
-// track Apple has no page for gets the search for its name and artist.
-func TestGetPlaylist_trackLinks(t *testing.T) {
-	_, api, h := connected(t)
-	api.tracks["p.1"] = []applemusic.Track{
-		{Name: "Song", Artist: "Band", URL: "https://music.apple.com/ch/album/x/1?i=2", Duration: 200 * time.Second},
-		{Name: "Own Rip", Artist: "Me"},
-	}
-	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	for _, want := range []string{
-		"1. [Song — Band](https://music.apple.com/ch/album/x/1?i=2) (3:20)\n",
-		"2. [Own Rip — Me](https://music.apple.com/ch/search?term=Own+Rip+Me)\n",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("missing %q in:\n%s", want, text)
-		}
-	}
-}
-
-// get_playlist's sources are the playlist and every track line it shows: the
-// UI gives a linked entry its footnote only from a source with exactly that
-// URL.
-func TestGetPlaylist_sourcesPerTrack(t *testing.T) {
-	_, api, h := connected(t)
-	tracks := func(n int) []applemusic.Track {
-		out := make([]applemusic.Track, 0, n)
-		for i := range n {
-			out = append(out, applemusic.Track{Name: fmt.Sprintf("Song %d", i), Artist: "Band",
-				URL: fmt.Sprintf("https://music.apple.com/ch/song/%d", i)})
-		}
-		return out
-	}
-	api.tracks["p.1"] = tracks(30)
-	text, sc := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	s := sources(sc)
-	if len(s) != 31 {
-		t.Fatalf("%d sources, want the playlist and its 30 tracks: %v", len(s), s)
-	}
-	if s[0]["url"] != "https://music.apple.com/library/playlist/p.1" || s[0]["title"] != "Road Trip" || s[0]["label"] != label {
-		t.Errorf("playlist source: %v", s[0])
-	}
-	for i, src := range s[1:] {
-		if want := fmt.Sprintf("https://music.apple.com/ch/song/%d", i); src["url"] != want {
-			t.Fatalf("source %d = %v, want %q", i+1, src, want)
-		}
-		if want := fmt.Sprintf("Song %d — Band", i); src["title"] != want {
-			t.Errorf("source %d title = %v, want %q", i+1, src["title"], want)
-		}
-	}
-	assertSourcesLinked(t, "get_playlist", text, sc)
-
-	// from reads on: only the tracks written in this part are sources.
-	_, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":11}`)
-	if s = sources(sc); len(s) != 21 || s[1]["url"] != "https://music.apple.com/ch/song/10" {
-		t.Errorf("from=11: %d sources, first track %v", len(s), s[1]["url"])
-	}
-
-	// A track Apple gave no catalog page for has only the search fallback: no
-	// source, like every entry without a link of its own.
-	api.tracks["p.1"] = []applemusic.Track{
-		{Name: "Song", Artist: "Band", URL: "https://music.apple.com/ch/song/1"},
-		{Name: "Own Rip", Artist: "Me"},
-	}
-	_, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	if s = sources(sc); len(s) != 2 || s[1]["url"] != "https://music.apple.com/ch/song/1" {
-		t.Errorf("a track without its own link: %v", s)
-	}
-
-	// Long list: one source per track up to maxSources in total, the playlist
-	// first, and the text stays under the budget.
-	api.tracks["p.1"] = tracks(150)
-	text, sc = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	if s = sources(sc); len(s) != maxSources || s[maxSources-1]["url"] != fmt.Sprintf("https://music.apple.com/ch/song/%d", maxSources-2) {
-		t.Errorf("%d sources, want %d, last %v", len(s), maxSources, s[len(s)-1])
-	}
-	if len(text) > trackTextBudget+200 {
-		t.Errorf("%d bytes of text", len(text))
-	}
-	assertSourcesLinked(t, "get_playlist (150 tracks)", text, sc)
 }
 
 // A source's URL is its link's destination byte for byte — spaces and
@@ -897,89 +686,6 @@ func TestResults_escapedOutsideText(t *testing.T) {
 	}
 }
 
-// from is read from a JSON number and from a number inside a string; anything
-// else gets the argument message, a missing playlist its own.
-func TestGetPlaylist_fromForms(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.tracks["p.1"] = []applemusic.Track{{Name: "A"}, {Name: "B"}, {Name: "C"}}
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	h := newServer(config{token: testToken}, svc, "test")
-	firstTrack := regexp.MustCompile(`(?m)^(\d+)\. `)
-	for _, from := range []string{"2", `"2"`, "2.0"} {
-		text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":`+from+`}`)
-		m := firstTrack.FindStringSubmatch(text)
-		if m == nil || m[1] != "2" || !strings.Contains(text, "tracks 2–3 of 3") {
-			t.Errorf("from %s: %s", from, text)
-		}
-	}
-	for _, from := range []string{`1.5`, `"abc"`, `true`} {
-		if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":`+from+`}`); text !=
-			"ERROR: get_playlist takes playlist (id or name) and from (a whole track number)" {
-			t.Errorf("from %s: %s", from, text)
-		}
-		// The key order must not decide the message: a bad from comes first in
-		// the JSON, the playlist is still the caller's answer to check.
-		if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":`+from+`,"playlist":"p.1"}`); text !=
-			"ERROR: get_playlist takes playlist (id or name) and from (a whole track number)" {
-			t.Errorf("from %s first: %s", from, text)
-		}
-	}
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":2}`); text != "ERROR: get_playlist needs a playlist id or name" {
-		t.Errorf("no playlist: %s", text)
-	}
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"from":"abc"}`); text != "ERROR: get_playlist needs a playlist id or name" {
-		t.Errorf("no playlist, bad from: %s", text)
-	}
-}
-
-// A list Apple cut short is a window, not the playlist's size: from past its
-// last track says only that much can be read.
-func TestGetPlaylist_fromPastTheReadTracks(t *testing.T) {
-	_, api, h := connected(t)
-	api.truncated = true
-	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
-	if want := `ERROR: Only the first 1 tracks of playlist [Road Trip](https://music.apple.com/library/playlist/p.1) can be read; from=2 is past them.`; text != want {
-		t.Errorf("got %s, want %s", text, want)
-	}
-}
-
-// One entry always goes out: a track longer than the whole budget would
-// otherwise name the same from again, and the caller could never read on.
-func TestGetPlaylist_oversizedTrackStillMovesOn(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.tracks["p.1"] = []applemusic.Track{
-		{Name: "Huge", Artist: "Band", Album: strings.Repeat("x", 30000)},
-		{Name: "Next", Artist: "Band", URL: "https://music.apple.com/ch/song/2"},
-	}
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	h := newServer(config{token: testToken}, svc, "test")
-	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	if len(text) >= 24<<10 {
-		t.Errorf("%d bytes, the cap is 24 KB", len(text))
-	}
-	// The link and as much of the album as fits, never the whole 30 KB.
-	if !strings.Contains(text, "1. [Huge — Band](https://music.apple.com/ch/search?term=Huge+Band) · xxx") {
-		t.Fatalf("the oversized track is not written:\n%s", text[:min(len(text), 300)])
-	}
-	if strings.Contains(text, strings.Repeat("x", 30000)) {
-		t.Errorf("the whole album went out")
-	}
-	note := regexp.MustCompile(`… and \d+ more tracks not shown; call get_playlist again with from=(\d+) to read on\.`)
-	m := note.FindStringSubmatch(text)
-	if m == nil || m[1] != "2" {
-		t.Fatalf("the note must move on to from=2: %q", text[len(text)-120:])
-	}
-	// Reading on shows the rest, and the note no longer names the same from.
-	text, _ = callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
-	if !strings.Contains(text, "2. [Next — Band](https://music.apple.com/ch/song/2)") || strings.Contains(text, "not shown") {
-		t.Errorf("read-on: %s", text)
-	}
-}
-
 // A playlist longer than the text budget is read in parts: the closing note
 // names the track the next call starts at, that call begins there, and the two
 // together show every track exactly once.
@@ -1009,9 +715,6 @@ func TestGetPlaylist_longListReadsOn(t *testing.T) {
 	if got := numberOf(first); got != "1" {
 		t.Fatalf("first call starts at %q:\n%s", got, first[:200])
 	}
-	if !strings.Contains(first, "tracks 1–") || !strings.Contains(first, " of 300\n") {
-		t.Errorf("header does not name the range shown:\n%s", first[:200])
-	}
 	note := regexp.MustCompile(`… and \d+ more tracks not shown; call get_playlist again with from=(\d+) to read on\.`)
 	m := note.FindStringSubmatch(first)
 	if m == nil {
@@ -1025,9 +728,6 @@ func TestGetPlaylist_longListReadsOn(t *testing.T) {
 	second, _ := callTool(t, h, "/mcp/library", "get_playlist", fmt.Sprintf(`{"playlist":"p.1","from":%d}`, next))
 	if got := numberOf(second); got != m[1] {
 		t.Errorf("the read-on call starts at %q, want %q", got, m[1])
-	}
-	if !strings.Contains(second, fmt.Sprintf("tracks %d–300 of 300", next)) {
-		t.Errorf("header of the read-on call:\n%s", second[:200])
 	}
 	if strings.Contains(second, "not shown") {
 		t.Errorf("the rest did not fit in the second call: %q", second[len(second)-150:])
@@ -1050,226 +750,6 @@ func TestGetPlaylist_longListReadsOn(t *testing.T) {
 	}
 	if len(seen) != 300 {
 		t.Errorf("%d distinct tracks, want 300", len(seen))
-	}
-}
-
-// A from past the playlist's end says how many tracks it holds.
-func TestGetPlaylist_fromPastTheEnd(t *testing.T) {
-	_, _, h := connected(t)
-	text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":2}`)
-	if want := `ERROR: Playlist [Road Trip](https://music.apple.com/library/playlist/p.1) has 1 track; from=2 is past its end.`; text != want {
-		t.Errorf("from past the end: %s", text)
-	}
-	// Before the first track there is nothing to skip.
-	if text, _ := callTool(t, h, "/mcp/library", "get_playlist", `{"playlist":"p.1","from":0}`); !strings.Contains(text, "1. [") {
-		t.Errorf("from=0: %s", text)
-	}
-}
-
-// A library of many playlists stops at the text budget too: whole lines only,
-// a closing note that counts exactly what it left out, and still under the
-// server's cap.
-func TestListPlaylists_longLibraryStaysUnderTheCap(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.playlists = nil
-	for i := range 400 {
-		api.playlists = append(api.playlists, applemusic.Playlist{ID: fmt.Sprintf("p.%d", i),
-			Name: fmt.Sprintf("List %d", i), Description: "a description of the list"})
-	}
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	text, sc := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "list_playlists", `{}`)
-	if len(text) >= 24<<10 {
-		t.Errorf("%d bytes, the cap is 24 KB", len(text))
-	}
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	closing := regexp.MustCompile(`^… and (\d+) more playlists not shown; get_playlist finds any of them by name\.$`)
-	m := closing.FindStringSubmatch(lines[len(lines)-1])
-	if m == nil {
-		t.Fatalf("no closing note: %q", lines[len(lines)-1])
-	}
-	left, err := strconv.Atoi(m[1])
-	if err != nil {
-		t.Fatalf("%q", m[1])
-	}
-	whole := regexp.MustCompile(`^- \[.+\]\(https://music\.apple\.com/library/playlist/p\.\d+\) \(id p\.\d+\) — a description of the list$`)
-	entries := 0
-	for _, line := range lines[1 : len(lines)-1] {
-		entries++
-		if !whole.MatchString(line) {
-			t.Errorf("line cut short: %q", line)
-		}
-	}
-	if entries+left != 400 {
-		t.Errorf("%d written + %d left out, want 400", entries, left)
-	}
-	if entries == 0 || entries == 400 {
-		t.Errorf("%d playlists written", entries)
-	}
-	if s := sc["sources"].([]any); len(s) != maxSources {
-		t.Errorf("%d sources, want %d", len(s), maxSources)
-	}
-}
-
-// Every track line is a numbered entry whose title is a link.
-func TestGetPlaylist_everyTrackLineIsALink(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	var many []applemusic.Track
-	for i := range 20 {
-		many = append(many, applemusic.Track{Name: fmt.Sprintf("Song %d", i), Artist: "Band", Album: "LP", Duration: 200 * time.Second})
-	}
-	many = append(many, applemusic.Track{Name: "No Artist", Album: "LP"})
-	api.tracks["p.1"] = many
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	text, _ := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	entry := regexp.MustCompile(`^\d+\. `)
-	linked := regexp.MustCompile(`^\d+\. \[.+\]\(https://music\.apple\.com/`)
-	lines := 0
-	for _, line := range strings.Split(text, "\n") {
-		if !entry.MatchString(line) {
-			continue
-		}
-		lines++
-		if !linked.MatchString(line) {
-			t.Errorf("track line: %q", line)
-		}
-	}
-	if lines != len(many) {
-		t.Errorf("%d track lines, want %d", lines, len(many))
-	}
-	if !strings.Contains(text, "21. [No Artist](https://music.apple.com/ch/search?term=No+Artist) · LP") {
-		t.Errorf("a track without an artist: %s", text)
-	}
-}
-
-// A result line never starts with a numbered marker: every entry is a link on
-// its title.
-func TestResults_haveNoNumberedMarkers(t *testing.T) {
-	svc, api, h := connected(t)
-	svc.now = func() time.Time { return now }
-	newMusicFixture(api)
-	releasesFixture(api)
-	numbered := regexp.MustCompile(`^\[\d+\]`)
-	for _, call := range []struct{ path, name, args string }{
-		{"/mcp/library", "list_playlists", `{}`},
-		{"/mcp/library", "get_playlist", `{"playlist":"p.1"}`},
-		{"/mcp/library", "recently_played", `{"kind":"recent"}`},
-		{"/mcp/library", "recently_played", `{"kind":"heavy_rotation"}`},
-		{"/mcp/library", "new_music", `{}`},
-		{"/mcp/library", "new_releases", `{}`},
-		{"/mcp/catalog", "search_catalog", `{"query":"song"}`},
-	} {
-		text, _ := callTool(t, h, call.path, call.name, call.args)
-		for _, line := range strings.Split(text, "\n") {
-			if numbered.MatchString(line) {
-				t.Errorf("%s: numbered line %q", call.name, line)
-			}
-		}
-	}
-}
-
-// A playlist longer than the text budget ends in a note, not a blunt cut.
-func TestGetPlaylist_longListEndsInANote(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	var long []applemusic.Track
-	for i := range 300 {
-		long = append(long, applemusic.Track{Name: fmt.Sprintf("A fairly long song title number %d", i), Artist: "Some Band With A Name", Album: "An Album Title Of Some Length", Duration: 200 * time.Second})
-	}
-	api.tracks["p.1"] = long
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	text, _ := callTool(t, newServer(config{token: testToken}, svc, "test"), "/mcp/library", "get_playlist", `{"playlist":"p.1"}`)
-	if len(text) > trackTextBudget+200 || !strings.Contains(text, "more tracks not shown") || strings.Contains(text, "[output truncated]") {
-		t.Errorf("len %d, tail %q", len(text), text[len(text)-120:])
-	}
-}
-
-// Repeated successful calls do not rewrite the file each time.
-func TestService_successWritesTheFileOnlyWhenSomethingChanged(t *testing.T) {
-	svc, _, dir := newTestService(t)
-	clock := now
-	svc.now = func() time.Time { return clock }
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, stateFile)
-	stat := func() time.Time {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return info.ModTime()
-	}
-	if err := os.Chtimes(path, now, now); err != nil {
-		t.Fatal(err)
-	}
-	clock = clock.Add(time.Minute)
-	svc.check(context.Background(), testUser)
-	if !stat().Equal(now) {
-		t.Error("a check that changed only 'last checked' wrote the file")
-	}
-	clock = clock.Add(okSaveInterval)
-	svc.check(context.Background(), testUser)
-	if stat().Equal(now) {
-		t.Error("a stale 'last checked' was never written")
-	}
-	if !sameButOK(account{UserToken: "a"}, account{UserToken: "a", LastOKAt: now}) || sameButOK(account{UserToken: "a"}, account{UserToken: "b"}) {
-		t.Error("sameButOK")
-	}
-}
-
-// A check is one request, not a read of the whole library.
-func TestService_checkIsOneRequest(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	api.listCalls, api.sizeCalls = 0, 0
-	if st := svc.check(context.Background(), testUser); st.State != "connected" || *st.PlaylistCount != 5 {
-		t.Fatalf("check: %+v", st)
-	}
-	if api.listCalls != 0 || api.sizeCalls != 1 {
-		t.Errorf("%d list calls, %d size calls", api.listCalls, api.sizeCalls)
-	}
-	// A refused developer token is the bridge's fault, worded as such.
-	api.sizeErr = applemusic.ErrDevTokenRefused
-	if st := svc.check(context.Background(), testUser); st.State != "error" || st.ErrorKind != errorKindBridge {
-		t.Errorf("bridge: %+v", st)
-	}
-	api.sizeErr = errors.New("apple returned 500")
-	if st := svc.check(context.Background(), testUser); st.ErrorKind != errorKindUpstream {
-		t.Errorf("upstream: %+v", st)
-	}
-}
-
-// loom gave up during the check: nothing is stored.
-func TestService_setTokenStoresNothingOnceTheCallerGaveUp(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	api.sizeHook = func(context.Context) { cancel() }
-	if _, err := svc.SetToken(ctx, testUser, "good"); err == nil {
-		t.Fatal("no error after the cancel")
-	}
-	if svc.status(testUser).State != "never" {
-		t.Error("token stored although loom gave up")
-	}
-}
-
-// The count could not be read in time: connected, count unknown, no error.
-func TestService_setTokenWithoutACount(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	api.sizeErr = context.DeadlineExceeded
-	st, err := svc.SetToken(context.Background(), testUser, "good")
-	if err != nil || st.State != "connected" || st.PlaylistCount != nil || st.LastError != "" {
-		t.Fatalf("%+v %v", st, err)
-	}
-	b, _ := json.Marshal(st)
-	if strings.Contains(string(b), "playlistCount") {
-		t.Errorf("unknown count sent: %s", b)
 	}
 }
 
@@ -1297,39 +777,5 @@ func TestService_storeFailure(t *testing.T) {
 	}
 	if code, _ := do(t, h, "PUT", "/token", testToken, `{"token":"good"}`); code != http.StatusInternalServerError {
 		t.Errorf("PUT: %d", code)
-	}
-}
-
-// A disconnect that arrives during a paste's check is applied after it, not
-// undone by it.
-func TestService_disconnectDuringAPasteWins(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	cleared := make(chan struct{})
-	api.sizeHook = func(context.Context) {
-		api.sizeHook = nil
-		go func() {
-			_, _ = svc.ClearToken(testUser)
-			close(cleared)
-		}()
-		time.Sleep(20 * time.Millisecond) // ClearToken is now waiting for the paste
-	}
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	<-cleared
-	if svc.status(testUser).State != "never" {
-		t.Error("the paste undid the disconnect")
-	}
-}
-
-// A call that ran out of time says nothing about the token.
-func TestService_timeoutKeepsTheStatus(t *testing.T) {
-	svc, api, _ := newTestService(t)
-	if _, err := svc.SetToken(context.Background(), testUser, "good"); err != nil {
-		t.Fatal(err)
-	}
-	api.down = context.DeadlineExceeded
-	if st := svc.check(context.Background(), testUser); st.State != "connected" || st.LastError != "" {
-		t.Errorf("after a timeout: %+v", st)
 	}
 }

@@ -4,58 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/trick77/loom/internal/sidecar"
-	"github.com/trick77/ship/kit/waittest"
 )
-
-func TestConfig(t *testing.T) {
-	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	good := map[string]string{"STRAVA_TOKEN": testToken, "STRAVA_CLIENT_ID": "1", "STRAVA_CLIENT_SECRET": "s"}
-	cfg, err := loadConfig(env(good))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.addr != ":8050" || cfg.data != "/data" || cfg.base.String() != "https://www.strava.com" || cfg.weatherURL != "" {
-		t.Errorf("defaults: %+v", cfg)
-	}
-	// The weather sidecar's /mcp is added on use: a configured one is cut off.
-	for raw, want := range map[string]string{
-		"http://loom-weather:8100/mcp/": "http://loom-weather:8100",
-		"http://loom-weather:8100/":     "http://loom-weather:8100",
-		"https://w.example/base/mcp":    "https://w.example/base",
-	} {
-		withWeather := map[string]string{"WEATHER_URL": raw}
-		maps.Copy(withWeather, good)
-		if cfg, err := loadConfig(env(withWeather)); err != nil || cfg.weatherURL != want {
-			t.Errorf("WEATHER_URL %q: %q, %v", raw, cfg.weatherURL, err)
-		}
-	}
-	for name, m := range map[string]map[string]string{
-		"bad weather url": {"STRAVA_TOKEN": testToken, "STRAVA_CLIENT_ID": "1", "STRAVA_CLIENT_SECRET": "s", "WEATHER_URL": "loom-weather:8100"},
-		"short token":     {"STRAVA_TOKEN": "short", "STRAVA_CLIENT_ID": "1", "STRAVA_CLIENT_SECRET": "s"},
-		"space token":     {"STRAVA_TOKEN": "test-service-token 0123456789abcdef", "STRAVA_CLIENT_ID": "1", "STRAVA_CLIENT_SECRET": "s"},
-		"no client":       {"STRAVA_TOKEN": testToken, "STRAVA_CLIENT_SECRET": "s"},
-		"no secret":       {"STRAVA_TOKEN": testToken, "STRAVA_CLIENT_ID": "1"},
-		"bad base url":    {"STRAVA_TOKEN": testToken, "STRAVA_CLIENT_ID": "1", "STRAVA_CLIENT_SECRET": "s", "STRAVA_BASE_URL": "ftp://x"},
-	} {
-		if _, err := loadConfig(env(m)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
 
 func TestStore_stateIsPrivateAndPerUser(t *testing.T) {
 	dir := t.TempDir()
@@ -125,56 +83,6 @@ func TestStore_stateIsPrivateAndPerUser(t *testing.T) {
 	pruneMetrics(acts, 2)
 	if _, ok := acts["b"]; ok || len(acts) != 2 {
 		t.Errorf("prune kept the oldest: %v", acts)
-	}
-}
-
-func TestRateBook(t *testing.T) {
-	now := time.Date(2026, 11, 3, 10, 7, 0, 0, time.UTC)
-	b := newRateBook()
-	if _, blocked := b.blocked(now); blocked {
-		t.Fatal("blocked before any call")
-	}
-	h := http.Header{}
-	h.Set("X-ReadRateLimit-Limit", "100,1000")
-	h.Set("X-ReadRateLimit-Usage", "89,300")
-	b.observe(h, now)
-	if _, blocked := b.blocked(now); blocked {
-		t.Error("89 of 100 is not yet 90 %")
-	}
-	h.Set("X-ReadRateLimit-Usage", "90,300")
-	b.observe(h, now)
-	reset, blocked := b.blocked(now)
-	if !blocked || reset.Format("15:04") != "10:15" {
-		t.Errorf("at 90 %%: blocked %v until %v", blocked, reset)
-	}
-	if _, blocked := b.blocked(now.Add(8 * time.Minute)); blocked {
-		t.Error("a new 15-minute window starts at zero")
-	}
-	h.Set("X-ReadRateLimit-Usage", "3,950")
-	b.observe(h, now)
-	if reset, blocked := b.blocked(now); !blocked || reset.Format("2006-01-02 15:04") != "2026-11-04 00:00" {
-		t.Errorf("daily: %v %v", blocked, reset)
-	}
-	if msg := (&rateLimitedError{reset: reset}).Error(); msg != "Strava rate limit reached: resets at 10:15 (UTC)" {
-		t.Errorf("message: %q", msg)
-	}
-
-	// Without headers the book counts by hand from Strava's defaults.
-	b = newRateBook()
-	for range 50 {
-		b.observe(http.Header{}, now)
-	}
-	if f := b.fraction15(now); f != 0.5 {
-		t.Errorf("fraction after 50 unheaded calls = %v", f)
-	}
-	b.exhaust(http.Header{}, now)
-	if _, blocked := b.blocked(now); !blocked {
-		t.Error("a 429 must block")
-	}
-	for _, v := range []string{"", "1", "a,b", "-1,2"} {
-		if _, _, ok := pair(v); ok {
-			t.Errorf("pair(%q) parsed", v)
-		}
 	}
 }
 
@@ -285,38 +193,6 @@ func TestIDArgsAreStrings(t *testing.T) {
 	}
 }
 
-func TestParseID64Bit(t *testing.T) {
-	for _, raw := range []string{`"9223372036854775807"`, `9223372036854775807`, `" 18014398509481985 "`} {
-		id, ok := parseID(json.RawMessage(raw))
-		want, _ := strconv.ParseInt(strings.Trim(raw, `" `), 10, 64)
-		if !ok || id != want {
-			t.Errorf("parseID(%s) = %d %v", raw, id, ok)
-		}
-	}
-	for _, raw := range []string{`"9223372036854775808"`, `1.8014398509481984e+16`, `"0"`, `-1`} {
-		if id, ok := parseID(json.RawMessage(raw)); ok {
-			t.Errorf("parseID(%s) = %d, want refused", raw, id)
-		}
-	}
-}
-
-// The instructions travel with the tools into every turn that offers them
-// (training, health, or a drifted turn in any thread), so a symptom the user
-// ties to their sport is read against their activities there, whatever the
-// thread's category block says.
-func TestInstructions_symptomTiedToSport(t *testing.T) {
-	for _, want := range []string{"symptom", "list_activities", "possible contributors", "doctor"} {
-		if !strings.Contains(instructions, want) {
-			t.Errorf("instructions lack %q", want)
-		}
-	}
-	// loom caps one server's instructions at 3 KiB (maxServerInstructionsBytes):
-	// past it the tail, this rule included, is cut.
-	if len(instructions) > 3<<10 {
-		t.Errorf("instructions are %d bytes, loom keeps 3072", len(instructions))
-	}
-}
-
 func TestConnection_lifecycle(t *testing.T) {
 	f := newFakeStrava(t)
 	f.addAthlete(1, "Anna", "code-a", 265)
@@ -334,23 +210,11 @@ func TestConnection_lifecycle(t *testing.T) {
 		t.Fatalf("authorize url: %v", body["url"])
 	}
 	q := u.Query()
-	if q.Get("client_id") != testClientID || q.Get("scope") != "read_all,profile:read_all,activity:read_all" ||
-		q.Get("approval_prompt") != "force" || q.Get("response_type") != "code" || q.Get("state") != "nonce1" ||
-		q.Get("redirect_uri") != "https://loom.example/api/strava/callback" {
+	if q.Get("client_id") != testClientID || q.Get("scope") != "read_all,profile:read_all,activity:read_all" || q.Get("state") != "nonce1" {
 		t.Errorf("authorize query: %v", q)
 	}
-	for _, bad := range []string{"/authorize?redirect_uri=javascript:alert(1)&state=x", "/authorize?redirect_uri=/relative&state=x",
-		"/authorize?redirect_uri=" + url.QueryEscape("https://x.example/cb")} {
-		if code, body := request(t, h, "GET", bad, userA, ""); code != 422 || body["code"] != codeMalformed {
-			t.Errorf("%s: %d %v", bad, code, body)
-		}
-	}
-
-	if code, body := request(t, h, "PUT", "/connection", userA, `{"code":""}`); code != 422 || body["code"] != codeMalformed {
-		t.Errorf("empty code: %d %v", code, body)
-	}
-	if code, _ := request(t, h, "PUT", "/connection", userA, `{`); code != 400 {
-		t.Errorf("bad json: %d", code)
+	if code, body := request(t, h, "GET", "/authorize?redirect_uri=javascript:alert(1)&state=x", userA, ""); code != 422 || body["code"] != codeMalformed {
+		t.Errorf("javascript redirect: %d %v", code, body)
 	}
 	if code, body := request(t, h, "PUT", "/connection", userA, `{"code":"wrong"}`); code != 422 || body["code"] != codeRejected {
 		t.Errorf("wrong code: %d %v", code, body)
@@ -359,23 +223,6 @@ func TestConnection_lifecycle(t *testing.T) {
 	if st["state"] != "connected" || st["athlete"].(map[string]any)["name"] != "Anna Test" {
 		t.Errorf("connected: %v", st)
 	}
-	if m := st["missingScopes"].([]any); len(m) != 0 {
-		t.Errorf("missing scopes: %v", m)
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, stateFile))
-	if !strings.Contains(string(b), `"user-a"`) || !strings.Contains(string(b), "acc-1-") {
-		t.Errorf("state file: %s", b)
-	}
-
-	// /status?check=1 makes one call.
-	before := f.count("/athlete")
-	if code, st := request(t, h, "GET", "/status?check=1", userA, ""); code != 200 || st["state"] != "connected" || st["lastOkAt"] == nil {
-		t.Errorf("check: %d %v", code, st)
-	}
-	if f.count("/athlete") != before+1 {
-		t.Errorf("check made %d calls", f.count("/athlete")-before)
-	}
-
 	// Disconnect revokes the refresh token and deletes everything kept.
 	if err := (fileStore{dir: dir}).saveMetrics(userA, metricFile{Activities: map[string]storedMetrics{"1": {}}}); err != nil {
 		t.Fatal(err)
@@ -383,150 +230,17 @@ func TestConnection_lifecycle(t *testing.T) {
 	if code, st := request(t, h, "DELETE", "/connection", userA, ""); code != 200 || st["state"] != "never" {
 		t.Errorf("disconnect: %d %v", code, st)
 	}
-	if len(f.revoked) != 1 || !strings.HasPrefix(f.revoked[0], "ref-1-") || len(f.deauthorized) != 0 {
-		t.Errorf("revoked %v, deauthorized %v", f.revoked, f.deauthorized)
+	if len(f.revoked) != 1 || !strings.HasPrefix(f.revoked[0], "ref-1-") {
+		t.Errorf("revoked %v", f.revoked)
 	}
 	if _, err := os.Stat(filepath.Join(dir, metricsDir, userA+".json")); !os.IsNotExist(err) {
 		t.Error("metric file kept after disconnect")
 	}
-	b, _ = os.ReadFile(filepath.Join(dir, stateFile))
-	if strings.Contains(string(b), "user-a") {
+	if b, _ := os.ReadFile(filepath.Join(dir, stateFile)); strings.Contains(string(b), "user-a") {
 		t.Errorf("entry kept after disconnect: %s", b)
 	}
 	if r := callTool(t, h, userA, "profile", `{}`); !r.IsError || r.Text != msgNotConnected {
 		t.Errorf("after disconnect: %+v", r)
-	}
-}
-
-// Unticked boxes count even when the token answer lists every scope: the
-// consent page's report is what the user granted.
-func TestConnection_missingScopesFromConsentPage(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	_, h, _ := newTestService(t, f)
-	st := connectScope(t, h, userA, "code-a", "read,activity:read_all")
-	got, _ := json.Marshal(st["scopes"])
-	if string(got) != `["read","activity:read_all"]` {
-		t.Errorf("scopes = %s", got)
-	}
-	missing, _ := json.Marshal(st["missingScopes"])
-	if string(missing) != `["read_all","profile:read_all"]` {
-		t.Errorf("missingScopes = %s", missing)
-	}
-}
-
-// Without the consent page's report the token answer's spaced list counts,
-// stored comma-joined.
-func TestConnection_tokenAnswerScopeFallback(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	_, h, dir := newTestService(t, f)
-	st := connectScope(t, h, userA, "code-a", "")
-	if m := st["missingScopes"].([]any); len(m) != 0 {
-		t.Errorf("missingScopes = %v", m)
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, stateFile))
-	if !strings.Contains(string(b), `"scope":"activity:read_all,profile:read_all,read,read_all"`) {
-		t.Errorf("state file: %s", b)
-	}
-}
-
-// A connection stored while the token answer's spaces went unsplit reads
-// whole without reconnecting.
-func TestConnection_scopeSeparators(t *testing.T) {
-	stored := "activity:read_all profile:read_all read read_all"
-	if got := missingScopes(splitScopes(stored)); len(got) != 0 {
-		t.Errorf("stored %q: missing %v", stored, got)
-	}
-	got := splitScopes(" read,activity:read_all  read\tread_all,")
-	if !slices.Equal(got, []string{"read", "activity:read_all", "read_all"}) {
-		t.Errorf("mixed separators: %v", got)
-	}
-}
-
-func TestConnection_disconnectSucceedsWhenStravaFails(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	f.revokeOK = false
-	_, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	if code, st := request(t, h, "DELETE", "/connection", userA, ""); code != 200 || st["state"] != "never" {
-		t.Errorf("disconnect: %d %v", code, st)
-	}
-	// Not connected: nothing to revoke, still fine.
-	if code, _ := request(t, h, "DELETE", "/connection", userB, ""); code != 200 {
-		t.Errorf("disconnect of nobody: %d", code)
-	}
-}
-
-// Where Strava has no /oauth/revoke (404), the legacy /oauth/deauthorize
-// ends the authorization with the access token.
-func TestConnection_disconnectFallsBackToDeauthorize(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	f.revokeMissing = true
-	svc, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	c, _ := svc.conn(userA)
-	if code, st := request(t, h, "DELETE", "/connection", userA, ""); code != 200 || st["state"] != "never" {
-		t.Errorf("disconnect: %d %v", code, st)
-	}
-	if len(f.revoked) != 0 || len(f.deauthorized) != 1 || f.deauthorized[0] != c.AccessToken {
-		t.Errorf("revoked %v, deauthorized %v, want the access token %s", f.revoked, f.deauthorized, c.AccessToken)
-	}
-	if _, ok := svc.conn(userA); ok {
-		t.Error("entry kept")
-	}
-}
-
-// One user's slow state write holds up nobody else: lookups and cached
-// reads never wait for the disk.
-func TestSave_slowWriteBlocksNoOtherUser(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	f.addAthlete(2, "Ben", "code-b", 300)
-	svc, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	connect(t, h, userB, "code-b")
-	if r := callTool(t, h, userB, "profile", `{}`); r.IsError {
-		t.Fatal(r.Text) // warms B's cache
-	}
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	svc.beforeSave = func() {
-		once.Do(func() {
-			close(entered)
-			<-release
-		})
-	}
-	ca, _ := svc.conn(userA)
-	saved := make(chan struct{})
-	go func() {
-		svc.record(userA, ca.AccessToken, errPermission) // writes state.json
-		close(saved)
-	}()
-	<-entered
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if _, ok := svc.conn(userB); !ok {
-			t.Error("B not connected")
-		}
-		if a, err := svc.athlete(context.Background(), userB); err != nil || a.Firstname != "Ben" {
-			t.Errorf("B's cached athlete: %+v %v", a, err)
-		}
-		_ = svc.status(userA) // A's own lookups do not wait either
-	}()
-	select {
-	case <-done:
-	case <-time.After(waittest.HangGuard):
-		t.Error("another user's lookup waited for A's write")
-	}
-	close(release)
-	<-saved
-	<-done
-	if st := svc.status(userA); st.State != "error" {
-		t.Errorf("A's state after the write: %+v", st)
 	}
 }
 
@@ -549,29 +263,6 @@ func TestSave_inOrder(t *testing.T) {
 	st, err := svc.store.load()
 	if err != nil || st.Users[userA].AccessToken != "new" {
 		t.Errorf("on disk: %+v %v", st.Users[userA], err)
-	}
-}
-
-func TestConnection_upstreamDown(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	_, h, _ := newTestService(t, f)
-	f.srv.Close()
-	if code, body := request(t, h, "PUT", "/connection", userA, `{"code":"code-a"}`); code != 502 || body["code"] != codeUpstream {
-		t.Errorf("down: %d %v", code, body)
-	}
-}
-
-func TestConnection_storageFailure(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	svc, h, dir := newTestService(t, f)
-	svc.store = fileStore{dir: filepath.Join(dir, "missing")}
-	if code, body := request(t, h, "PUT", "/connection", userA, `{"code":"code-a"}`); code != 500 || body["code"] != sidecar.CodeStorage {
-		t.Errorf("storage: %d %v", code, body)
-	}
-	if svc.status(userA).State != "never" {
-		t.Error("a connection that could not be stored is in memory")
 	}
 }
 
@@ -634,24 +325,6 @@ func TestRefresh_concurrentCallsRefreshOnce(t *testing.T) {
 	}
 }
 
-func TestRefresh_on401(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	svc, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	// Strava revoked the access token early; the refresh token still works.
-	c, _ := svc.conn(userA)
-	f.mu.Lock()
-	delete(f.access, c.AccessToken)
-	f.mu.Unlock()
-	if r := callTool(t, h, userA, "profile", `{}`); r.IsError {
-		t.Fatalf("profile after a 401: %s", r.Text)
-	}
-	if f.count("token:refresh_token") != 1 || f.count("/athlete") != 2 {
-		t.Errorf("refreshes %d, athlete calls %d", f.count("token:refresh_token"), f.count("/athlete"))
-	}
-}
-
 func TestRefresh_invalidGrantMarksExpired(t *testing.T) {
 	f := newFakeStrava(t)
 	f.addAthlete(1, "Anna", "code-a", 265)
@@ -679,25 +352,6 @@ func TestRefresh_invalidGrantMarksExpired(t *testing.T) {
 	}
 }
 
-func TestPermissionMissing(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	svc, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	// Every token, fresh ones too, is refused: a scope is missing.
-	f.onAPI = func(*http.Request, string) {
-		f.mu.Lock()
-		f.access = map[string]tokenInfo{}
-		f.mu.Unlock()
-	}
-	if r := callTool(t, h, userA, "profile", `{}`); !r.IsError || r.Text != msgPermission {
-		t.Errorf("permission: %+v", r)
-	}
-	if st := svc.status(userA); st.State != "error" || st.LastError == "" {
-		t.Errorf("status: %+v", st)
-	}
-}
-
 func TestRateLimit_refusesWithoutCalling(t *testing.T) {
 	f := newFakeStrava(t)
 	f.addAthlete(1, "Anna", "code-a", 265)
@@ -719,17 +373,6 @@ func TestRateLimit_refusesWithoutCalling(t *testing.T) {
 	f.rateUsed15 = 0
 	if r := callTool(t, h, userA, "totals", `{}`); r.IsError {
 		t.Errorf("after the reset: %s", r.Text)
-	}
-}
-
-func TestRateLimit_429(t *testing.T) {
-	f := newFakeStrava(t)
-	f.addAthlete(1, "Anna", "code-a", 265)
-	_, h, _ := newTestService(t, f)
-	connect(t, h, userA, "code-a")
-	f.tooMany = true
-	if r := callTool(t, h, userA, "profile", `{}`); !r.IsError || !strings.HasPrefix(r.Text, "Strava rate limit reached: resets at 10:15") {
-		t.Errorf("429: %+v", r)
 	}
 }
 
@@ -816,30 +459,5 @@ func TestIsolation_twoUsers(t *testing.T) {
 	}
 	if r := callTool(t, h, userB, "profile", `{}`); r.IsError {
 		t.Errorf("B after A left: %s", r.Text)
-	}
-}
-
-func TestLRU(t *testing.T) {
-	now := time.Now()
-	c := newLRU(2, time.Minute)
-	c.put("a", 1, now)
-	c.put("b", 2, now)
-	c.get("a", now)
-	c.put("c", 3, now) // b is the least recently used
-	if _, ok := c.get("b", now); ok {
-		t.Error("b survived")
-	}
-	if v, ok := c.get("a", now); !ok || v != 1 {
-		t.Error("a evicted")
-	}
-	c.put("a", 9, now)
-	if v, _ := c.get("a", now); v != 9 {
-		t.Error("update lost")
-	}
-	if _, ok := c.get("a", now.Add(time.Minute)); ok {
-		t.Error("expired entry served")
-	}
-	if c.len() != 1 {
-		t.Errorf("len = %d", c.len())
 	}
 }

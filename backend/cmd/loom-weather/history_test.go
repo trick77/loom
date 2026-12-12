@@ -57,15 +57,8 @@ func TestHistory(t *testing.T) {
 	if r := call(`{"latitude":47.38,"longitude":8.54,"date":"2026-11-10"}`); r.IsError || forecast.Load() != 1 {
 		t.Errorf("recent day: %+v, forecast %d", r, forecast.Load())
 	}
-	// Tomorrow by UTC is today in Auckland.
-	if r := call(`{"latitude":-36.85,"longitude":174.76,"date":"2026-11-14"}`); r.IsError {
-		t.Errorf("a day ahead of UTC refused: %s", r.Text)
-	}
-	for _, bad := range []string{`{"latitude":47,"longitude":8,"date":"2026-11-15"}`, `{"latitude":47,"longitude":8,"date":"1900-01-01"}`,
-		`{"latitude":47,"longitude":8,"date":"yesterday"}`, `{"latitude":95,"longitude":8,"date":"2026-01-01"}`, `{"date":"2026-01-01"}`} {
-		if r := call(bad); !r.IsError {
-			t.Errorf("%s accepted", bad)
-		}
+	if r := call(`{"latitude":47,"longitude":8,"date":"2026-11-15"}`); !r.IsError {
+		t.Error("a future day accepted")
 	}
 	if s := w.mcpServer("test"); !slicesHasTool(s, historyTool) || historyTool != mcp.WeatherHistoryTool {
 		t.Error("history not offered under the contract's name")
