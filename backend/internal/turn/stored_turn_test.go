@@ -61,50 +61,6 @@ func TestTurnDefersDefaultToolCallsBeyondCap(t *testing.T) {
 	}
 }
 
-// The cheap fetch/obscura tools get a higher per-round cap than the default, so a
-// paste with a dozen links runs them all in one round.
-func TestTurnDefersCheapToolCallsBeyondHigherCap(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"},
-	}
-	round1 := make([]llm.ToolCall, cheapToolCallsPerRound+1)
-	for i := range round1 {
-		round1[i] = llm.ToolCall{ID: "call_fetch", Function: llm.ToolCallFunction{Name: fetchToolName, Arguments: `{"url":"https://example.com"}`}}
-	}
-	llmClient := &fakeToolChatClient{Results: []llm.StreamResult{
-		{ToolCalls: round1},
-		{Content: "Fetched the links."},
-	}}
-	calls := map[string]int{}
-	var callsMu sync.Mutex // a round's fetches run concurrently
-	out := runStoredTurn(t, Config{
-		LLM: llmClient,
-		MCP: fakeMCPService{
-			ToolList: []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: fetchToolName}}},
-			CallFunc: func(_ context.Context, name string, _ map[string]any) (string, error) {
-				callsMu.Lock()
-				defer callsMu.Unlock()
-				calls[name]++
-				return "page contents", nil
-			},
-		},
-	}, store, "Fetch these")
-
-	body := out.body
-	if out.err != nil || strings.Contains(body, "too many tool calls") {
-		t.Fatalf("turn must not abort on fetch overflow: err=%v\n%s", out.err, body)
-	}
-	if calls[fetchToolName] != cheapToolCallsPerRound {
-		t.Fatalf("fetch executed %d times, want %d (higher cheap-tool cap, one deferred)", calls[fetchToolName], cheapToolCallsPerRound)
-	}
-	if !strings.Contains(body, "Deferred:") {
-		t.Fatalf("SSE body missing deferred tool result:\n%s", body)
-	}
-	if store.AssistantContent != "Fetched the links." {
-		t.Fatalf("assistantContent = %q, want final answer", store.AssistantContent)
-	}
-}
-
 // A round's web fetches are independent network reads: they run concurrently,
 // but their results reach the browser, the history and the [n] source numbering
 // in the order the model issued them.

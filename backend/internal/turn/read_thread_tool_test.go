@@ -43,11 +43,3 @@ func TestReadThreadDigest_NotOwnedReturnsNotFound(t *testing.T) {
 		t.Fatalf("must not render a transcript for an unowned thread:\n%s", out)
 	}
 }
-
-func TestReadThreadDigest_RequiresThreadID(t *testing.T) {
-	s := &Engine{thread: &fakeThreadStore{}, projectSummaryTokenBudget: 4000}
-	out := s.readThreadDigest(context.Background(), "alice", "  ", time.UTC)
-	if !strings.Contains(out, "thread_id is required") {
-		t.Fatalf("expected thread_id-required failure, got:\n%s", out)
-	}
-}

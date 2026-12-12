@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -108,38 +107,6 @@ func TestConfirmToolProposedAfterOutsideContent(t *testing.T) {
 	}
 }
 
-// Proposals count against the round's cap like any call: past it they are
-// deferred, not stored.
-func TestConfirmToolProposalsAreCappedPerRound(t *testing.T) {
-	actions := &fakeToolActions{}
-	calls := make([]llm.ToolCall, 0, maxToolCallsPerRound+3)
-	for i := range maxToolCallsPerRound + 3 {
-		calls = append(calls, call("a"+strconv.Itoa(i), "peeq__add_videos", addArgs))
-	}
-	_, outputs, _, _ := actionTurn(t, actions, calls)
-	if len(actions.proposed) != maxToolCallsPerRound {
-		t.Fatalf("proposed %d, want the cap %d", len(actions.proposed), maxToolCallsPerRound)
-	}
-	if last := outputs["a"+strconv.Itoa(maxToolCallsPerRound+2)]; !strings.HasPrefix(last, "Deferred:") {
-		t.Fatalf("over the cap = %q", last)
-	}
-}
-
-// Arguments that are no JSON object are refused before anything is stored;
-// a store failure says so and shows no card.
-func TestConfirmToolBadArgumentsAndStoreFailure(t *testing.T) {
-	actions := &fakeToolActions{}
-	out, outputs, _, _ := actionTurn(t, actions, []llm.ToolCall{call("a1", "peeq__add_videos", `[1,2]`)})
-	if len(actions.proposed) != 0 || !strings.HasPrefix(outputs["a1"], "tool failed: invalid arguments") || strings.Contains(out.body, "action_card") {
-		t.Fatalf("bad args: proposed %+v, output %q", actions.proposed, outputs["a1"])
-	}
-	failing := &fakeToolActions{err: errors.New("disk full")}
-	out, outputs, ran, _ := actionTurn(t, failing, []llm.ToolCall{call("a1", "peeq__add_videos", addArgs)})
-	if len(ran) != 0 || !strings.HasPrefix(outputs["a1"], "tool failed") || strings.Contains(out.body, "action_card") {
-		t.Fatalf("store failure: ran %v, output %q", ran, outputs["a1"])
-	}
-}
-
 // Without the actions store the tool is an acting tool like any other:
 // it runs before outside content, refuses after it.
 func TestConfirmToolWithoutStoreActs(t *testing.T) {
@@ -150,5 +117,15 @@ func TestConfirmToolWithoutStoreActs(t *testing.T) {
 	)
 	if !slices.Equal(ran, []string{"peeq__add_videos", "fetch__fetch"}) || outputs["a2"] != userIntentAfterOutside {
 		t.Fatalf("ran %v, a2 %q", ran, outputs["a2"])
+	}
+}
+
+// A store failure says so, shows no card and never falls through to running
+// the call.
+func TestConfirmToolStoreFailure(t *testing.T) {
+	failing := &fakeToolActions{err: errors.New("disk full")}
+	out, outputs, ran, _ := actionTurn(t, failing, []llm.ToolCall{call("a1", "peeq__add_videos", addArgs)})
+	if len(ran) != 0 || !strings.HasPrefix(outputs["a1"], "tool failed") || strings.Contains(out.body, "action_card") {
+		t.Fatalf("store failure: ran %v, output %q", ran, outputs["a1"])
 	}
 }

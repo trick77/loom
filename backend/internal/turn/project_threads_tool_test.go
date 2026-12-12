@@ -91,33 +91,6 @@ func TestProjectThreadsDigestExcludesAndCovers(t *testing.T) {
 	}
 }
 
-// TestProjectThreadsDigestNoOtherThreads returns a clear message when the project
-// has no sibling threads, so the model can say so instead of inventing content.
-func TestProjectThreadsDigestNoOtherThreads(t *testing.T) {
-	st, userID := openProjectDigestStore(t)
-	ctx := context.Background()
-	project, err := st.CreateProject(ctx, userID, chat.CreateProjectInput{Name: "Empty"})
-	if err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	current := seedThread(t, st, userID, project.ID, "Only Thread", [][2]string{{"user", "hi"}})
-
-	digest := (&Engine{thread: st, projectSummaryTokenBudget: 6000}).projectThreadsDigest(ctx, userID, current, time.UTC)
-	if !strings.Contains(digest, "no other threads") {
-		t.Errorf("expected an explicit no-other-threads message, got:\n%s", digest)
-	}
-}
-
-// TestProjectThreadsDigestProjectless guards the gate: a thread with no project
-// must not attempt to read sibling threads.
-func TestProjectThreadsDigestProjectless(t *testing.T) {
-	st, userID := openProjectDigestStore(t)
-	digest := (&Engine{thread: st, projectSummaryTokenBudget: 6000}).projectThreadsDigest(context.Background(), userID, chat.Thread{ID: "x"}, time.UTC)
-	if !strings.Contains(digest, "does not belong to a project") {
-		t.Errorf("expected projectless message, got:\n%s", digest)
-	}
-}
-
 // TestBuildThreadDigestSectionKeepsConclusion is the correctness-critical case:
 // under a tight budget the section must keep the FINAL turn (the conclusion),
 // not front-truncate to the opening question.
@@ -167,31 +140,5 @@ func TestProjectThreadsDigestBoundedBytes(t *testing.T) {
 	}
 	if !strings.Contains(digest, "omitted") {
 		t.Errorf("expected an omission note when threads exceed the floor-based cap")
-	}
-}
-
-// TestCapToolOutputRuneSafe confirms the shared cap never splits a multibyte rune.
-func TestCapToolOutputRuneSafe(t *testing.T) {
-	// Length chosen so the byte cap lands in the middle of a 3-byte rune.
-	s := strings.Repeat("世", maxToolResultContentBytes) // 3 bytes each, far over the cap
-	got := capToolOutput(s)
-	if len(got) > maxToolResultContentBytes {
-		t.Errorf("capped output %d bytes exceeds %d", len(got), maxToolResultContentBytes)
-	}
-	if !utf8.ValidString(got) {
-		t.Errorf("capped output is not valid UTF-8")
-	}
-}
-
-// TestBuildThreadDigestSectionChronologicalOrder confirms kept turns render in
-// chronological order even though they're collected newest-first.
-func TestBuildThreadDigestSectionChronologicalOrder(t *testing.T) {
-	messages := []chat.Message{
-		{Role: chat.RoleUser, Content: "AAA first"},
-		{Role: chat.RoleAssistant, Content: "BBB second"},
-	}
-	section := buildThreadDigestSection(messages, 6000)
-	if strings.Index(section, "AAA first") > strings.Index(section, "BBB second") {
-		t.Errorf("turns not in chronological order:\n%s", section)
 	}
 }

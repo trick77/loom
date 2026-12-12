@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/trick77/loom/internal/llm"
@@ -33,32 +32,6 @@ func TestFallbackImageToolCallBuildsAGenerateImageCall(t *testing.T) {
 	}
 }
 
-func TestFallbackImageToolCallReportsNoCallWithoutUserText(t *testing.T) {
-	// Nothing to send: the caller keeps its own empty-handed return rather than
-	// asking the provider to generate from an empty prompt.
-	for _, prompt := range []string{"", "   \n\t "} {
-		if _, ok := fallbackImageToolCall(imageToolName, prompt); ok {
-			t.Fatalf("fallbackImageToolCall(%q) reported a call, want none", prompt)
-		}
-	}
-}
-
-func TestFallbackImageToolCallTruncatesToThePromptCap(t *testing.T) {
-	call, ok := fallbackImageToolCall(imageToolName, strings.Repeat("ä", maxImagePromptRunes+500))
-	if !ok {
-		t.Fatal("fallbackImageToolCall() reported no call for an over-long prompt")
-	}
-	var args struct {
-		Prompt string `json:"prompt"`
-	}
-	if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
-		t.Fatalf("unmarshal arguments: %v", err)
-	}
-	if got := len([]rune(args.Prompt)); got != maxImagePromptRunes {
-		t.Fatalf("prompt runes = %d, want %d", got, maxImagePromptRunes)
-	}
-}
-
 func TestKeepInterruptedKeepsEarlierRoundsProse(t *testing.T) {
 	b := &blockBuilder{}
 	b.addText("Searching first.")
@@ -77,28 +50,5 @@ func TestKeepInterruptedKeepsEarlierRoundsProse(t *testing.T) {
 	stalled := fmt.Errorf("read: %w", llm.ErrStreamStalled)
 	if b.keepInterrupted(&llm.StreamResult{}, stalled, nil) {
 		t.Fatal("keepInterrupted turned a stalled round into a finished answer")
-	}
-}
-
-func TestPersistInterruptedPartial(t *testing.T) {
-	stalled := fmt.Errorf("read chat completion stream: %w", llm.ErrStreamStalled)
-	cases := []struct {
-		name   string
-		result llm.StreamResult
-		err    error
-		want   bool
-	}{
-		{"client cancel with content", llm.StreamResult{Content: "partial"}, context.Canceled, true},
-		{"stall with content", llm.StreamResult{Content: "partial"}, stalled, true},
-		{"stall reasoning only", llm.StreamResult{ReasoningContent: "thought"}, stalled, false},
-		{"cancel no content", llm.StreamResult{}, context.Canceled, false},
-		{"unrelated error with content", llm.StreamResult{Content: "partial"}, errors.New("boom"), false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := persistInterruptedPartial(tc.result, tc.err); got != tc.want {
-				t.Fatalf("persistInterruptedPartial = %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

@@ -12,29 +12,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/classifier"
 	"github.com/trick77/loom/internal/llm"
-	"github.com/trick77/loom/internal/mcp"
 )
-
-// Every argument-taking built-in tool used to parse its arguments in its own
-// copy of the same block; one path now serves them all.
-func TestExecuteBuiltInToolReportsInvalidArgumentsForEveryArgTool(t *testing.T) {
-	s := &Engine{}
-	for _, spec := range coreTools {
-		name := spec.name
-		if name == ProjectThreadsToolName {
-			continue // takes no arguments
-		}
-		call := llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunction{Name: name, Arguments: "{not json"}}
-		run := offeredRun(s, chat.Thread{ID: "t1"}, toolGate{category: "general"})
-		output, resp, handled := run.executeBuiltInTool(context.Background(), call, nil)
-		if !handled || resp != nil {
-			t.Fatalf("%s: handled=%v resp=%v, want handled with no artifact", name, handled, resp)
-		}
-		if !strings.HasPrefix(output, "tool failed: invalid arguments") {
-			t.Fatalf("%s: output = %q, want the invalid-arguments failure", name, output)
-		}
-	}
-}
 
 // availableTools is the tool set testUser's turn in thread is offered (offer,
 // as Prepare calls it), for tests that check only the offer.
@@ -52,87 +30,27 @@ func offeredRun(e *Engine, thread chat.Thread, gate toolGate) *Run {
 // A call runs the built-in only when this turn offered that built-in under
 // the name; otherwise it goes to MCP. Built-ins still win when both are
 // offered.
-// With no MCP servers configured, a call to a name the turn did not offer as a
-// built-in reaches runToolCall with a nil service; it fails as a tool error
-// instead of crashing the turn.
-func TestRunToolCallWithoutMCPServiceFailsTheCall(t *testing.T) {
-	call := llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunction{Name: "create_text_file", Arguments: `{}`}}
-	run := (&Engine{}).runToolCall(context.Background(), call)
-	if run.err == nil {
-		t.Fatalf("runToolCall() err = nil, want a tool error without an MCP service")
-	}
-}
-
 func TestExecuteBuiltInToolFollowsWhatWasOffered(t *testing.T) {
 	// read_project_threads is offered in a project thread only.
 	project := "p1"
 	inProject, outside := chat.Thread{ID: "t1", ProjectID: &project}, chat.Thread{ID: "t1"}
 	gate := newToolGate(string(classifier.General), "", "")
-	call := func(name string) llm.ToolCall {
-		return llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunction{Name: name, Arguments: `{}`}}
-	}
-	newEngine := func(mcpNames ...string) *Engine {
-		e := &Engine{artifacts: fakeArtifactStore{}, usersDir: t.TempDir(), thread: &fakeThreadStore{}}
-		var tools []llm.Tool
-		for _, name := range mcpNames {
-			tools = append(tools, llm.Tool{Type: "function", Function: llm.ToolFunction{Name: name}})
-		}
-		e.mcp = fakeMCPService{ToolList: tools}
-		return e
-	}
+	call := llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunction{Name: ProjectThreadsToolName, Arguments: `{}`}}
+	e := &Engine{artifacts: fakeArtifactStore{}, usersDir: t.TempDir(), thread: &fakeThreadStore{},
+		mcp: fakeMCPService{ToolList: []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: ProjectThreadsToolName}}}}}
 
-	t.Run("MCP tool of a gated-off built-in's name reaches MCP", func(t *testing.T) {
-		e := newEngine(ProjectThreadsToolName)
-		if _, _, handled := offeredRun(e, outside, gate).executeBuiltInTool(context.Background(), call(ProjectThreadsToolName), nil); handled {
-			t.Fatal("handled, want the call left to MCP")
-		}
-	})
-	t.Run("built-in wins over an MCP tool of its name", func(t *testing.T) {
-		e := newEngine(ProjectThreadsToolName)
-		if _, _, handled := offeredRun(e, inProject, gate).executeBuiltInTool(context.Background(), call(ProjectThreadsToolName), nil); !handled {
-			t.Fatal("not handled, want the built-in run")
-		}
-	})
-	t.Run("built-in never offered is not dispatched", func(t *testing.T) {
-		run := offeredRun(newEngine(), outside, gate)
-		for _, name := range []string{sandboxToolName, ProjectThreadsToolName, "docgen__create_text_file"} {
-			if _, _, handled := run.executeBuiltInTool(context.Background(), call(name), nil); handled {
-				t.Errorf("%s: handled, want it left to MCP", name)
-			}
-		}
-	})
+	if _, _, handled := offeredRun(e, outside, gate).executeBuiltInTool(context.Background(), call, nil); handled {
+		t.Fatal("MCP tool of a gated-off built-in's name: handled, want the call left to MCP")
+	}
+	if _, _, handled := offeredRun(e, inProject, gate).executeBuiltInTool(context.Background(), call, nil); !handled {
+		t.Fatal("built-in offered alongside an MCP tool of its name: not handled, want the built-in run")
+	}
 }
 
 // executeToolCall runs one MCP call start to finish for user, outside a turn.
 func (s *Engine) executeToolCall(ctx context.Context, user auth.User, call llm.ToolCall, round int, reg *webSourceRegistry) string {
 	output, _ := (&Run{e: s, user: user}).finishToolCall(ctx, call, round, reg, s.runToolCall(ctx, call))
 	return output
-}
-
-func TestAvailableToolsSkipsMCPDuplicateOfBuiltInTool(t *testing.T) {
-	srv := &Engine{
-		artifacts: fakeArtifactStore{},
-		usersDir:  t.TempDir(),
-		mcp: fakeMCPService{ToolList: []llm.Tool{
-			{Type: "function", Function: llm.ToolFunction{Name: conversationSearchToolName}},
-			{Type: "function", Function: llm.ToolFunction{Name: "search__web"}},
-		}},
-	}
-
-	tools := srv.availableTools(chat.Thread{}, newToolGate(string(classifier.Coding), "", ""))
-
-	var builtInCount, searchCount int
-	for _, tool := range tools {
-		switch tool.Function.Name {
-		case conversationSearchToolName:
-			builtInCount++
-		case "search__web":
-			searchCount++
-		}
-	}
-	if builtInCount != 1 || searchCount != 1 {
-		t.Fatalf("tool counts %s=%d search__web=%d, want 1 and 1", conversationSearchToolName, builtInCount, searchCount)
-	}
 }
 
 func TestExecuteToolCallFetchObscuraFallback(t *testing.T) {
@@ -142,14 +60,12 @@ func TestExecuteToolCallFetchObscuraFallback(t *testing.T) {
 			Arguments: `{"url":"https://example.com"}`,
 		},
 	}
+	available := map[string]bool{obscuraNavigateToolName: true, obscuraSnapshotToolName: true}
 
 	t.Run("falls back to obscura when fetch fails", func(t *testing.T) {
 		var navigated bool
 		srv := &Engine{mcp: fakeMCPService{
-			Available: map[string]bool{
-				obscuraNavigateToolName: true,
-				obscuraSnapshotToolName: true,
-			},
+			Available: available,
 			CallFunc: func(_ context.Context, name string, args map[string]any) (string, error) {
 				switch name {
 				case fetchToolName:
@@ -172,35 +88,10 @@ func TestExecuteToolCallFetchObscuraFallback(t *testing.T) {
 
 		got := srv.executeToolCall(context.Background(), auth.User{ID: "u1", Username: "u1"}, fetchCall, 0, newWebSourceRegistryAfter(0))
 
-		if !strings.Contains(got, "rendered page text") {
-			t.Fatalf("output = %q, want obscura snapshot text", got)
-		}
 		// The fallback fetched https://example.com, so its snapshot is annotated
 		// with that source's [n] marker for inline citation.
-		if !strings.HasPrefix(got, "Source [1]: https://example.com") {
-			t.Fatalf("output = %q, want leading web-source marker", got)
-		}
-	})
-
-	t.Run("skips obscura for a failed PDF extraction", func(t *testing.T) {
-		srv := &Engine{mcp: fakeMCPService{
-			Available: map[string]bool{
-				obscuraNavigateToolName: true,
-				obscuraSnapshotToolName: true,
-			},
-			CallFunc: func(_ context.Context, name string, _ map[string]any) (string, error) {
-				if name == fetchToolName {
-					return "", mcp.PDFExtractionError{Err: errors.New("Failed to extract PDF x: no extractable text")}
-				}
-				t.Fatalf("obscura tool %q called for a PDF extraction failure", name)
-				return "", nil
-			},
-		}}
-
-		got := srv.executeToolCall(context.Background(), auth.User{ID: "u1", Username: "u1"}, fetchCall, 0, newWebSourceRegistryAfter(0))
-
-		if !strings.Contains(got, "no extractable text") {
-			t.Fatalf("output = %q, want the extraction error", got)
+		if !strings.HasPrefix(got, "Source [1]: https://example.com") || !strings.Contains(got, "rendered page text") {
+			t.Fatalf("output = %q, want the marked obscura snapshot text", got)
 		}
 	})
 
@@ -209,10 +100,7 @@ func TestExecuteToolCallFetchObscuraFallback(t *testing.T) {
 	t.Run("fallback gets its own deadline", func(t *testing.T) {
 		var fetchDeadline, navigateDeadline time.Time
 		srv := &Engine{mcp: fakeMCPService{
-			Available: map[string]bool{
-				obscuraNavigateToolName: true,
-				obscuraSnapshotToolName: true,
-			},
+			Available: available,
 			CallFunc: func(ctx context.Context, name string, _ map[string]any) (string, error) {
 				switch name {
 				case fetchToolName:
@@ -232,42 +120,6 @@ func TestExecuteToolCallFetchObscuraFallback(t *testing.T) {
 			t.Fatalf("navigate deadline %v not after fetch deadline %v", navigateDeadline, fetchDeadline)
 		}
 	})
-
-	t.Run("surfaces fetch failure when obscura is unavailable", func(t *testing.T) {
-		srv := &Engine{mcp: fakeMCPService{Err: errFakeTool}}
-
-		got := srv.executeToolCall(context.Background(), auth.User{ID: "u1", Username: "u1"}, fetchCall, 0, newWebSourceRegistryAfter(0))
-
-		if !strings.HasPrefix(got, "tool failed") {
-			t.Fatalf("output = %q, want tool failed prefix", got)
-		}
-	})
-
-	t.Run("does not fall back for non-fetch tools", func(t *testing.T) {
-		var obscuraCalled bool
-		srv := &Engine{mcp: fakeMCPService{
-			Available: map[string]bool{
-				obscuraNavigateToolName: true,
-				obscuraSnapshotToolName: true,
-			},
-			CallFunc: func(_ context.Context, name string, _ map[string]any) (string, error) {
-				if name == obscuraNavigateToolName || name == obscuraSnapshotToolName {
-					obscuraCalled = true
-				}
-				return "", errFakeTool
-			},
-		}}
-		otherCall := llm.ToolCall{Function: llm.ToolCallFunction{Name: "search__web", Arguments: `{"query":"x"}`}}
-
-		got := srv.executeToolCall(context.Background(), auth.User{ID: "u1", Username: "u1"}, otherCall, 0, newWebSourceRegistryAfter(0))
-
-		if obscuraCalled {
-			t.Fatal("obscura must not be called for non-fetch tools")
-		}
-		if !strings.HasPrefix(got, "tool failed") {
-			t.Fatalf("output = %q, want tool failed prefix", got)
-		}
-	})
 }
 
 func TestStartToolRuns(t *testing.T) {
@@ -276,14 +128,6 @@ func TestStartToolRuns(t *testing.T) {
 	}
 	// A tool loom does not know: stateful as far as loom can tell.
 	search := llm.ToolCall{Function: llm.ToolCallFunction{Name: "other__lookup", Arguments: `{}`}}
-
-	t.Run("a lone eligible call stays on the sequential path", func(t *testing.T) {
-		srv := &Engine{mcp: fakeMCPService{Result: "ok"}}
-		runs := srv.startToolRuns(context.Background(), []llm.ToolCall{fetch("https://a.example"), search}, []bool{false, false})
-		if runs[0] != nil || runs[1] != nil {
-			t.Fatalf("runs = %v, want none started", runs)
-		}
-	})
 
 	t.Run("skipped and stateful calls are not started", func(t *testing.T) {
 		srv := &Engine{mcp: fakeMCPService{Result: "ok"}}

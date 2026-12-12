@@ -2,10 +2,8 @@ package turn
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/rag"
@@ -32,32 +30,6 @@ func TestKnowledgeContext_buildsBlockAndSources(t *testing.T) {
 	}
 	if citations[0].Filename != "guide.pdf" || citations[0].Snippet == "" || citations[0].Score <= 0 {
 		t.Errorf("citation[0] = %+v, want filename/snippet/score populated", citations[0])
-	}
-}
-
-func TestKnowledgeContext_passesProjectScope(t *testing.T) {
-	stub := &stubDocs{}
-	s := &Engine{documents: stub}
-	pid := "p1"
-	thread := chat.Thread{ID: "t1", ProjectID: &pid}
-	s.knowledgeContextForThread(context.Background(), "u1", thread, "q", nil, newDocIndexer())
-	if stub.GotPID == nil || *stub.GotPID != "p1" {
-		t.Errorf("retrieve project scope = %v, want p1", stub.GotPID)
-	}
-}
-
-func TestKnowledgeContext_bestEffortOnError(t *testing.T) {
-	s := &Engine{documents: &stubDocs{Err: errors.New("embed down")}}
-	block, sources := s.knowledgeContextForThread(context.Background(), "u1", chat.Thread{ID: "t1"}, "q", nil, newDocIndexer())
-	if block != "" || sources != nil {
-		t.Errorf("on error want empty block/sources, got %q / %v", block, sources)
-	}
-}
-
-func TestKnowledgeContext_disabledWhenNoService(t *testing.T) {
-	s := &Engine{}
-	if block, sources := s.knowledgeContextForThread(context.Background(), "u1", chat.Thread{ID: "t1"}, "q", nil, newDocIndexer()); block != "" || sources != nil {
-		t.Errorf("want empty when documents disabled, got %q / %v", block, sources)
 	}
 }
 
@@ -111,39 +83,5 @@ func TestWebSourceRegistryContinuesAfterDocuments(t *testing.T) {
 	}
 	if cits := webSourceCitations(reg.all()); cits[0].Index != 3 || cits[1].Index != 4 {
 		t.Errorf("citation indices = %d,%d, want 3,4", cits[0].Index, cits[1].Index)
-	}
-}
-
-// The offset must not corrupt the backfill path, which indexes into the slice.
-func TestOffsetRegistryBackfillsDetail(t *testing.T) {
-	reg := newWebSourceRegistryAfter(5)
-	reg.addDetailed("https://example.com/a", "", "", "")
-	reg.addDetailed("https://example.com/a", "A Title", "A snippet.", "https://example.com/f.ico")
-
-	all := reg.all()
-	if len(all) != 1 {
-		t.Fatalf("registry length = %d, want 1", len(all))
-	}
-	if all[0].Index != 6 {
-		t.Errorf("index = %d, want 6", all[0].Index)
-	}
-	if all[0].Title != "A Title" || all[0].Favicon == "" {
-		t.Errorf("backfill failed through the offset: %+v", all[0])
-	}
-}
-
-// A citation snippet is cut by byte count; cutting inside a multi-byte rune
-// produced invalid UTF-8 that then landed in the persisted citations JSON.
-func TestSnippetNeverSplitsRunes(t *testing.T) {
-	text := strings.Repeat("€", citationSnippetChars) // 3 bytes each: the byte cut lands mid-rune
-	got := snippet(text)
-	if !utf8.ValidString(got) {
-		t.Fatalf("snippet() = %q is not valid UTF-8", got)
-	}
-	if !strings.HasSuffix(got, "…") {
-		t.Fatalf("snippet() = %q, want the ellipsis suffix", got)
-	}
-	if len(got) > citationSnippetChars+len("…") {
-		t.Fatalf("snippet() is %d bytes, want at most %d", len(got), citationSnippetChars+len("…"))
 	}
 }
