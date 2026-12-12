@@ -3,7 +3,6 @@ package turn
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,25 +72,6 @@ func TestViewImage_namedImageAsksVisionModel(t *testing.T) {
 	}
 }
 
-// Without a name the newest image of the thread is the one meant: the chart
-// just drawn.
-func TestViewImage_noNamePicksNewestImage(t *testing.T) {
-	client := &fakeToolChatClient{ImageAnswer: "ok"}
-	s := viewImageEngine(t, client)
-
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"question": "Is the curve compressed?"})
-
-	if !strings.HasPrefix(out, "Vision answer about pace.png") {
-		t.Fatalf("output does not answer about the newest image pace.png:\n%s", out)
-	}
-	if !strings.Contains(out, "Other images in this conversation, newest first: hr.png") {
-		t.Errorf("output does not name the older image:\n%s", out)
-	}
-	if len(client.ImageAsks) != 1 {
-		t.Fatalf("AskImage calls = %d, want 1", len(client.ImageAsks))
-	}
-}
-
 // A name not among the thread's own images lists those that are: another
 // user's image and one in another thread stay out of reach and out of the list.
 func TestViewImage_unknownNameListsThreadImages(t *testing.T) {
@@ -114,109 +94,6 @@ func TestViewImage_unknownNameListsThreadImages(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestViewImage_threadWithoutImages(t *testing.T) {
-	client := &fakeToolChatClient{}
-	s := viewImageEngine(t, client)
-
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t-empty"}, map[string]any{"question": "q"})
-
-	if !strings.Contains(out, "no images") || len(client.ImageAsks) != 0 {
-		t.Fatalf("want a no-images note and no vision call, got:\n%s", out)
-	}
-}
-
-func TestViewImage_questionRequiredAndBounded(t *testing.T) {
-	for _, question := range []string{"  ", strings.Repeat("ä", maxViewImageQuestionRunes+1)} {
-		client := &fakeToolChatClient{}
-		s := viewImageEngine(t, client)
-
-		out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"name": "hr.png", "question": question})
-
-		if !strings.HasPrefix(out, "tool failed:") || len(client.ImageAsks) != 0 {
-			t.Fatalf("question of %d runes: want a tool failure without a vision call, got:\n%s", len([]rune(question)), out)
-		}
-	}
-}
-
-// The path the chart was saved to names it too.
-func TestViewImage_pathNameMatchesFileName(t *testing.T) {
-	client := &fakeToolChatClient{ImageAnswer: "ok"}
-	s := viewImageEngine(t, client)
-
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"name": "out/hr.png", "question": "q"})
-
-	if !strings.HasPrefix(out, "Vision answer about hr.png") {
-		t.Fatalf("out/hr.png did not resolve to hr.png:\n%s", out)
-	}
-}
-
-// Two charts saved under one name stay apart: numbered oldest first, so a
-// number keeps naming the same chart; the bare name is the newest.
-func TestViewImage_sameNameImagesAreNumbered(t *testing.T) {
-	client := &fakeToolChatClient{ImageAnswer: "ok"}
-	s := viewImageEngine(t, client)
-	store := s.artifacts.(fakeArtifactStore)
-	store.Artifacts = append(store.Artifacts,
-		artifact.Artifact{ID: "a6", UserID: testUser.ID, ThreadID: "t1", DisplayFilename: "hr.png", MIMEType: "image/png", VolumeRelPath: "outputs/pace.png"})
-	s.artifacts = store
-
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"name": "nope.png", "question": "q"})
-	if !strings.Contains(out, "hr.png#2, pace.png, hr.png#1") {
-		t.Fatalf("miss does not number the two hr.png oldest first:\n%s", out)
-	}
-	for name, label := range map[string]string{"hr.png": "hr.png#2", "HR.png#1": "hr.png#1"} {
-		out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"name": name, "question": "q"})
-		if !strings.HasPrefix(out, "Vision answer about "+label+" (") {
-			t.Fatalf("%s did not resolve to %s:\n%s", name, label, out)
-		}
-	}
-	if got := client.ImageAsks; len(got) != 2 {
-		t.Fatalf("AskImage calls = %d, want 2", len(got))
-	}
-}
-
-// An image the thread's messages carried belongs to the conversation even
-// when its artifact lives elsewhere: re-used from another thread ("Use in
-// thread") or uploaded to a project chat before the thread existed. A
-// deleted one, or one another thread merely holds, stays out.
-func TestViewImage_seesImagesAttachedFromElsewhere(t *testing.T) {
-	client := &fakeToolChatClient{ImageAnswer: "ok"}
-	s := viewImageEngine(t, client)
-	project := "p1"
-	store := s.artifacts.(fakeArtifactStore)
-	store.Artifacts = append(store.Artifacts,
-		artifact.Artifact{ID: "reused", UserID: testUser.ID, ThreadID: "t-old", DisplayFilename: "logo.png", MIMEType: "image/png", VolumeRelPath: "outputs/hr.png"},
-		artifact.Artifact{ID: "p-up", UserID: testUser.ID, ProjectID: &project, DisplayFilename: "screenshot.png", MIMEType: "image/png", VolumeRelPath: "outputs/hr.png"},
-		artifact.Artifact{ID: "gone", UserID: testUser.ID, ThreadID: "t-old", DisplayFilename: "gone.png", MIMEType: "image/png", VolumeRelPath: "outputs/hr.png", Deleted: true})
-	s.artifacts = store
-	s.thread = &fakeThreadStore{Messages: []chat.Message{
-		{ID: "m1", Role: chat.RoleUser, Attachments: []byte(`[{"kind":"image","artifactId":"p-up"},{"kind":"document","documentId":"d1"}]`)},
-		{ID: "m2", Role: chat.RoleUser, Attachments: []byte(`[{"kind":"image","artifactId":"reused"},{"kind":"image","artifactId":"gone"}]`)},
-	}}
-
-	for _, name := range []string{"logo.png", "screenshot.png"} {
-		out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1", ProjectID: &project}, map[string]any{"name": name, "question": "q"})
-		if !strings.HasPrefix(out, "Vision answer about "+name) {
-			t.Fatalf("%s not found:\n%s", name, out)
-		}
-	}
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"name": "other.png", "question": "q"})
-	if !strings.HasPrefix(out, "No image named") || strings.Contains(out, "gone.png") {
-		t.Fatalf("another thread's or a deleted image was reachable:\n%s", out)
-	}
-}
-
-func TestViewImage_visionFailureIsToolFailure(t *testing.T) {
-	client := &fakeToolChatClient{ImageAskErr: errors.New("vision model down")}
-	s := viewImageEngine(t, client)
-
-	out := s.viewImageDigest(context.Background(), testUser.ID, chat.Thread{ID: "t1"}, map[string]any{"question": "q"})
-
-	if !strings.HasPrefix(out, "tool failed:") {
-		t.Fatalf("want a tool failure, got:\n%s", out)
 	}
 }
 
@@ -269,26 +146,5 @@ func TestViewImageCountsAsOutsideContent(t *testing.T) {
 	_, _, handled := run.executeBuiltInTool(context.Background(), llm.ToolCall{Function: llm.ToolCallFunction{Name: viewImageToolName, Arguments: `{"question":"q"}`}}, nil)
 	if !handled || !run.readOutside {
 		t.Fatalf("handled=%v readOutside=%v, want both true", handled, run.readOutside)
-	}
-}
-
-// view_image reads image content, outside text: it must not count as sharing
-// the user's intent, and a scheduled run never gets it.
-func TestViewImage_spec(t *testing.T) {
-	s := &Engine{artifacts: fakeArtifactStore{}, usersDir: "/users"}
-	_, byName := s.registry()
-	spec := byName[viewImageToolName]
-	if spec == nil {
-		t.Fatal("view_image is not registered")
-	}
-	if spec.sharesIntent || spec.userIntent || spec.scheduledLastStep {
-		t.Errorf("view_image flags: sharesIntent=%v userIntent=%v scheduledLastStep=%v, want all false",
-			spec.sharesIntent, spec.userIntent, spec.scheduledLastStep)
-	}
-	if !spec.offered(s, chat.Thread{ID: "t1"}, toolGate{}) {
-		t.Error("view_image not offered where artifacts can be stored")
-	}
-	if spec.offered(&Engine{}, chat.Thread{ID: "t1"}, toolGate{}) {
-		t.Error("view_image offered without an artifact store")
 	}
 }

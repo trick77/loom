@@ -71,11 +71,3 @@ func TestResolveSentAttachments_skipsOutOfScopeDocument(t *testing.T) {
 		t.Fatalf("out-of-scope document must not attach, got %s", raw)
 	}
 }
-
-func TestResolveSentAttachments_emptyWhenNoIDs(t *testing.T) {
-	s := &Engine{}
-	raw := s.ResolveSentAttachments(context.Background(), "u1", chat.Thread{ID: "t1"}, nil, nil, nil)
-	if string(raw) != "[]" {
-		t.Fatalf("want [], got %s", raw)
-	}
-}

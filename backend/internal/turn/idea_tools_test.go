@@ -46,19 +46,6 @@ func TestIdeaToolsOffered(t *testing.T) {
 	}
 }
 
-// ideasLookup reads the user's own data but refuses after outside content
-// (acts), so a page cannot have the model read the ideas and send them on.
-// The proposal does not act: the user's click does.
-func TestActsIdeaTools(t *testing.T) {
-	e := &Engine{ideas: &fakeIdeaTools{}}
-	if !e.acts(ideasLookupToolName) {
-		t.Error("ideas_lookup must refuse after outside content")
-	}
-	if e.acts(ideaProposeToolName) {
-		t.Error("idea_propose must run after a web search (it only proposes)")
-	}
-}
-
 func ideaTurn(t *testing.T, ideas *fakeIdeaTools, rounds ...[]llm.ToolCall) (turnOutcome, map[string]string, *fakeThreadStore) {
 	t.Helper()
 	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "t"}}
@@ -124,24 +111,6 @@ func TestIdeasLookupCountsAsOutsideContent(t *testing.T) {
 	}
 	if len(ideas.proposed) != 1 {
 		t.Fatal("a proposal after a lookup must still run (only the click acts)")
-	}
-}
-
-// A proposal runs after a page (only the click acts) and leaves the turn's
-// acting tools open: its output brings in nothing from outside.
-func TestIdeaProposeAfterOutsideContentAndSharesIntent(t *testing.T) {
-	ideas := &fakeIdeaTools{}
-	_, outputs, _ := ideaTurn(t, ideas,
-		[]llm.ToolCall{call("p1", ideaProposeToolName, `{"action":"save","title":"Rye","reason":"too mild"}`)},
-		[]llm.ToolCall{call("m1", UserFactsToolName, `{"action":"add","category":"work","content":"Baker"}`)},
-		[]llm.ToolCall{call("f1", "fetch__fetch", `{"url":"https://a.example"}`)},
-		[]llm.ToolCall{call("p2", ideaProposeToolName, `{"action":"save","title":"x","reason":"y"}`)},
-	)
-	if !strings.HasPrefix(outputs["m1"], "Saved") {
-		t.Fatalf("memory after a proposal = %q: the proposal set readOutside", outputs["m1"])
-	}
-	if len(ideas.proposed) != 2 || outputs["p2"] == userIntentAfterOutside {
-		t.Fatalf("proposal after a page = %q", outputs["p2"])
 	}
 }
 

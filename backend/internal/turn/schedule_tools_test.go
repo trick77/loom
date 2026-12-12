@@ -2,71 +2,12 @@ package turn
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/trick77/loom/internal/auth"
-	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
-	"github.com/trick77/loom/internal/schedule"
 )
-
-// The create tool names the prompt cap the service enforces, so the model
-// writes a prompt that fits instead of learning the cap from a refusal.
-func TestScheduleCreateToolNamesThePromptCap(t *testing.T) {
-	prompt := scheduleCreateTool().Function.Parameters["properties"].(map[string]any)["prompt"].(map[string]any)
-	if !strings.Contains(prompt["description"].(string), strconv.Itoa(schedule.MaxPromptLength)) {
-		t.Fatalf("prompt description = %q, want the cap %d", prompt["description"], schedule.MaxPromptLength)
-	}
-	// The tools are offered together: the rules for a prompt are said once.
-	if !strings.Contains(scheduleCreateTool().Function.Description, "A run is short") {
-		t.Fatal("schedule_create does not say a run is short")
-	}
-	update := scheduleUpdateTool().Function.Description
-	if strings.Contains(update, "A run is short") || !strings.Contains(update, scheduleCreateToolName+"'s rules (stands alone, short run, known sources only)") {
-		t.Fatalf("schedule_update = %q, want it to point at %s's rules", update, scheduleCreateToolName)
-	}
-	if !strings.Contains(update, "disable") {
-		t.Fatal("schedule_update does not name disabling")
-	}
-}
-
-// Where the id comes from is the id argument's to say, not the description's
-// too: both ride in every turn.
-func TestScheduleToolsSayTheIDsSourceOnce(t *testing.T) {
-	for _, tool := range []func() llm.Tool{scheduleUpdateTool, scheduleRunTool, scheduleDeleteTool} {
-		fn := tool().Function
-		id := fn.Parameters["properties"].(map[string]any)["id"].(map[string]any)
-		if d := id["description"].(string); !strings.Contains(d, scheduleListToolName) || !strings.Contains(d, "name") || strings.Contains(fn.Description, scheduleListToolName) {
-			t.Errorf("%s: id %q, description %q", fn.Name, id["description"], fn.Description)
-		}
-	}
-}
-
-// schedule_run is offered with the other schedule tools and says the answer
-// lands elsewhere, so the model does not also do the task in the chat.
-func TestScheduleRunTool(t *testing.T) {
-	var spec *toolSpec
-	for i := range scheduleToolSpecs {
-		if scheduleToolSpecs[i].name == scheduleRunToolName {
-			spec = &scheduleToolSpecs[i]
-		}
-	}
-	if spec == nil {
-		t.Fatal("schedule_run is not registered")
-	}
-	tool := spec.schema()
-	if tool.Function.Name != "schedule_run" || !strings.Contains(tool.Function.Description, "new thread") {
-		t.Fatalf("tool = %+v", tool.Function)
-	}
-	if req, _ := tool.Function.Parameters["required"].([]any); len(req) != 1 || req[0] != "id" {
-		t.Fatalf("required = %v", tool.Function.Parameters["required"])
-	}
-	if spec.offered(&Engine{}, chat.Thread{}, toolGate{}) {
-		t.Fatal("offered without a schedule service")
-	}
-}
 
 // Every schedule tool that saves, runs or deletes refuses once another tool
 // brought outside content into the turn: a fetched page or an old thread

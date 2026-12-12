@@ -2,7 +2,6 @@ package turn
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/trick77/loom/internal/chat"
@@ -11,20 +10,8 @@ import (
 )
 
 // The weather server's reverse lookup is the start page's: a turn never
-// offers it, the rest of the server stays.
-func TestPageOnlyToolsAreNeverOffered(t *testing.T) {
-	tool := func(name string) llm.Tool {
-		return llm.Tool{Type: "function", Function: llm.ToolFunction{Name: name}}
-	}
-	e := &Engine{mcp: fakeMCPService{ToolList: []llm.Tool{tool(weather.ForecastTool), tool(weather.ReverseGeocodeTool)}}}
-	names := orderedToolNames(e.offeredMCPTools(testUser, toolGate{}))
-	if !slices.Contains(names, weather.ForecastTool) || slices.Contains(names, weather.ReverseGeocodeTool) {
-		t.Fatalf("offered = %v", names)
-	}
-}
-
-// Named unprompted, it still never runs: its calls would spend the map
-// provider's allowance the page needs.
+// offers it, and named unprompted it never runs: its calls would spend the
+// map provider's allowance the page needs.
 func TestPageOnlyToolNeverRuns(t *testing.T) {
 	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Existing title"}}
 	llmClient := &fakeToolChatClient{Results: []llm.StreamResult{

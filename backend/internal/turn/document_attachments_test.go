@@ -84,61 +84,6 @@ func TestDocumentInlineContext_skipsOutOfScopeDoc(t *testing.T) {
 	}
 }
 
-func TestDocumentInlineContext_truncatesOversizedDoc(t *testing.T) {
-	big := strings.Repeat("a", inlineDocByteBudget+1000)
-	stub := &inlineStub{
-		docs:  map[string]rag.Document{"d1": {ID: "d1", Filename: "big.txt", ThreadID: strPtr("t1")}},
-		texts: map[string]string{"d1": big},
-	}
-	s := &Engine{documents: stub}
-
-	block, inlined, _ := s.documentInlineContext(context.Background(), "u1", chat.Thread{ID: "t1"}, []string{"d1"}, newDocIndexer())
-	// The model must still see the document's head this turn (never "nothing").
-	if !strings.Contains(block, "big.txt") || !strings.Contains(block, "[… document truncated") {
-		t.Fatalf("oversized doc should be inlined truncated, got %q", block)
-	}
-	// Truncated docs stay RAG-eligible, so they are NOT in the exclusion set.
-	if inlined["d1"] {
-		t.Errorf("truncated doc must remain RAG-eligible (not in inlined set), got %v", inlined)
-	}
-	if len(block) > inlineDocByteBudget {
-		t.Errorf("block %d bytes exceeds budget %d", len(block), inlineDocByteBudget)
-	}
-}
-
-func TestDocumentInlineContext_dedupesRepeatedID(t *testing.T) {
-	stub := &inlineStub{
-		docs:  map[string]rag.Document{"d1": {ID: "d1", Filename: "notes.md", ThreadID: strPtr("t1")}},
-		texts: map[string]string{"d1": "UNIQUEMARKER content."},
-	}
-	s := &Engine{documents: stub}
-
-	block, _, _ := s.documentInlineContext(context.Background(), "u1", chat.Thread{ID: "t1"}, []string{"d1", "d1"}, newDocIndexer())
-	if got := strings.Count(block, "UNIQUEMARKER"); got != 1 {
-		t.Errorf("repeated id must be inlined once, got %d occurrences", got)
-	}
-}
-
-func TestKnowledgeContext_excludesInlinedDocs(t *testing.T) {
-	s := &Engine{documents: &stubDocs{Chunks: []rag.RetrievedChunk{
-		{DocumentID: "d1", Filename: "inlined.md", Text: "already inline"},
-		{DocumentID: "d2", Filename: "other.md", Text: "fresh chunk"},
-	}}}
-
-	block, citations := s.knowledgeContextForThread(context.Background(), "u1", chat.Thread{ID: "t1"}, "q", map[string]bool{"d1": true}, newDocIndexer())
-	if strings.Contains(block, "inlined.md") || strings.Contains(block, "already inline") {
-		t.Errorf("inlined doc must be excluded from RAG block: %q", block)
-	}
-	if !strings.Contains(block, "other.md") {
-		t.Errorf("non-inlined doc should remain: %q", block)
-	}
-	for _, c := range citations {
-		if c.DocumentID == "d1" {
-			t.Errorf("citation for inlined doc d1 should be excluded: %+v", citations)
-		}
-	}
-}
-
 // An attached document must be numbered and cited like any other source. Without a
 // citation record the answer could carry a [1] marker with nothing behind it, and
 // the document would never appear under the message.

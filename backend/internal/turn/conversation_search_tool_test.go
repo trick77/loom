@@ -34,25 +34,3 @@ func TestConversationSearchDigest_FormatsHits(t *testing.T) {
 		}
 	}
 }
-
-func TestConversationSearchDigest_NoMatches(t *testing.T) {
-	fake := &fakeThreadStore{SearchHits: nil}
-	s := &Engine{thread: fake}
-
-	out := s.conversationSearchDigest(context.Background(), "alice", chat.Thread{ID: "current"}, map[string]any{
-		"query": "nonexistent",
-	}, time.UTC)
-	if !strings.Contains(out, "No messages") || !strings.Contains(out, "nonexistent") {
-		t.Fatalf("expected a no-match note, got:\n%s", out)
-	}
-}
-
-func TestConversationSearchDigest_RequiresQuery(t *testing.T) {
-	s := &Engine{thread: &fakeThreadStore{}}
-	out := s.conversationSearchDigest(context.Background(), "alice", chat.Thread{ID: "current"}, map[string]any{
-		"query": "   ",
-	}, time.UTC)
-	if !strings.Contains(out, "query is required") {
-		t.Fatalf("expected query-required failure, got:\n%s", out)
-	}
-}

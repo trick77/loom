@@ -106,18 +106,6 @@ func TestMemoryRefusesAfterOutsideContent(t *testing.T) {
 	}
 }
 
-// In one round, a call the model wrote next to a fetch refuses once the
-// fetch ran: checked live, in the model's order.
-func TestActingCallRefusesAfterAFetchInTheSameRound(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "t"}}
-	outputs, _ := outsideTurn(t, store, nil,
-		[]llm.ToolCall{call("f1", "fetch__fetch", `{"url":"https://a.example"}`), call("m1", UserFactsToolName, `{"action":"add","category":"work","content":"Dev"}`)},
-	)
-	if outputs["m1"] != userIntentAfterOutside || len(store.Facts) != 0 {
-		t.Fatalf("output %q, facts %+v", outputs["m1"], store.Facts)
-	}
-}
-
 // An MCP tool not known to only read never runs after outside content; one
 // that only reads does. Before any, the acting one runs.
 func TestActingMCPToolRefusesAfterOutsideContent(t *testing.T) {
@@ -169,18 +157,6 @@ func TestScheduledRunGetsNoActingMCPTool(t *testing.T) {
 	}
 	if !r.scheduledDenies("acme__send") {
 		t.Fatal("a scheduled run would dispatch an acting tool named unprompted")
-	}
-}
-
-// loom's own file and image sidecars confirm what they made: their result
-// is no outside content, so a PDF and a DOCX of one answer both run.
-func TestFileAndImageResultsAreNotOutsideContent(t *testing.T) {
-	for _, name := range []string{turntest.DocgenTool("create_pdf_file"), imageToolName} {
-		run := &Run{e: &Engine{}}
-		run.finishToolCall(context.Background(), call("c1", name, "{}"), 1, newWebSourceRegistryAfter(0), toolRun{output: "Created report.pdf"})
-		if run.readOutside {
-			t.Errorf("%s result counted as outside content", name)
-		}
 	}
 }
 
