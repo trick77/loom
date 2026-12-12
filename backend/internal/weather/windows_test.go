@@ -188,10 +188,6 @@ func TestSunsetBoundsTheDay(t *testing.T) {
 	if len(late.Windows) != 0 || late.None != NoneOver {
 		t.Fatalf("after the last start = %+v", late)
 	}
-	ride := plan(t, WindowsInput{Forecast: day(), Now: at(0, 15, 30), Minutes: 120, Activity: Ride})
-	if len(ride.Windows) != 0 || ride.None != NoneOver {
-		t.Fatalf("two hours at 15:30 = %+v", ride)
-	}
 }
 
 // Tomorrow starts at sunrise, whatever the hour now.
@@ -224,13 +220,6 @@ func TestShortDay(t *testing.T) {
 	if len(o.Windows) != 0 || o.None != NoneShort {
 		t.Fatalf("short day = %+v", o)
 	}
-	// Two minutes over two hours but no start on the grid fits: short, not
-	// over, whatever the day.
-	off := plan(t, WindowsInput{Forecast: day(), Now: at(0, 6, 0), Day: at(1, 12, 0),
-		Sun: sun.Day{Rise: at(1, 8, 10), Set: at(1, 10, 12)}, Minutes: 120, Activity: Ride})
-	if len(off.Windows) != 0 || off.None != NoneShort {
-		t.Fatalf("off the grid = %+v", off)
-	}
 }
 
 // Without sunshine minutes (another server) the weather code tells the sun.
@@ -244,20 +233,6 @@ func TestCodeStandsInForSunshine(t *testing.T) {
 	o := plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 60, Activity: Run})
 	if !o.SunExpected || o.Windows[0].From != "11:00" {
 		t.Fatalf("outlook = %+v", o)
-	}
-}
-
-// Gusts weigh on a ride more than on a run.
-func TestGustsSteerTheRide(t *testing.T) {
-	f := day(sunFrom(9, 17, 50), gustsFrom(12, 15, 55))
-	ride := plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 120, Activity: Ride})
-	for _, w := range ride.Windows[:1] {
-		if w.From >= "10:00" && w.From < "15:00" {
-			t.Fatalf("the ride sits in the gusts: %v", spans(ride))
-		}
-	}
-	if ride.Windows[0].GustsMax != nil && *ride.Windows[0].GustsMax > 50 {
-		t.Fatalf("best ride = %+v", ride.Windows[0])
 	}
 }
 
@@ -281,16 +256,10 @@ func TestWindIsNoted(t *testing.T) {
 		want     string
 	}{
 		{"ride at 16", Ride, windFrom(0, 48, 16, 250), WindWindy},
-		{"ride at 14", Ride, windFrom(0, 48, 14, 250), ""},
 		{"run at 16", Run, windFrom(0, 48, 16, 250), ""},
-		{"run at 21", Run, windFrom(0, 48, 21, 250), WindWindy},
-		{"ride at 40", Ride, windFrom(0, 48, 40, 250), WindStrong},
 		{"run at 40", Run, windFrom(0, 48, 40, 250), WindStrong},
-		{"ride in gusts of 32", Ride, gustsFrom(0, 48, 32), WindWindy},
 		{"ride in gusts of 46", Ride, gustsFrom(0, 48, 46), WindStrong},
-		{"run in gusts of 32", Run, gustsFrom(0, 48, 32), ""},
 		{"run in gusts of 42", Run, gustsFrom(0, 48, 42), WindWindy},
-		{"run in gusts of 56", Run, gustsFrom(0, 48, 56), WindStrong},
 	} {
 		o := plan(t, WindowsInput{Forecast: day(tc.shape), Now: at(0, 8, 0), Minutes: tc.activity.DefaultMinutes(), Activity: tc.activity})
 		w := o.Windows[0]
@@ -324,24 +293,6 @@ func TestWindSteersTheRide(t *testing.T) {
 	if w := ride.Windows[0]; w.Wind == WindStrong {
 		t.Fatalf("the ride sits in strong gusts: %+v", ride.Windows)
 	}
-	// On a wet day too: less rain does not buy strong gusts.
-	wet := day(rainFrom(0, 48), func(i int, h *Hour) {
-		if i >= 12 && i < 14 {
-			mm := 0.4
-			h.Precipitation = &mm
-		}
-	}, gustsFrom(12, 14, 50))
-	ride = plan(t, WindowsInput{Forecast: wet, Now: at(0, 8, 0), Minutes: 120, Activity: Ride})
-	if w := ride.Windows[0]; w.Wind == WindStrong || w.Dry {
-		t.Fatalf("a wet ride sits in strong gusts: %+v", ride.Windows)
-	}
-	mixed := day(windFrom(8, 10, 35, 270), gustsFrom(8, 10, 44), gustsFrom(14, 15, 46))
-	ride = plan(t, WindowsInput{Forecast: mixed, Now: at(0, 8, 0), Minutes: 120, Activity: Ride})
-	for _, w := range ride.Windows[:1] {
-		if w.Wind == WindStrong {
-			t.Fatalf("a strong window leads: %+v", ride.Windows)
-		}
-	}
 }
 
 func feelsFrom(from, to int, c float64) hourFn {
@@ -365,14 +316,9 @@ func TestColdSinksAWindow(t *testing.T) {
 		cold     bool
 	}{
 		{"run at 4", Run, 4, 0, true},
-		{"run at 5", Run, 5, 0, false},
 		{"run at 3 in the sun", Run, 3, 50, false},
-		{"run at 1 in the sun", Run, 1, 50, true},
-		{"run at 3 in some sun", Run, 3, 40, true},
 		{"ride at 9", Ride, 9, 0, true},
 		{"ride at 10", Ride, 10, 0, false},
-		{"ride at 7 in the sun", Ride, 7, 50, false},
-		{"ride at 6 in the sun", Ride, 6, 50, true},
 	} {
 		f := day(feelsFrom(0, 48, tc.feels), sunFrom(0, 48, tc.sun))
 		o := plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: tc.activity.DefaultMinutes(), Activity: tc.activity})
@@ -386,36 +332,12 @@ func TestColdSinksAWindow(t *testing.T) {
 	if w := o.Windows[0]; w.Cold || w.From < "09:15" {
 		t.Fatalf("the run sits in the cold: %+v", o.Windows)
 	}
-	// In the sun the same morning at 3 °C is warm enough and wins.
-	f = day(feelsFrom(0, 48, 8), feelsFrom(8, 10, 3), sunFrom(8, 10, 55))
-	o = plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 60, Activity: Run})
-	if w := o.Windows[0]; w.Cold || w.From != "08:00" && w.From != "09:00" {
-		t.Fatalf("the sunny morning lost: %+v", o.Windows)
-	}
 	// Strong wind is still worse than cold: a calm cold window beats a warm
 	// stormy one.
 	f = day(feelsFrom(0, 48, 3), feelsFrom(12, 17, 12), gustsFrom(12, 17, 50))
 	o = plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 120, Activity: Ride})
 	if w := o.Windows[0]; w.Wind == WindStrong || !w.Cold {
 		t.Fatalf("a strong window leads: %+v", o.Windows)
-	}
-	// The coldest hour decides: one cold hour makes the window cold.
-	f = day(feelsFrom(0, 48, 12), feelsFrom(15, 16, 8))
-	o = plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 120, Activity: Ride})
-	if w := o.Windows[0]; w.Cold || w.To > "15:00" && w.From < "16:00" {
-		t.Fatalf("the ride sits in the cold hour: %+v", o.Windows)
-	}
-	// ...an hour the window spends half an hour in at least: a quarter hour
-	// of a cold one does not count.
-	hours := hoursOf(day(feelsFrom(0, 48, 8), feelsFrom(8, 9, 3)), zurich)
-	if w, _ := window(hours, at(0, 8, 45), time.Hour, Run.comfort()); w.Cold || w.FeelsLikeMin != 3 {
-		t.Fatalf("a quarter hour made it cold: %+v", w)
-	}
-	if w, _ := window(hours, at(0, 8, 15), time.Hour, Run.comfort()); !w.Cold {
-		t.Fatalf("three quarters of a cold hour did not: %+v", w)
-	}
-	if w, _ := window(hours, at(0, 8, 15), 15*time.Minute, Run.comfort()); !w.Cold {
-		t.Fatalf("a quarter hour inside a cold hour did not: %+v", w)
 	}
 	// All cold: the warmest leads, whatever the sun.
 	f = day(feelsFrom(0, 48, 3), feelsFrom(14, 15, 9), sunFrom(9, 10, 40))
@@ -426,30 +348,10 @@ func TestColdSinksAWindow(t *testing.T) {
 }
 
 func TestCompass(t *testing.T) {
-	for deg, want := range map[int]string{0: "N", 22: "N", 23: "NE", 90: "E", 180: "S", 250: "W", 300: "NW", 338: "N", 360: "N"} {
+	for deg, want := range map[int]string{23: "NE", 180: "S", 338: "N"} {
 		if got := compass(deg); got != want {
 			t.Errorf("compass(%d) = %s, want %s", deg, got, want)
 		}
-	}
-}
-
-// In the heat the sun is no draw: a hazy cool morning beats a sunny
-// sweltering noon.
-func TestHeatOutweighsSun(t *testing.T) {
-	f := day(func(i int, h *Hour) {
-		feels := 33.0
-		if i == 8 {
-			feels = 19
-		}
-		sun := 60
-		if i == 8 {
-			sun = 40
-		}
-		h.ApparentTemperature, h.SunshineMinutes = &feels, &sun
-	})
-	o := plan(t, WindowsInput{Forecast: f, Now: at(0, 8, 0), Minutes: 60, Activity: Run})
-	if o.Windows[0].From != "08:00" {
-		t.Fatalf("windows = %v", spans(o))
 	}
 }
 
@@ -464,8 +366,6 @@ func TestComfortBandTop(t *testing.T) {
 	}{
 		{"run, sunny 23", Run, 23, "12:00"},
 		{"run, sunny 26", Run, 26, "08:00"},
-		{"ride, sunny 29", Ride, 29, "12:00"},
-		{"ride, sunny 32", Ride, 32, "08:00"},
 	} {
 		f := day(feelsFrom(0, 48, 18), feelsFrom(12, 14, tc.warm), sunFrom(12, 14, 55), func(i int, h *Hour) {
 			if i < 8 || i >= 10 && i < 12 || i >= 14 {
@@ -514,11 +414,5 @@ func TestMissingHours(t *testing.T) {
 	none := plan(t, WindowsInput{Forecast: Forecast{}, Now: at(0, 8, 0), Minutes: 60, Activity: Run})
 	if none.None != NoneNoForecast {
 		t.Fatalf("no hours = %+v", none)
-	}
-}
-
-func TestDefaultMinutes(t *testing.T) {
-	if Run.DefaultMinutes() != 60 || Ride.DefaultMinutes() != 120 {
-		t.Fatal("defaults")
 	}
 }

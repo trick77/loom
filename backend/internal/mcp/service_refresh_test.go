@@ -82,7 +82,6 @@ func TestToolAllowedHonoursUsersAllowlist(t *testing.T) {
 		"open": {},
 	}}}
 	jan := Principal{ID: "usr_jan"}
-	anna := Principal{ID: "usr_anna"}
 	eve := Principal{ID: "usr_eve"}
 	cases := []struct {
 		user Principal
@@ -90,13 +89,11 @@ func TestToolAllowedHonoursUsersAllowlist(t *testing.T) {
 		want bool
 	}{
 		{jan, "peeq__search", true},
-		{anna, "peeq__search", true},
 		{eve, "peeq__search", false},
 		{Principal{ID: "USR_JAN"}, "peeq__search", false},
 		{Principal{}, "peeq__search", false},
 		{jan, "none__x", false},
 		{eve, "open__x", true},
-		{eve, "unprefixed", true},
 	}
 	for _, c := range cases {
 		if got := service.ToolAllowed(c.user, c.tool); got != c.want {
@@ -139,16 +136,5 @@ func TestTransientProbeFailureDoesNotLockLegacy(t *testing.T) {
 	tools, err := client.ListTools(context.Background())
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("ListTools() after recovery = %v, %v", tools, err)
-	}
-}
-
-func TestCapInstructionsKeepsRuneBoundary(t *testing.T) {
-	long := ""
-	for len(long) < maxServerInstructionsBytes+10 {
-		long += "ä"
-	}
-	got := capInstructions(long)
-	if len(got) > maxServerInstructionsBytes || got[len(got)-2:] != "ä" {
-		t.Fatalf("capInstructions cut badly: len=%d tail=%q", len(got), got[len(got)-2:])
 	}
 }

@@ -37,14 +37,15 @@ func TestReadsOnlyExplicitActingHintWins(t *testing.T) {
 	}
 }
 
-// readOnlyHint: false is told apart from no hint at all.
-func TestExposeToolsCarriesActingHint(t *testing.T) {
+// The readOnlyHint annotation reaches the exposed tool, and readOnlyHint:
+// false is told apart from no hint at all.
+func TestExposeToolsCarriesReadOnlyHint(t *testing.T) {
 	var tools []toolResult
-	if err := json.Unmarshal([]byte(`[{"name":"add","annotations":{"readOnlyHint":false}},{"name":"send"}]`), &tools); err != nil {
+	if err := json.Unmarshal([]byte(`[{"name":"list","annotations":{"readOnlyHint":true}},{"name":"add","annotations":{"readOnlyHint":false}},{"name":"send"}]`), &tools); err != nil {
 		t.Fatal(err)
 	}
 	got := exposeTools("peeq", ServerConfig{}, tools)
-	if len(got) != 2 || !got[0].Acting || got[1].Acting {
+	if len(got) != 3 || !got[0].ReadOnly || got[0].Acting || got[1].ReadOnly || !got[1].Acting || got[2].ReadOnly || got[2].Acting {
 		t.Fatalf("exposed = %+v", got)
 	}
 }
@@ -77,21 +78,6 @@ func TestServiceConfirms(t *testing.T) {
 	}
 	if (*Service)(nil).Confirms("peeq__add") {
 		t.Error("a nil service asked for a click")
-	}
-}
-
-// mcp.json turns the click on with "confirm": true.
-func TestLoadServersFromFileConfirm(t *testing.T) {
-	path := writeTempFile(t, `{"mcpServers": {
-	  "peeq": {"type": "http", "url": "https://peeq.example/mcp", "confirm": true},
-	  "acme": {"type": "http", "url": "https://acme.example/mcp"}
-	}}`)
-	servers, err := LoadServersFromFile(path, fakeEnv(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !servers["peeq"].Confirm || servers["acme"].Confirm {
-		t.Fatalf("peeq %v, acme %v", servers["peeq"].Confirm, servers["acme"].Confirm)
 	}
 }
 

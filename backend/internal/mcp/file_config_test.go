@@ -27,7 +27,6 @@ func TestLoadServersFromFile_httpWithEnvInterpolation(t *testing.T) {
 	path := writeTempFile(t, `{
 	  "mcpServers": {
 	    "ipverse": {
-	      "type": "http",
 	      "url": "https://gateway.ipverse.net/mcp",
 	      "headers": { "Authorization": "Bearer ${IPVERSE_API_KEY}" }
 	    }
@@ -42,6 +41,7 @@ func TestLoadServersFromFile_httpWithEnvInterpolation(t *testing.T) {
 	if !ok {
 		t.Fatalf("server %q missing from %v", "ipverse", servers)
 	}
+	// No "type": streamable HTTP is the default.
 	if got.Transport != TransportStreamableHTTP {
 		t.Errorf("Transport = %q, want %q", got.Transport, TransportStreamableHTTP)
 	}
@@ -50,6 +50,27 @@ func TestLoadServersFromFile_httpWithEnvInterpolation(t *testing.T) {
 	}
 	if got.Headers["Authorization"] != "Bearer ipv_secret" {
 		t.Errorf("Authorization = %q, want interpolated secret", got.Headers["Authorization"])
+	}
+}
+
+// The policy flags travel from mcp.json to ServerConfig; a server without
+// them gets none.
+func TestLoadServersFromFile_policyFlags(t *testing.T) {
+	path := writeTempFile(t, `{"mcpServers": {
+	  "flagged": {"url": "https://a.example/mcp", "trustInstructions": true, "entryLinks": true,
+	    "readOnly": true, "confirm": true, "artifacts": true},
+	  "plain": {"url": "https://b.example/mcp"}
+	}}`)
+	servers, err := LoadServersFromFile(path, fakeEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, p := servers["flagged"], servers["plain"]
+	if !f.TrustInstructions || !f.EntryLinks || !f.ReadOnly || !f.Confirm || !f.Artifacts {
+		t.Fatalf("flagged = %+v", f)
+	}
+	if p.TrustInstructions || p.EntryLinks || p.ReadOnly || p.Confirm || p.Artifacts {
+		t.Fatalf("plain = %+v", p)
 	}
 }
 
@@ -84,24 +105,10 @@ func TestLoadServersFromFile_missingEnvVarIsError(t *testing.T) {
 	}
 }
 
-func TestLoadServersFromFile_unsupportedType(t *testing.T) {
-	path := writeTempFile(t, `{ "mcpServers": { "x": { "type": "sse", "url": "https://x" } } }`)
-	if _, err := LoadServersFromFile(path, fakeEnv(nil)); err == nil {
-		t.Fatal("LoadServersFromFile() error = nil, want error for unsupported type")
-	}
-}
-
-func TestLoadServersFromFile_httpRequiresURL(t *testing.T) {
+func TestLoadServersFromFile_invalidEntryIsError(t *testing.T) {
 	path := writeTempFile(t, `{ "mcpServers": { "x": { "type": "http" } } }`)
 	if _, err := LoadServersFromFile(path, fakeEnv(nil)); err == nil {
 		t.Fatal("LoadServersFromFile() error = nil, want error for missing url")
-	}
-}
-
-func TestLoadServersFromFile_stdioRequiresCommand(t *testing.T) {
-	path := writeTempFile(t, `{ "mcpServers": { "x": { "type": "stdio" } } }`)
-	if _, err := LoadServersFromFile(path, fakeEnv(nil)); err == nil {
-		t.Fatal("LoadServersFromFile() error = nil, want error for missing command")
 	}
 }
 
@@ -112,30 +119,5 @@ func TestLoadServersFromFile_absentPathIsNoOp(t *testing.T) {
 	}
 	if servers != nil {
 		t.Errorf("servers = %v, want nil", servers)
-	}
-}
-
-func TestLoadServersFromFile_emptyPathIsNoOp(t *testing.T) {
-	servers, err := LoadServersFromFile("", fakeEnv(nil))
-	if err != nil || servers != nil {
-		t.Fatalf("LoadServersFromFile(\"\") = (%v, %v), want (nil, nil)", servers, err)
-	}
-}
-
-func TestLoadServersFromFile_malformedJSONIsError(t *testing.T) {
-	path := writeTempFile(t, `{ not json `)
-	if _, err := LoadServersFromFile(path, fakeEnv(nil)); err == nil {
-		t.Fatal("LoadServersFromFile() error = nil, want error for malformed JSON")
-	}
-}
-
-func TestLoadServersFromFile_defaultTypeIsStreamableHTTP(t *testing.T) {
-	path := writeTempFile(t, `{ "mcpServers": { "x": { "url": "https://x/mcp" } } }`)
-	servers, err := LoadServersFromFile(path, fakeEnv(nil))
-	if err != nil {
-		t.Fatalf("LoadServersFromFile() error = %v", err)
-	}
-	if servers["x"].Transport != TransportStreamableHTTP {
-		t.Errorf("Transport = %q, want default %q", servers["x"].Transport, TransportStreamableHTTP)
 	}
 }

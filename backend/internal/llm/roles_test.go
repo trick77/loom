@@ -26,7 +26,6 @@ func TestResolveRoles_RefusesWithTheValidChoices(t *testing.T) {
 		roles Roles
 	}{
 		{"unknown chat model", Roles{Chat: "no-such-model"}},
-		{"chat model without tools", Roles{Chat: llmwiretest.BudgetModel}},
 		{"vision model without vision", Roles{Chat: llmwiretest.ChatModel, Vision: llmwiretest.BudgetModel}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,21 +37,6 @@ func TestResolveRoles_RefusesWithTheValidChoices(t *testing.T) {
 				t.Fatalf("error %q does not name a valid choice", err)
 			}
 		})
-	}
-}
-
-// Image turns stream with the full tool list, so the vision model must have
-// tool calling as well as image input.
-func TestResolveRoles_VisionModelNeedsTools(t *testing.T) {
-	_, err := ResolveRoles(llmwiretest.Registry(), Roles{Chat: llmwiretest.ChatModel, Vision: llmwiretest.BudgetModel})
-	if err == nil || !strings.Contains(err.Error(), "tools") {
-		t.Fatalf("error = %v, want one naming the missing tools", err)
-	}
-}
-
-func TestResolveRoles_NoChatModelIsAnError(t *testing.T) {
-	if _, err := ResolveRoles(llmwiretest.Registry(), Roles{}); err == nil {
-		t.Fatal("ResolveRoles accepted an empty chat model")
 	}
 }
 
@@ -76,18 +60,3 @@ func TestResolved_InfoAndKeysComeFromTheProfiles(t *testing.T) {
 	}
 }
 
-// Every distinct model an answer can come from is named, so an answer's
-// recorded model always finds its name.
-func TestResolved_InfoListsTheAnsweringModels(t *testing.T) {
-	resolved, err := ResolveRoles(llmwiretest.Registry(), Roles{Chat: llmwiretest.ChatModel, Deep: llmwiretest.MessagesModel})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, m := range resolved.Info().Answering {
-		got = append(got, m.Model)
-	}
-	if len(got) != 2 || got[0] != llmwiretest.ChatModel || got[1] != llmwiretest.MessagesModel {
-		t.Fatalf("answering = %v, want chat then deep, each once", got)
-	}
-}

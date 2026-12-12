@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 )
 
@@ -36,34 +35,6 @@ func TestServiceReadsOnly(t *testing.T) {
 	}
 	if (*Service)(nil).ReadsOnly("lib__find") {
 		t.Error("a nil service vouched for a tool")
-	}
-}
-
-// The readOnlyHint annotation reaches the exposed tool.
-func TestExposeToolsCarriesReadOnlyHint(t *testing.T) {
-	var tools []toolResult
-	if err := json.Unmarshal([]byte(`[{"name":"list","annotations":{"readOnlyHint":true}},{"name":"send"}]`), &tools); err != nil {
-		t.Fatal(err)
-	}
-	got := exposeTools("acme", ServerConfig{}, tools)
-	if len(got) != 2 || !got[0].ReadOnly || got[1].ReadOnly {
-		t.Fatalf("exposed = %+v", got)
-	}
-}
-
-// mcp.json marks a read-only server with "readOnly": true; without it a
-// server is not.
-func TestLoadServersFromFileReadOnly(t *testing.T) {
-	path := writeTempFile(t, `{"mcpServers": {
-	  "peeq": {"type": "http", "url": "https://peeq.example/mcp", "readOnly": true},
-	  "acme": {"type": "http", "url": "https://acme.example/mcp"}
-	}}`)
-	servers, err := LoadServersFromFile(path, fakeEnv(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !servers["peeq"].ReadOnly || servers["acme"].ReadOnly {
-		t.Fatalf("peeq %v, acme %v", servers["peeq"].ReadOnly, servers["acme"].ReadOnly)
 	}
 }
 

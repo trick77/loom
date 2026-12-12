@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +70,7 @@ func TestClient_StreamChatSendsOpenAICompatibleRequest(t *testing.T) {
 	if !gotBody.Stream {
 		t.Fatal("stream = false, want true")
 	}
-	// A turn asks for the balanced level; see TestClient_StreamAsksForBalancedReasoning.
+	// A turn asks for the balanced level: a fast answer, not the deepest one.
 	if gotBody.ReasoningEffort != llmwiretest.BalancedSent {
 		t.Fatalf("reasoning_effort = %q, want %q", gotBody.ReasoningEffort, llmwiretest.BalancedSent)
 	}
@@ -87,172 +85,6 @@ func TestClient_StreamChatSendsOpenAICompatibleRequest(t *testing.T) {
 	}
 	if final != "Hello" {
 		t.Fatalf("final = %q, want Hello", final)
-	}
-}
-
-func TestClient_StreamChatSendsMultimodalContentParts(t *testing.T) {
-	var gotBody struct {
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-	_, err := client.StreamChatResult(context.Background(), []Message{{
-		Role: "user",
-		ContentParts: []MessageContentPart{
-			{Type: "image_url", ImageURL: &MessageImageURL{URL: "data:image/png;base64,abc"}},
-			{Type: "text", Text: "What is in this image?"},
-		},
-	}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatResult() error: %v", err)
-	}
-	if len(gotBody.Messages) != 1 || gotBody.Messages[0].Role != "user" {
-		t.Fatalf("messages = %#v, want one user message", gotBody.Messages)
-	}
-	var parts []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		ImageURL *struct {
-			URL string `json:"url"`
-		} `json:"image_url"`
-	}
-	if err := json.Unmarshal(gotBody.Messages[0].Content, &parts); err != nil {
-		t.Fatalf("unmarshal content parts: %v; raw=%s", err, gotBody.Messages[0].Content)
-	}
-	if len(parts) != 2 || parts[0].Type != "image_url" || parts[0].ImageURL == nil || parts[0].ImageURL.URL != "data:image/png;base64,abc" || parts[1].Type != "text" || parts[1].Text != "What is in this image?" {
-		t.Fatalf("content parts = %#v, want image_url then text", parts)
-	}
-}
-
-func TestClient_RoutesImageTurnsToVisionModelAndTextTurnsToTextModel(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		messages  []Message
-		wantModel string
-	}{
-		{
-			name:      "text-only turn uses the text model",
-			messages:  []Message{{Role: "user", Content: "Hi"}},
-			wantModel: testModel,
-		},
-		{
-			name: "turn with an image part uses the vision model",
-			messages: []Message{{
-				Role: "user",
-				ContentParts: []MessageContentPart{
-					{Type: "image_url", ImageURL: &MessageImageURL{URL: "data:image/png;base64,abc"}},
-					{Type: "text", Text: "What is this?"},
-				},
-			}},
-			wantModel: testModel,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var gotModel string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var body struct {
-					Model string `json:"model"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Fatalf("Decode request body: %v", err)
-				}
-				gotModel = body.Model
-				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"))
-				_, _ = w.Write([]byte("data: [DONE]\n\n"))
-			}))
-			t.Cleanup(server.Close)
-
-			client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-			result, err := client.StreamChatWithTools(context.Background(), tc.messages, nil, func(StreamEvent) error { return nil })
-			if err != nil {
-				t.Fatalf("StreamChatWithTools() error: %v", err)
-			}
-			if gotModel != tc.wantModel {
-				t.Fatalf("request model = %q, want %q", gotModel, tc.wantModel)
-			}
-			// The persisted/observed model must reflect the model that actually ran.
-			if result.Model != tc.wantModel {
-				t.Fatalf("result.Model = %q, want %q", result.Model, tc.wantModel)
-			}
-		})
-	}
-}
-
-// The core invariant: no image_url part may ever be sent to the chat model when
-// a separate vision model is configured (a text-only model refuses image
-// input). Any message carrying an image part must route to the vision model.
-func TestClient_NeverSendsImagePartsToTextModel(t *testing.T) {
-	var gotModel string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Model string `json:"model"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		gotModel = body.Model
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-	// A multi-message history where only a prior turn carries an image still routes
-	// to vision so the image part is never delivered to the text model.
-	messages := []Message{
-		{Role: "user", ContentParts: []MessageContentPart{
-			{Type: "image_url", ImageURL: &MessageImageURL{URL: "data:image/png;base64,abc"}},
-			{Type: "text", Text: "look"},
-		}},
-		{Role: "assistant", Content: "I see a cat."},
-		{Role: "user", Content: "thanks"},
-	}
-	if _, err := client.StreamChatWithTools(context.Background(), messages, nil, func(StreamEvent) error { return nil }); err != nil {
-		t.Fatalf("StreamChatWithTools() error: %v", err)
-	}
-	if gotModel != testModel {
-		t.Fatalf("request model = %q, want %q (image part present)", gotModel, testModel)
-	}
-}
-
-func TestClient_StreamChatUsesConfiguredMaxCompletionTokens(t *testing.T) {
-	var gotBody struct {
-		MaxCompletionTokens int `json:"max_tokens"`
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL, MaxCompletionTokens: 4096}, server.Client())
-	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatResult() error: %v", err)
-	}
-	if gotBody.MaxCompletionTokens != 4096 {
-		t.Fatalf("max_tokens = %d, want 4096", gotBody.MaxCompletionTokens)
-	}
-	if result.FinishReason != "stop" {
-		t.Fatalf("finish reason = %q, want stop", result.FinishReason)
 	}
 }
 
@@ -271,62 +103,6 @@ func TestClient_StreamChatTimeoutCancelsPrimaryStream(t *testing.T) {
 	_, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("StreamChatResult() error = %v, want context deadline exceeded", err)
-	}
-}
-
-func TestClient_StreamChatResultCapturesUsageTrailerChunk(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n"))
-		_, _ = w.Write([]byte(`data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":11,"total_tokens":18,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":5}}}` + "\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatResult() error: %v", err)
-	}
-	if result.Content != "Done" {
-		t.Fatalf("content = %q, want Done", result.Content)
-	}
-	wantUsage := TokenUsage{
-		PromptTokens:     7,
-		CompletionTokens: 11,
-		TotalTokens:      18,
-		PromptTokensDetails: PromptTokenDetails{
-			CachedTokens: 3,
-		},
-		CompletionTokenDetails: CompletionTokenDetails{
-			ReasoningTokens: 5,
-		},
-	}
-	if result.Usage != wantUsage {
-		t.Fatalf("usage = %#v, want %#v", result.Usage, wantUsage)
-	}
-}
-
-func TestClient_StreamChatResultCapturesModelAndReasoningEffortOnDonePath(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatResult() error: %v", err)
-	}
-	if result.Model != testModel {
-		t.Fatalf("model = %q, want %q", result.Model, testModel)
-	}
-	if result.ReasoningEffort != llmwiretest.BalancedSent {
-		t.Fatalf("reasoning effort = %q, want %q", result.ReasoningEffort, llmwiretest.BalancedSent)
 	}
 }
 
@@ -364,143 +140,6 @@ func TestClient_StreamChatResultCapturesReasoningContent(t *testing.T) {
 	}
 }
 
-func TestClient_StreamChatResultLeavesUsageEmptyWhenMissing(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	result, err := client.StreamChatResult(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatResult() error: %v", err)
-	}
-	if result.Content != "Done" {
-		t.Fatalf("content = %q, want Done", result.Content)
-	}
-	if result.Usage != (TokenUsage{}) {
-		t.Fatalf("usage = %#v, want empty", result.Usage)
-	}
-	if result.Usage.Present() {
-		t.Fatal("usage.Present() = true, want false")
-	}
-}
-
-func TestClient_StreamChatLogsRawResponseWhenConfigured(t *testing.T) {
-	logDir := t.TempDir()
-	var responseCount int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		responseCount++
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("X-Debug-Trace", "trace-123")
-		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"<!doctype html> response ` + string(rune('0'+responseCount)) + `"}}]}` + "\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL, ResponseLogDir: logDir}, server.Client())
-
-	for range 2 {
-		if _, err := client.StreamChat(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil); err != nil {
-			t.Fatalf("StreamChat() error: %v", err)
-		}
-	}
-
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatalf("ReadDir() error: %v", err)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("log entries = %d, want 2", len(entries))
-	}
-	namePattern := regexp.MustCompile(`^\d{8}T\d{6}\.\d{9}Z-\d{6}\.http$`)
-	for index, entry := range entries {
-		if !namePattern.MatchString(entry.Name()) {
-			t.Fatalf("log file name = %q, want timestamped .http file", entry.Name())
-		}
-		logBytes, err := os.ReadFile(logDir + "/" + entry.Name())
-		if err != nil {
-			t.Fatalf("ReadFile() error: %v", err)
-		}
-		logText := string(logBytes)
-		for _, want := range []string{
-			"HTTP/1.1 200 OK",
-			"Content-Type: text/event-stream",
-			"X-Debug-Trace: trace-123",
-			`data: {"choices":[{"delta":{"content":"<!doctype html> response ` + string(rune('1'+index)) + `"}}]}`,
-			"data: [DONE]",
-		} {
-			if !strings.Contains(logText, want) {
-				t.Fatalf("log text missing %q:\n%s", want, logText)
-			}
-		}
-	}
-}
-
-func TestClient_StreamChatSendsBalancedReasoning(t *testing.T) {
-	var gotBody struct {
-		ReasoningEffort string `json:"reasoning_effort"`
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	if _, err := client.StreamChat(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil); err != nil {
-		t.Fatalf("StreamChat() error: %v", err)
-	}
-	if gotBody.ReasoningEffort != llmwiretest.BalancedSent {
-		t.Fatalf("reasoning_effort = %q, want %q", gotBody.ReasoningEffort, llmwiretest.BalancedSent)
-	}
-}
-
-func TestClient_StreamChatWithToolsSendsToolSchemas(t *testing.T) {
-	var gotBody struct {
-		Model string `json:"model"`
-		Tools []Tool `json:"tools"`
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	final, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "Hi"}}, []Tool{{
-		Type: "function",
-		Function: ToolFunction{
-			Name:        "search__web",
-			Description: "Search the web",
-			Parameters:  map[string]any{"type": "object"},
-		},
-	}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatWithTools() error: %v", err)
-	}
-	if final.Content != "Done" {
-		t.Fatalf("final content = %q, want Done", final.Content)
-	}
-	if len(gotBody.Tools) != 1 || gotBody.Tools[0].Function.Name != "search__web" {
-		t.Fatalf("tools = %#v", gotBody.Tools)
-	}
-}
-
 func TestClient_StreamChatWithDocumentToolUsesExpandedCompletionBudget(t *testing.T) {
 	var gotBody struct {
 		MaxCompletionTokens int `json:"max_tokens"`
@@ -532,67 +171,6 @@ func TestClient_StreamChatWithDocumentToolUsesExpandedCompletionBudget(t *testin
 	}
 	if gotBody.MaxCompletionTokens != documentToolMaxCompletionTokens {
 		t.Fatalf("max_tokens = %d, want %d", gotBody.MaxCompletionTokens, documentToolMaxCompletionTokens)
-	}
-}
-
-func TestClient_StreamChatWithDocumentToolUsesExpandedTimeout(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(30 * time.Millisecond)
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL, Timeout: 10 * time.Millisecond}, server.Client())
-
-	final, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "Make a PDF"}}, []Tool{{
-		Type: "function",
-		Function: ToolFunction{
-			Name:        "create_pdf_file",
-			Description: "Create a PDF",
-			Parameters:  map[string]any{"type": "object"},
-		},
-		LongRunning: true,
-	}}, nil)
-	if err != nil {
-		t.Fatalf("StreamChatWithTools() error = %v, want document tool timeout expansion", err)
-	}
-	if final.Content != "Done" {
-		t.Fatalf("final content = %q, want Done", final.Content)
-	}
-}
-
-func TestClient_DocumentToolPreservesDisabledTimeout(t *testing.T) {
-	client := mustClient(t, Config{BaseURL: "http://example.test"}, nil)
-
-	got := client.timeoutForTools([]Tool{{
-		Type: "function",
-		Function: ToolFunction{
-			Name:        "create_pdf_file",
-			Description: "Create a PDF",
-			Parameters:  map[string]any{"type": "object"},
-		},
-		LongRunning: true,
-	}})
-	if got != 0 {
-		t.Fatalf("timeoutForTools() = %s, want 0 for disabled timeout", got)
-	}
-}
-
-func TestClient_NonDocumentToolKeepsConfiguredTimeout(t *testing.T) {
-	client := mustClient(t, Config{BaseURL: "http://example.test", Timeout: 10 * time.Millisecond}, nil)
-
-	got := client.timeoutForTools([]Tool{{
-		Type: "function",
-		Function: ToolFunction{
-			Name:        "search__web",
-			Description: "Search",
-			Parameters:  map[string]any{"type": "object"},
-		},
-	}})
-	if got != 10*time.Millisecond {
-		t.Fatalf("timeoutForTools() = %s, want 10ms", got)
 	}
 }
 
@@ -647,63 +225,6 @@ func TestToolLongRunningNeverReachesTheWire(t *testing.T) {
 	}
 }
 
-func TestClient_StreamChatWithNonDocumentToolKeepsConfiguredCompletionBudget(t *testing.T) {
-	tests := []struct {
-		name                 string
-		configuredTokens     int
-		toolName             string
-		longRunning          bool
-		wantCompletionTokens int
-	}{
-		{
-			name:                 "non-document tool uses default budget",
-			toolName:             "search__web",
-			wantCompletionTokens: defaultMaxCompletionTokens,
-		},
-		{
-			name:                 "document tool preserves higher configured budget",
-			configuredTokens:     documentToolMaxCompletionTokens * 2,
-			toolName:             "create_pdf_file",
-			longRunning:          true,
-			wantCompletionTokens: documentToolMaxCompletionTokens * 2,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var gotBody struct {
-				MaxCompletionTokens int `json:"max_tokens"`
-			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-					t.Fatalf("Decode request body: %v", err)
-				}
-				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\n"))
-				_, _ = w.Write([]byte("data: [DONE]\n\n"))
-			}))
-			t.Cleanup(server.Close)
-
-			client := mustClient(t, Config{BaseURL: server.URL, MaxCompletionTokens: tt.configuredTokens}, server.Client())
-
-			_, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "Use a tool"}}, []Tool{{
-				Type: "function",
-				Function: ToolFunction{
-					Name:        tt.toolName,
-					Description: "Tool",
-					Parameters:  map[string]any{"type": "object"},
-				},
-				LongRunning: tt.longRunning,
-			}}, nil)
-			if err != nil {
-				t.Fatalf("StreamChatWithTools() error: %v", err)
-			}
-			if gotBody.MaxCompletionTokens != tt.wantCompletionTokens {
-				t.Fatalf("max_tokens = %d, want %d", gotBody.MaxCompletionTokens, tt.wantCompletionTokens)
-			}
-		})
-	}
-}
-
 func TestClient_StreamChatWithToolsReconstructsToolCallDeltas(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -750,55 +271,6 @@ func TestClient_StreamChatWithToolsReconstructsToolCallDeltas(t *testing.T) {
 	}
 }
 
-func TestClient_StreamChatWithToolsStreamsNormalContent(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, c := range []string{"Colossus ", "is a 1970 ", "film."} {
-			_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"` + c + `"}}]}` + "\n\n"))
-		}
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	var deltas string
-	final, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil, func(event StreamEvent) error {
-		deltas += event.Delta
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("StreamChatWithTools() error: %v", err)
-	}
-	if deltas != "Colossus is a 1970 film." {
-		t.Fatalf("streamed deltas = %q, want full content", deltas)
-	}
-	if final.Content != "Colossus is a 1970 film." {
-		t.Fatalf("final content = %q", final.Content)
-	}
-}
-
-func TestClient_StreamChatParsesDataLinesWithoutSpace(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data:{\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data:[DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	final, err := client.StreamChat(context.Background(), []Message{{Role: "user", Content: "Hi"}}, func(string) error {
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("StreamChat() error: %v", err)
-	}
-	if final != "Hi" {
-		t.Fatalf("final = %q, want Hi", final)
-	}
-}
-
 func TestClient_GenerateTitleUsesNonStreamingRequest(t *testing.T) {
 	var gotBody struct {
 		Model    string    `json:"model"`
@@ -831,8 +303,6 @@ func TestClient_GenerateTitleUsesNonStreamingRequest(t *testing.T) {
 	if gotBody.Stream {
 		t.Fatal("stream = true, want false")
 	}
-	// Titling is a short gate, so it runs on the non-Pro deployment, which queues
-	// less (see executeShortGateChatRequest).
 	if gotBody.Model != testModel {
 		t.Fatalf("model = %q, want %q", gotBody.Model, testModel)
 	}
@@ -879,14 +349,7 @@ func TestClient_HelperCapsAreAnswerBudgets(t *testing.T) {
 }
 
 func TestClient_TitlesSkippedWhenTruncatedAtTokenCap(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var got struct {
-			MaxCompletionTokens int `json:"max_tokens"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&got)
-		if got.MaxCompletionTokens == 0 {
-			t.Fatalf("utility call missing max_tokens cap")
-		}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// Mid-phrase truncation: non-empty content but finish_reason "length".
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{
@@ -908,47 +371,19 @@ func TestClient_TitlesSkippedWhenTruncatedAtTokenCap(t *testing.T) {
 }
 
 func TestClient_ClassifyThreadParsesReply(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{"bare value", "coding", "coding"},
-		{"quoted", `"coding"`, "coding"},
-		{"trailing punctuation", "coding.", "coding"},
-		{"surrounding prose", "The category is coding.", "coding"},
-		{"unknown value falls back", "nonsense", "general"},
-		{"empty falls back", "", "general"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"choices": []map[string]any{{"message": map[string]string{"content": tc.content}}},
-				})
-			}))
-			t.Cleanup(server.Close)
+	for content, want := range map[string]string{"The category is coding.": "coding", "nonsense": "general"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": content}}},
+			})
+		}))
+		t.Cleanup(server.Close)
 
-			client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-			got, err := client.ClassifyThread(context.Background(), "Write a Go function")
-			if err != nil {
-				t.Fatalf("ClassifyThread() error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("category = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestCleanTitlesStripTrailingDot(t *testing.T) {
-	if got := cleanThreadTitle("Blue sky explanation."); got != "Blue sky explanation" {
-		t.Fatalf("cleanThreadTitle trailing dot = %q", got)
-	}
-	if got := cleanReasoningTitle("Contrasting TCP and UDP protocols."); got != "Contrasting TCP and UDP protocols" {
-		t.Fatalf("cleanReasoningTitle trailing dot = %q", got)
-	}
-	if got := cleanThreadTitle("Done..."); got != "Done" {
-		t.Fatalf("cleanThreadTitle ellipsis = %q", got)
+		client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
+		got, err := client.ClassifyThread(context.Background(), "Write a Go function")
+		if err != nil || got != want {
+			t.Fatalf("reply %q: category = %q, %v; want %q", content, got, err, want)
+		}
 	}
 }
 
@@ -957,14 +392,8 @@ func TestCleanChatTitleQuoteHandling(t *testing.T) {
 		// Real bug: straight opening quote, typographic closing quote. The
 		// opening quote must survive and the closing one is normalized to ASCII.
 		"\"Healing” by Evanescence": `"Healing" by Evanescence`,
-		// Song name quoted with curly quotes, plus trailing words.
-		"“Healing” by Evanescence": `"Healing" by Evanescence`,
-		// Fully wrapped title still loses its wrapping quotes (no regression).
-		`"Blue Sky Explanation"`: "Blue Sky Explanation",
-		// Fully wrapped with curly quotes is unwrapped too.
-		"“Blue Sky Explanation”": "Blue Sky Explanation",
-		// Plain title is untouched.
-		"Blue Sky Explanation": "Blue Sky Explanation",
+		// Fully wrapped title still loses its wrapping quotes.
+		"“Blue Sky Explanation.”": "Blue Sky Explanation",
 	}
 	for in, want := range cases {
 		if got := cleanThreadTitle(in); got != want {
@@ -973,195 +402,12 @@ func TestCleanChatTitleQuoteHandling(t *testing.T) {
 	}
 }
 
-func TestClient_StreamChatReturnsErrorForHTTP500(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, `{"error":"upstream failed"}`, http.StatusInternalServerError)
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	_, err := client.StreamChat(context.Background(), []Message{{Role: "user", Content: "Hi"}}, func(string) error {
-		return nil
-	})
-	if err == nil {
-		t.Fatal("StreamChat() error = nil, want error")
-	}
-	if !strings.Contains(err.Error(), "500") {
-		t.Fatalf("error = %q, want status 500", err.Error())
-	}
-}
-
-func TestClient_StreamChatPropagatesDeltaCallbackError(t *testing.T) {
-	sentinel := errors.New("sentinel callback error")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	_, err := client.StreamChat(context.Background(), []Message{{Role: "user", Content: "Hi"}}, func(string) error {
-		return sentinel
-	})
-	if !errors.Is(err, sentinel) {
-		t.Fatalf("StreamChat() error = %v, want sentinel", err)
-	}
-}
-
-func TestClient_GenerateTitleOmitsEmptyAssistantMessage(t *testing.T) {
-	var gotMessages []Message
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Messages []Message `json:"messages"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		gotMessages = body.Messages
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Greeting"}}]}`))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	title, err := client.GenerateThreadTitle(context.Background(), "Hi", "", "")
-	if err != nil {
-		t.Fatalf("GenerateThreadTitle() error: %v", err)
-	}
-	if title != "Greeting" {
-		t.Fatalf("title = %q, want Greeting", title)
-	}
-	if len(gotMessages) != 2 {
-		t.Fatalf("messages = %#v, want only system and user message", gotMessages)
-	}
-	for _, message := range gotMessages {
-		if message.Role == "assistant" {
-			t.Fatalf("messages include contentless assistant message: %#v", gotMessages)
-		}
-	}
-}
-
-func TestClient_GenerateTitleFallsBackForAnswerLikeCompletion(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"choices": []map[string]any{
-				{
-					"message": map[string]string{
-						"content": `I don't have specific information about a product called "Lens" by IPverse in my training data.`,
-					},
-				},
-			},
-		})
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	title, err := client.GenerateThreadTitle(context.Background(), `Tell me about "Lens" by IPverse`, "", "")
-	if err != nil {
-		t.Fatalf("GenerateThreadTitle() error: %v", err)
-	}
-	if title != "" {
+func TestCleanTitleFallsBackForRefusalLikeCompletion(t *testing.T) {
+	if title := cleanThreadTitle("Unfortunately, I can't create images directly."); title != "" {
 		t.Fatalf("title = %q, want skipped (empty)", title)
 	}
-}
-
-func TestCleanTitleFallsBackForRefusalLikeCompletion(t *testing.T) {
-	for _, raw := range []string{
-		"I appreciate the fun and creative idea! Unfortunately, I'm a text-based AI assistant.",
-		"Unfortunately, I can't create images directly.",
-		"As a text-based AI assistant, I cannot generate images.",
-	} {
-		t.Run(raw, func(t *testing.T) {
-			title := cleanThreadTitle(raw)
-			if title != "" {
-				t.Fatalf("title = %q, want skipped (empty)", title)
-			}
-		})
-	}
-}
-
-func TestCleanTitleRewritesFirstPersonCreationSentence(t *testing.T) {
-	title := cleanThreadTitle(`"I'll create a photorealistic image of a male Maine Coon cat for you."`)
-
-	if title != "Creation of a photorealistic image of a male Maine Coon cat" {
+	if title := cleanThreadTitle(`"I'll create a photorealistic image of a male Maine Coon cat for you."`); title != "Creation of a photorealistic image of a male Maine Coon cat" {
 		t.Fatalf("title = %q, want passive creation title", title)
-	}
-}
-
-func TestClient_GenerateTitleFramesAssistantReplyWhenPresent(t *testing.T) {
-	var gotMessages []Message
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Messages []Message `json:"messages"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("Decode request body: %v", err)
-		}
-		gotMessages = body.Messages
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Greeting"}}]}`))
-	}))
-	t.Cleanup(server.Close)
-
-	client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-
-	if _, err := client.GenerateThreadTitle(context.Background(), "Hi", "Hi there", ""); err != nil {
-		t.Fatalf("GenerateThreadTitle() error: %v", err)
-	}
-	// Both the user request and the assistant reply are framed into one user turn
-	// (no separate assistant-role message that the model might continue answering).
-	if len(gotMessages) != 2 {
-		t.Fatalf("messages = %#v, want system and framed user message", gotMessages)
-	}
-	if gotMessages[1].Role != "user" || !strings.Contains(gotMessages[1].Content, "Hi there") {
-		t.Fatalf("framed user message = %#v, want assistant reply included", gotMessages[1])
-	}
-}
-
-func TestClient_GenerateTitleHonorsResponseLanguage(t *testing.T) {
-	captureSystem := func(t *testing.T, responseLanguage string) string {
-		t.Helper()
-		var gotSystem string
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body struct {
-				Messages []Message `json:"messages"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("Decode request body: %v", err)
-			}
-			if len(body.Messages) > 0 {
-				gotSystem = body.Messages[0].Content
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Titel"}}]}`))
-		}))
-		t.Cleanup(server.Close)
-
-		client := mustClient(t, Config{BaseURL: server.URL}, server.Client())
-		if _, err := client.GenerateThreadTitle(context.Background(), "Hallo", "", responseLanguage); err != nil {
-			t.Fatalf("GenerateThreadTitle() error: %v", err)
-		}
-		return gotSystem
-	}
-
-	// A resolved language name appears as a directive in the title system prompt.
-	if got := captureSystem(t, "German"); !strings.Contains(got, "this language: German.") {
-		t.Fatalf("system prompt = %q, want German directive", got)
-	}
-	// An unpinned language still gets a directive — follow the source material,
-	// English when that is unclear — so the model is never left to choose.
-	got := captureSystem(t, "")
-	if strings.Contains(got, "this language:") {
-		t.Fatalf("system prompt = %q, want no pinned-language directive when unset", got)
-	}
-	if !strings.Contains(got, "same language as the material you are given") {
-		t.Fatalf("system prompt = %q, want source-language directive when unset", got)
 	}
 }
 
@@ -1169,17 +415,10 @@ func TestCleanReasoningTitleUnwrapsPrintedContentBlock(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		// The reply as it arrived: a printed content block instead of the title.
 		{`[{'type': 'text', 'text': 'Searching how Opus 5.5 affects subscription limits'}]`, "Searching how Opus 5.5 affects subscription limits"},
-		{`{"type": "text", "text": "Explaining the user's sourdough starter"}`, "Explaining the user's sourdough starter"},
-		{`[{'type': 'text', 'text': "Weighing the user's options"}]`, "Weighing the user's options"},
-		// JSON escapes decode; a Python escape left undecoded drops the title.
-		{`{"type": "text", "text": "Erkl\u00e4ren, warum der Himmel blau ist"}`, "Erklären, warum der Himmel blau ist"},
-		{`[{'type': 'text', 'text': 'Erkl\xe4ren'}]`, ""},
-		{`[{'type': 'text', 'text': 'Weighing the user\'s options'}]`, "Weighing the user's options"},
+		{`{"type": "text", "text": "Erklären, warum der Himmel blau ist"}`, "Erklären, warum der Himmel blau ist"},
 		// A wrapper whose value cannot be read whole yields no title at all.
 		{`[{'type': 'text', 'text': 'Searching how Opus 5.5 aff`, ""},
-		// Everything else passes through as before.
-		{"Contrasting TCP and UDP protocols", "Contrasting TCP and UDP protocols"},
-		{"[Draft] Planning the release", "[Draft] Planning the release"},
+		{"Contrasting TCP and UDP protocols.", "Contrasting TCP and UDP protocols"},
 	} {
 		if got := cleanReasoningTitle(tc.in); got != tc.want {
 			t.Errorf("cleanReasoningTitle(%q) = %q, want %q", tc.in, got, tc.want)

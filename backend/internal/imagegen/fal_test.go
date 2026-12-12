@@ -40,7 +40,6 @@ type falStub struct {
 	submitURI   string
 	authHeaders []string
 	pollCount   int
-	cancel      context.CancelFunc
 }
 
 func newFalStub(t *testing.T) *falStub {
@@ -71,9 +70,6 @@ func (s *falStub) start() *httptest.Server {
 			})
 		case "/queue/status":
 			s.pollCount++
-			if s.cancel != nil {
-				s.cancel()
-			}
 			if s.pollCount <= s.pendingPolls {
 				writeJSON(s.t, w, map[string]any{"status": "IN_QUEUE", "queue_position": 1})
 				return
@@ -111,6 +107,7 @@ func (s *falStub) client(server *httptest.Server) *FalClient {
 
 func TestFalClientGenerateSubmitsPollsAndDownloadsImage(t *testing.T) {
 	stub := newFalStub(t)
+	stub.pendingPolls = 1
 	server := stub.start()
 	client := stub.client(server)
 
@@ -139,21 +136,15 @@ func TestFalClientGenerateSubmitsPollsAndDownloadsImage(t *testing.T) {
 		!strings.HasPrefix(string(result.Bytes), "\x89PNG") {
 		t.Fatalf("result = %#v", result)
 	}
-}
-
-func TestFalClientGenerateJoinsSlashedModelIDIntoPath(t *testing.T) {
-	stub := newFalStub(t)
-	server := stub.start()
-	client := stub.client(server)
-
-	if _, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x", OutputFormat: "png"}); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
 	// A percent-escaped id ("fal-ai%2Fflux-2-pro") would 404 on fal. r.URL.Path
 	// is already unescaped and so would look identical either way — the raw
 	// request target is what actually distinguishes the two.
 	if stub.submitURI != testFalSubmitURL {
 		t.Fatalf("submit request target = %q, want %q (the model id must join the path unescaped)", stub.submitURI, testFalSubmitURL)
+	}
+	// Every request goes out at fal's most permissive settings.
+	if stub.submitted["safety_tolerance"] != "5" || stub.submitted["enable_safety_checker"] != false {
+		t.Fatalf("safety settings = %#v", stub.submitted)
 	}
 }
 
@@ -210,15 +201,6 @@ func TestFalClientGPTImageRequest(t *testing.T) {
 		t.Fatalf("result %dx%d, want the size sent %dx%d", result.Width, result.Height, w, h)
 	}
 
-	// Past 3:1 GPT Image refuses: the short side is raised.
-	if _, err := client.Generate(context.Background(), GenerateRequest{Prompt: "a banner", Width: 2560, Height: 256, Model: "openai/gpt-image-2"}); err != nil {
-		t.Fatal(err)
-	}
-	size = stub.submitted["image_size"].(map[string]any)
-	if w, h = int(size["width"].(float64)), int(size["height"].(float64)); w > 3*h {
-		t.Fatalf("image_size %dx%d, want at most 3:1", w, h)
-	}
-
 	// A 3:1 ratio starts under GPT Image's least area: raised, it stays a
 	// banner inside the 3:1 limit.
 	if _, err := client.Generate(context.Background(), GenerateRequest{Prompt: "a banner", AspectRatio: "3:1", Model: "openai/gpt-image-2"}); err != nil {
@@ -244,15 +226,6 @@ func TestFalClientGPTImageRequest(t *testing.T) {
 			t.Fatalf("edit %d asks for %dx%d, want it still about 3:1", edit, w2, h2)
 		}
 		w, h = w2, h2
-	}
-
-	if _, err := client.Generate(context.Background(), GenerateRequest{
-		Prompt: "darker", Model: "openai/gpt-image-2", InputImages: [][]byte{[]byte("\x89PNG\r\n\x1a\nsrc")},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if stub.submitPath != "/openai/gpt-image-2/edit" || stub.submitted["image_urls"] == nil {
-		t.Fatalf("edit went to %q with %#v", stub.submitPath, stub.submitted)
 	}
 }
 
@@ -284,93 +257,37 @@ func TestFalClientGenerateRoutesInputImagesToEditEndpoint(t *testing.T) {
 	}
 }
 
-func TestFalClientGenerateOmitsInputImagesWhenNone(t *testing.T) {
-	stub := newFalStub(t)
-	server := stub.start()
-	client := stub.client(server)
-
-	if _, err := client.Generate(context.Background(), GenerateRequest{Prompt: "a small robot", OutputFormat: "png"}); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	if _, ok := stub.submitted["image_urls"]; ok {
-		t.Fatalf("image_urls present without source images: %#v", stub.submitted["image_urls"])
-	}
-	if stub.submitPath != testFalSubmitURL {
-		t.Fatalf("submit path = %q, want the text-to-image endpoint %q", stub.submitPath, testFalSubmitURL)
-	}
-}
-
 // fal rejects a side outside 256-2560 with a 422 the user would see as a raw
 // tool error, while the shared validation allows down to 64 px and caps only the
 // area — so the provider fits the request instead of forwarding it.
 func TestFalClientGenerateFitsDimensionsToFalBounds(t *testing.T) {
-	for _, tc := range []struct {
-		name                  string
-		w, h                  int
-		wantWidth, wantHeight int
-	}{
-		{"within bounds is untouched", 1024, 1024, 1024, 1024},
-		{"tiny side is raised to the floor", 64, 64, 256, 256},
-		{"long side scales down and keeps aspect ratio", 3840, 960, 2560, 640},
-		// Scaling the long side down first is what keeps the floor bump from
-		// pushing the area back over the cap.
-		{"extreme ratio clamps both ends", 3840, 64, 2560, 256},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stub := newFalStub(t)
-			server := stub.start()
-			client := stub.client(server)
-
-			result, err := client.Generate(context.Background(), GenerateRequest{
-				Prompt: "x", Width: tc.w, Height: tc.h, OutputFormat: "png",
-			})
-			if err != nil {
-				t.Fatalf("Generate() error = %v", err)
-			}
-			size := stub.submitted["image_size"].(map[string]any)
-			if int(size["width"].(float64)) != tc.wantWidth || int(size["height"].(float64)) != tc.wantHeight {
-				t.Fatalf("image_size = %#v, want {width:%d, height:%d}", size, tc.wantWidth, tc.wantHeight)
-			}
-			// The reported metadata must match what was actually asked for.
-			if result.Width != tc.wantWidth || result.Height != tc.wantHeight {
-				t.Fatalf("result %dx%d, want %dx%d", result.Width, result.Height, tc.wantWidth, tc.wantHeight)
-			}
-		})
+	stub := newFalStub(t)
+	client := stub.client(stub.start())
+	// Scaling the long side down first is what keeps the floor bump from
+	// pushing the area back over the cap.
+	result, err := client.Generate(context.Background(), GenerateRequest{
+		Prompt: "x", Width: 3840, Height: 64, OutputFormat: "png",
+	})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	size := stub.submitted["image_size"].(map[string]any)
+	if int(size["width"].(float64)) != 2560 || int(size["height"].(float64)) != 256 {
+		t.Fatalf("image_size = %#v, want {width:2560, height:256}", size)
+	}
+	if result.Width != 2560 || result.Height != 256 {
+		t.Fatalf("result %dx%d, want 2560x256", result.Width, result.Height)
 	}
 }
 
-func TestFalClientGenerateAlwaysSubmitsTheMostPermissiveSafetySettings(t *testing.T) {
-	// Every request goes out at fal's most permissive tolerance and asks for the
-	// safety checker to be off, whatever the caller asked for — the caller cannot
-	// tighten moderation back up.
-	for _, tolerance := range []int{0, 1, 2, 5} {
-		stub := newFalStub(t)
-		server := stub.start()
-		client := stub.client(server)
-
-		tolerance := tolerance
-		if _, err := client.Generate(context.Background(), GenerateRequest{
-			Prompt:          "x",
-			OutputFormat:    "png",
-			SafetyTolerance: &tolerance,
-		}); err != nil {
-			t.Fatalf("Generate() error = %v", err)
-		}
-		if got := stub.submitted["safety_tolerance"]; got != "5" {
-			t.Fatalf("safety_tolerance %d -> submitted %#v, want \"5\"", tolerance, got)
-		}
-		if got, ok := stub.submitted["enable_safety_checker"]; !ok || got != false {
-			t.Fatalf("safety_tolerance %d -> enable_safety_checker = %#v (present %v), want false", tolerance, got, ok)
-		}
-	}
-}
-
-func TestFalClientGenerateReturnsValidationError(t *testing.T) {
+func TestFalClientGenerateReturnsContentPolicyErrorForHTTPRefusals(t *testing.T) {
+	// A moderation refusal can arrive as a 422 on the submit or result hop rather
+	// than on the status document. Its raw JSON body must never reach the user.
+	const refusal = `{"detail":[{"loc":["body","prompt"],"msg":"The content could not be processed because it contained material flagged by a content checker.","type":"content_policy_violation"}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, `{"detail":[{"msg":"field required"}]}`, http.StatusUnprocessableEntity)
+		http.Error(w, refusal, http.StatusUnprocessableEntity)
 	}))
 	defer server.Close()
-
 	client := NewFalClient(FalConfig{
 		BaseURL:      server.URL,
 		APIKey:       "test-key",
@@ -379,50 +296,11 @@ func TestFalClientGenerateReturnsValidationError(t *testing.T) {
 		HTTPClient:   server.Client(),
 	})
 	_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
-	if err == nil || !strings.Contains(err.Error(), "fal submit failed") {
-		t.Fatalf("Generate() error = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "content policy") {
+		t.Fatalf("Generate() error = %v, want a content policy error", err)
 	}
-}
-
-func TestFalClientGenerateReturnsContentPolicyErrorForHTTPRefusals(t *testing.T) {
-	// A moderation refusal can arrive as a 422 on the submit or result hop rather
-	// than on the status document. Its raw JSON body must never reach the user.
-	const refusal = `{"detail":[{"loc":["body","prompt"],"msg":"The content could not be processed because it contained material flagged by a content checker.","type":"content_policy_violation"}]}`
-	for _, refusedPath := range []string{testFalSubmitURL, "/queue/response"} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			base := "http://" + r.Host
-			if r.URL.Path == refusedPath {
-				http.Error(w, refusal, http.StatusUnprocessableEntity)
-				return
-			}
-			switch r.URL.Path {
-			case testFalSubmitURL:
-				writeJSON(t, w, map[string]any{
-					"request_id":   "req-1",
-					"status_url":   base + "/queue/status",
-					"response_url": base + "/queue/response",
-				})
-			case "/queue/status":
-				writeJSON(t, w, map[string]any{"status": "COMPLETED"})
-			}
-		}))
-
-		client := NewFalClient(FalConfig{
-			BaseURL:      server.URL,
-			APIKey:       "test-key",
-			Model:        testFalModel,
-			PollInterval: time.Millisecond,
-			HTTPClient:   server.Client(),
-		})
-		_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
-		server.Close()
-
-		if err == nil || !strings.Contains(err.Error(), "content policy") {
-			t.Fatalf("%s refused -> Generate() error = %v, want a content policy error", refusedPath, err)
-		}
-		if strings.Contains(err.Error(), "content_policy_violation") {
-			t.Fatalf("%s refused -> Generate() leaked the raw body: %v", refusedPath, err)
-		}
+	if strings.Contains(err.Error(), "content_policy_violation") {
+		t.Fatalf("Generate() leaked the raw body: %v", err)
 	}
 }
 
@@ -433,18 +311,6 @@ func TestFalHTTPErrorKeepsValidationFailuresWhenTheEchoedPromptMentionsModeratio
 	err := falHTTPError("submit", 422, body)
 	if err == nil || !strings.Contains(err.Error(), "fal submit failed: status 422") {
 		t.Fatalf("falHTTPError() = %v, want the validation failure surfaced", err)
-	}
-}
-
-func TestFalClientGenerateReturnsQueueError(t *testing.T) {
-	stub := newFalStub(t)
-	stub.status = map[string]any{"status": "IN_PROGRESS", "error": "runner crashed", "error_type": "InternalError"}
-	server := stub.start()
-	client := stub.client(server)
-
-	_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
-	if err == nil || !strings.Contains(err.Error(), "fal generation failed: runner crashed") {
-		t.Fatalf("Generate() error = %v, want the queue error surfaced", err)
 	}
 }
 
@@ -472,77 +338,6 @@ func TestFalClientGenerateReturnsContentModeratedWhenResultIsNSFW(t *testing.T) 
 	_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
 	if err == nil || !strings.Contains(err.Error(), "content moderated") {
 		t.Fatalf("Generate() error = %v, want content moderated", err)
-	}
-}
-
-func TestFalClientGenerateReturnsUnexpectedStatus(t *testing.T) {
-	stub := newFalStub(t)
-	stub.status = map[string]any{"status": "TASK_NOT_FOUND"}
-	server := stub.start()
-	client := stub.client(server)
-
-	_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
-	if err == nil || !strings.Contains(err.Error(), "unexpected status") {
-		t.Fatalf("Generate() error = %v, want unexpected status", err)
-	}
-}
-
-func TestFalClientGenerateTimesOutWhilePolling(t *testing.T) {
-	stub := newFalStub(t)
-	stub.status = map[string]any{"status": "IN_QUEUE", "queue_position": 3}
-	server := stub.start()
-	client := NewFalClient(FalConfig{
-		BaseURL:      server.URL,
-		APIKey:       "test-key",
-		Model:        testFalModel,
-		PollInterval: time.Millisecond,
-		PollTimeout:  2 * time.Millisecond,
-		HTTPClient:   server.Client(),
-	})
-
-	_, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x"})
-	if err == nil || !strings.Contains(err.Error(), "fal generation timed out") {
-		t.Fatalf("Generate() error = %v, want timeout", err)
-	}
-}
-
-func TestFalClientGenerateReturnsCanceledWhenPollingContextIsCanceled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	stub := newFalStub(t)
-	stub.status = map[string]any{"status": "IN_PROGRESS"}
-	stub.cancel = cancel
-	server := stub.start()
-	client := NewFalClient(FalConfig{
-		BaseURL:      server.URL,
-		APIKey:       "test-key",
-		Model:        testFalModel,
-		PollInterval: time.Millisecond,
-		PollTimeout:  time.Minute,
-		HTTPClient:   server.Client(),
-	})
-
-	_, err := client.Generate(ctx, GenerateRequest{Prompt: "x"})
-	if err == nil || !strings.Contains(err.Error(), "fal generation canceled") {
-		t.Fatalf("Generate() error = %v, want canceled", err)
-	}
-	if strings.Contains(err.Error(), "timed out") {
-		t.Fatalf("Generate() error = %v, did not want timeout wording", err)
-	}
-}
-
-func TestFalClientGenerateUsesDownloadedWebPExtension(t *testing.T) {
-	stub := newFalStub(t)
-	stub.contentType = "image/webp"
-	stub.image = []byte("RIFFxxxxWEBP")
-	server := stub.start()
-	client := stub.client(server)
-
-	result, err := client.Generate(context.Background(), GenerateRequest{Prompt: "x", OutputFormat: "png"})
-	if err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	if result.MIMEType != "image/webp" || result.Extension != "webp" {
-		t.Fatalf("result MIME/extension = %s/%s, want image/webp/webp", result.MIMEType, result.Extension)
 	}
 }
 

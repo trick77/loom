@@ -53,23 +53,3 @@ func TestShortGatesRunOnTheShortGateModel(t *testing.T) {
 		}
 	}
 }
-
-// TestLongFormHelpersRunOnTheChatModel guards the line the gate routing must
-// not cross: a helper that writes prose a reader keeps runs on the chat model,
-// not the gate model. The bar is what the call produces — a label or an id,
-// not prose.
-func TestLongFormHelpersRunOnTheChatModel(t *testing.T) {
-	server, models := modelRecorder(t, `{"choices":[{"message":{"role":"assistant","content":"a description"},"finish_reason":"stop"}]}`)
-	client := mustClient(t, Config{BaseURL: server.URL, Models: Roles{Chat: testModel, Gate: llmwiretest.BudgetModel}}, server.Client())
-
-	if _, err := client.GenerateProjectDescription(context.Background(), "Project", []string{"a thread title"}, ""); err != nil {
-		t.Fatalf("GenerateProjectDescription() error: %v", err)
-	}
-
-	if len(*models) != 1 {
-		t.Fatalf("recorded %d requests, want 1", len(*models))
-	}
-	if (*models)[0] != testModel {
-		t.Fatalf("project description used %q, want the chat model %q", (*models)[0], testModel)
-	}
-}

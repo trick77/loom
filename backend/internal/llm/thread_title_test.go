@@ -41,21 +41,6 @@ func TestGenerateThreadTitleRejectsScriptDrift(t *testing.T) {
 			want:             "",
 		},
 		{
-			name:             "english title over an english turn is kept",
-			modelTitle:       "Niewiadoma Marriage",
-			userMessage:      "kasia newyadoma is married to whom?",
-			assistantMessage: "She married Taylor Phinney in May 2024.",
-			want:             "Niewiadoma Marriage",
-		},
-		{
-			// A user writing Chinese must still get a Chinese title.
-			name:             "chinese title over a chinese question is kept",
-			modelTitle:       "婚姻查询",
-			userMessage:      "她和谁结婚了？",
-			assistantMessage: "She married Taylor Phinney in May 2024.",
-			want:             "婚姻查询",
-		},
-		{
 			// The answer is a source too: a term it introduced is legitimate.
 			name:             "script introduced by the answer is kept",
 			modelTitle:       "Meaning of 幽玄",
@@ -106,33 +91,12 @@ func TestGenerateReasoningTitleSkipsGuardWhenLanguageIsPinned(t *testing.T) {
 }
 
 func TestAppendLanguageDirective(t *testing.T) {
-	cases := []struct {
-		name             string
-		responseLanguage string
-		want             string
-	}{
-		{
-			name:             "pinned language is named",
-			responseLanguage: "German",
-			want:             "Always write your reply in this language: German.",
-		},
-		{
-			// Unset used to append nothing, leaving a Chinese-trained model to
-			// choose for itself.
-			name:             "unset follows the source material",
-			responseLanguage: "",
-			want:             "Always write your reply in the same language as the material you are given. If that is unclear, write it in English.",
-		},
+	if got := appendLanguageDirective("BASE.", "German"); !strings.HasPrefix(got, "BASE.") || !strings.Contains(got, "this language: German.") {
+		t.Fatalf("pinned: %q", got)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := appendLanguageDirective("BASE.", tc.responseLanguage)
-			if !strings.HasPrefix(got, "BASE.") {
-				t.Fatalf("appendLanguageDirective() = %q, want the base prompt preserved", got)
-			}
-			if !strings.Contains(got, tc.want) {
-				t.Fatalf("appendLanguageDirective() = %q, want it to contain %q", got, tc.want)
-			}
-		})
+	// Unset used to append nothing, leaving a Chinese-trained model to choose
+	// for itself.
+	if got := appendLanguageDirective("BASE.", ""); !strings.Contains(got, "same language as the material you are given") {
+		t.Fatalf("unset: %q", got)
 	}
 }

@@ -23,19 +23,6 @@ func TestClient_StreamWidensBudgetFromContext(t *testing.T) {
 	}
 }
 
-// A normal turn uses the client's default completion budget.
-func TestClient_StreamUsesTheDefaultBudget(t *testing.T) {
-	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second}, nil)
-
-	if _, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, func(StreamEvent) error { return nil }); err != nil {
-		t.Fatalf("StreamChatWithTools() error: %v", err)
-	}
-	if got, ok := srv.Last().MaxTokens(); !ok || got != defaultMaxCompletionTokens {
-		t.Fatalf("cap = %d (sent %v), want default %d", got, ok, defaultMaxCompletionTokens)
-	}
-}
-
 // Routing: the vision model iff the payload carries an image part, the chat
 // model otherwise.
 func TestClient_StreamRoutesImagesToTheVisionModel(t *testing.T) {

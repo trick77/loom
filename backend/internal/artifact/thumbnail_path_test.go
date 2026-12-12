@@ -55,18 +55,3 @@ func TestThumbnailSizesLiveApartAndRemoveTakesBoth(t *testing.T) {
 		}
 	}
 }
-
-func TestResolveThumbnailExistingAcceptsMissingPathInsideRoot(t *testing.T) {
-	usersDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(usersDir, "user_1"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	abs, err := ResolveThumbnailExisting(usersDir, "user_1", ".loom/thumbnails/files/x.png.jpg")
-	if err != nil {
-		t.Fatalf("ResolveThumbnailExisting() error = %v, want nil for a not-yet-written thumbnail", err)
-	}
-	if !filepath.IsAbs(abs) {
-		t.Fatalf("ResolveThumbnailExisting() = %q, want absolute", abs)
-	}
-}

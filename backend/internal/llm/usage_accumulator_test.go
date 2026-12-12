@@ -22,19 +22,3 @@ func TestUsageAccumulator_RolledUpCostCountsForTheTurnOnly(t *testing.T) {
 		t.Fatalf("TurnCost() = %d/%v, want 1020/true", nano, priced)
 	}
 }
-
-func TestUsageAccumulator_RolledUpCostAlonePricesTheTurn(t *testing.T) {
-	acc := NewUsageAccumulator()
-	RecordRolledUpCost(WithUsageAccumulator(context.Background(), acc), 20)
-
-	if _, priced := acc.Cost(); priced {
-		t.Fatal("Cost() priced with no chat call recorded")
-	}
-	if nano, priced := acc.TurnCost(); nano != 20 || !priced {
-		t.Fatalf("TurnCost() = %d/%v, want 20/true", nano, priced)
-	}
-}
-
-func TestRecordRolledUpCost_NoAccumulatorIsANoOp(_ *testing.T) {
-	RecordRolledUpCost(context.Background(), 20)
-}

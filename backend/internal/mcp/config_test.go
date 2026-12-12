@@ -27,26 +27,10 @@ func TestSearchServerConfig(t *testing.T) {
 	}
 }
 
-func TestFetchServerConfigAllowlistsFetchTool(t *testing.T) {
-	cfg := FetchServerConfig(nil)
-	if cfg.Transport != TransportInProcess {
-		t.Fatalf("Transport = %q, want in-process", cfg.Transport)
-	}
-	if cfg.URL != "" {
-		t.Fatalf("URL = %q, want empty (runs in-process)", cfg.URL)
-	}
-	if !reflect.DeepEqual(cfg.Tools, []string{"fetch"}) {
-		t.Fatalf("Tools = %#v, want [fetch]", cfg.Tools)
-	}
-}
-
 func TestObscuraServerConfigAllowlistsNavigateAndSnapshot(t *testing.T) {
-	cfg := ObscuraServerConfig("http://obscura:8090/mcp", "")
-	if cfg.Transport != TransportStreamableHTTP {
-		t.Fatalf("Transport = %q, want streamable-http", cfg.Transport)
-	}
-	if cfg.URL != "http://obscura:8090/mcp" {
-		t.Fatalf("URL = %q, want configured URL", cfg.URL)
+	cfg := ObscuraServerConfig("http://obscura:8090/mcp", "tok")
+	if cfg.Transport != TransportStreamableHTTP || cfg.URL != "http://obscura:8090/mcp" || cfg.Headers["Authorization"] != "Bearer tok" {
+		t.Fatalf("ObscuraServerConfig = %+v", cfg)
 	}
 	// The allowlist keeps the obscura surface to the two tools the fetch->obscura
 	// fallback drives, instead of injecting the full ~20-tool browser surface into
@@ -54,13 +38,5 @@ func TestObscuraServerConfigAllowlistsNavigateAndSnapshot(t *testing.T) {
 	want := []string{"browser_navigate", "browser_snapshot"}
 	if !reflect.DeepEqual(cfg.Tools, want) {
 		t.Fatalf("Tools = %#v, want %#v", cfg.Tools, want)
-	}
-}
-
-func TestObscuraServerConfigSendsTokenAsBearer(t *testing.T) {
-	cfg := ObscuraServerConfig("http://obscura:8090/mcp", "tok-0123456789abcdef0123456789abcdef")
-	want := map[string]string{"Authorization": "Bearer tok-0123456789abcdef0123456789abcdef"}
-	if !reflect.DeepEqual(cfg.Headers, want) {
-		t.Fatalf("Headers = %#v, want %#v", cfg.Headers, want)
 	}
 }

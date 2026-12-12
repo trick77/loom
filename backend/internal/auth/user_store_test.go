@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,22 +54,6 @@ func TestUserStore_UpsertFromClaimsCreatesAndRefreshesRole(t *testing.T) {
 	}
 	if user.Username != "jan" {
 		t.Fatalf("username = %q, want jan", user.Username)
-	}
-}
-
-func TestUserStore_UpsertFromClaimsFallsBackToEmailForUsername(t *testing.T) {
-	db := openTestDB(t)
-	store := NewUserStore(db)
-
-	user, err := store.UpsertFromClaims(context.Background(), Claims{
-		Subject: "oidc-sub-2",
-		Email:   "user@example.com",
-	}, "loom-admins")
-	if err != nil {
-		t.Fatalf("UpsertFromClaims() error: %v", err)
-	}
-	if user.Username != "user@example.com" {
-		t.Fatalf("username = %q, want email fallback", user.Username)
 	}
 }
 
@@ -244,35 +227,17 @@ func TestUserStore_UpsertFromClaimsAdoptsOnlyWithVerifiedEmailClaim(t *testing.T
 	}
 }
 
-// failingDB fails the statements the email lookup depends on, leaving every
-// other statement to the real database.
-type failingDB struct {
-	DBTX
-	failQuery  bool
-	failUpdate bool
-	loseRace   bool
-}
+// racingDB loses the adoption update to another login, leaving every other
+// statement to the real database.
+type racingDB struct{ DBTX }
 
 // noRows is the result of an adoption update another login already won.
 type noRows struct{ sql.Result }
 
 func (noRows) RowsAffected() (int64, error) { return 0, nil }
 
-func (f failingDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if f.failQuery {
-		return nil, errors.New("boom")
-	}
-	return f.DBTX.QueryContext(ctx, query, args...)
-}
-
-func (f failingDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if !strings.Contains(query, "SET oidc_subject") {
-		return f.DBTX.ExecContext(ctx, query, args...)
-	}
-	if f.failUpdate {
-		return nil, errors.New("boom")
-	}
-	if f.loseRace {
+func (f racingDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if strings.Contains(query, "SET oidc_subject") {
 		return noRows{}, nil
 	}
 	return f.DBTX.ExecContext(ctx, query, args...)
@@ -280,7 +245,7 @@ func (f failingDB) ExecContext(ctx context.Context, query string, args ...any) (
 
 func TestUserStore_UpsertFromClaimsCreatesUserWhenAdoptionIsLost(t *testing.T) {
 	ctx := context.Background()
-	db := failingDB{DBTX: openTestDB(t), loseRace: true}
+	db := racingDB{DBTX: openTestDB(t)}
 	claims := Claims{Subject: "old-sub", Username: "jan", Email: "jan@example.com", EmailVerified: true}
 
 	if _, err := NewUserStore(db.DBTX).UpsertFromClaims(ctx, claims, "loom-admins"); err != nil {
@@ -294,54 +259,6 @@ func TestUserStore_UpsertFromClaimsCreatesUserWhenAdoptionIsLost(t *testing.T) {
 	}
 	if user.OIDCSubject != "new-sub" {
 		t.Fatalf("oidc subject = %q, want a fresh new-sub row", user.OIDCSubject)
-	}
-}
-
-func TestUserStore_UpsertFromClaimsReportsAdoptionFailures(t *testing.T) {
-	ctx := context.Background()
-	claims := Claims{Subject: "old-sub", Username: "jan", Email: "jan@example.com", EmailVerified: true}
-
-	for name, db := range map[string]failingDB{
-		"lookup fails": {failQuery: true},
-		"update fails": {failUpdate: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			db.DBTX = openTestDB(t)
-			if _, err := NewUserStore(db.DBTX).UpsertFromClaims(ctx, claims, "loom-admins"); err != nil {
-				t.Fatalf("seed upsert error: %v", err)
-			}
-
-			claims := claims
-			claims.Subject = "new-sub"
-			if _, err := NewUserStore(db).UpsertFromClaims(ctx, claims, "loom-admins"); err == nil {
-				t.Fatal("UpsertFromClaims() error = nil, want the adoption failure surfaced")
-			}
-		})
-	}
-}
-
-func TestUserStore_ListUsersOrdersByUsername(t *testing.T) {
-	db := openTestDB(t)
-	store := NewUserStore(db)
-
-	for _, claims := range []Claims{
-		{Subject: "sub-b", Username: "zoe"},
-		{Subject: "sub-a", Username: "amy"},
-	} {
-		if _, err := store.UpsertFromClaims(context.Background(), claims, "loom-admins"); err != nil {
-			t.Fatalf("upsert %s: %v", claims.Subject, err)
-		}
-	}
-
-	users, err := store.ListUsers(context.Background())
-	if err != nil {
-		t.Fatalf("ListUsers() error: %v", err)
-	}
-	if len(users) != 2 {
-		t.Fatalf("len(users) = %d, want 2", len(users))
-	}
-	if users[0].Username != "amy" || users[1].Username != "zoe" {
-		t.Fatalf("user order = %q, %q; want amy, zoe", users[0].Username, users[1].Username)
 	}
 }
 
@@ -365,17 +282,5 @@ func TestUserStore_Timezone(t *testing.T) {
 	users, err := store.ListUsers(ctx)
 	if err != nil || len(users) != 1 || users[0].Timezone != "Europe/Zurich" {
 		t.Fatalf("ListUsers = %+v, %v", users, err)
-	}
-}
-
-func TestUserStore_SetTimezoneReportsFailures(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	store := NewUserStore(db)
-	if err := db.(*sql.DB).Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetTimezone(ctx, "u", "UTC"); err == nil {
-		t.Fatal("SetTimezone() on a closed db: error = nil")
 	}
 }

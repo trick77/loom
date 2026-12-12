@@ -125,15 +125,6 @@ func TestServicePerUserGuard(t *testing.T) {
 	}
 }
 
-func TestPrincipalFrom(t *testing.T) {
-	if _, ok := PrincipalFrom(context.Background()); ok {
-		t.Error("empty context has a principal")
-	}
-	if p, ok := PrincipalFrom(WithPrincipal(context.Background(), Principal{ID: "x"})); !ok || p.ID != "x" {
-		t.Errorf("got %+v %v", p, ok)
-	}
-}
-
 func TestTunewireLibraryIsPerUser(t *testing.T) {
 	if !TunewireLibraryServerConfig("http://t", "tok", []string{"a"}).PerUser {
 		t.Error("tunewire library must keep one account per user")

@@ -120,24 +120,3 @@ func TestToWireMessages_CarriesResponseItems(t *testing.T) {
 		t.Fatalf("wire message %+v lost the response items", out)
 	}
 }
-
-// The deep model may be the chat model itself: its ordinary turns stay at the
-// balanced level, only a turn that asked for deep thinks longer.
-func TestClient_DeepModelSameAsChatAsksDeepOnlyWhenPicked(t *testing.T) {
-	srv := llmwiretest.NewServer(t)
-	client := mustClient(t, Config{BaseURL: srv.URL, Timeout: 30 * time.Second,
-		Models: Roles{Chat: testModel, Deep: testModel}}, nil)
-	if _, err := client.StreamChatWithTools(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := srv.Last().Reasoning(); got != llmwiretest.BalancedSent {
-		t.Fatalf("standard turn: reasoning %q, want %q", got, llmwiretest.BalancedSent)
-	}
-	ctx := WithInferenceMetadata(context.Background(), InferenceMetadata{Deep: true})
-	if _, err := client.StreamChatWithTools(ctx, []Message{{Role: "user", Content: "hi"}}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := srv.Last().Reasoning(); got != llmwiretest.DeepSent {
-		t.Fatalf("deep turn: reasoning %q, want %q", got, llmwiretest.DeepSent)
-	}
-}

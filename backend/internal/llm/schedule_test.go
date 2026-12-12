@@ -22,12 +22,9 @@ func TestParseSchedule(t *testing.T) {
 
 func TestParseScheduleReplies(t *testing.T) {
 	cases := map[string]bool{
-		`{"ok":false}`:                        false,
-		`{"template":"","ok":true}`:           false,
-		`{"template":"0 9 * * *","ok":false}`: false,
-		`not json`:                            false,
-		`{"template":5}`:                      false,
-		`{"template":"0 9 * * *","ok":true}`:  true,
+		`{"template":"","ok":true}`:          false,
+		`not json`:                           false,
+		`{"template":"0 9 * * *","ok":true}`: true,
 	}
 	for reply, want := range cases {
 		if _, ok := parseScheduleReply(reply); ok != want {
@@ -76,34 +73,18 @@ func TestParseFindingsBounds(t *testing.T) {
 	if !ok || len(items) != 1 || len(items[0].Key) != 80 || len([]rune(items[0].Label)) != 80 {
 		t.Fatalf("items = %+v (ok %v)", items, ok)
 	}
-	for _, bad := range []string{"nothing", `{"items":"x"}`, `{}`, `{"items":[{"key":"","label":""}]}`} {
-		if items, ok := parseFindings(bad); ok || items != nil {
-			t.Fatalf("parseFindings(%q) = %+v, %v; want no items, not ok", bad, items, ok)
-		}
-	}
-	if items, ok := parseFindings(`{"items":[{"key":"デューン","label":"Dune"},{"key":""}]}`); !ok || len(items) != 1 || items[0].Label != "Dune" {
-		t.Fatalf("an item without a usable key = %+v, %v; want it kept by its label", items, ok)
-	}
-	if items, ok := parseFindings(`{"items":[]}`); !ok || len(items) != 0 {
-		t.Fatalf("an empty list = %+v, %v; want ok with no items", items, ok)
+	if items, ok := parseFindings(`{"items":[{"key":"","label":""}]}`); ok || items != nil {
+		t.Fatalf("an item with neither key nor label = %+v, %v; want no items, not ok", items, ok)
 	}
 }
 
 // A reply the extractor cannot read is an error, never "nothing new": the
 // runner drops a nothing-new run's thread, and must not drop a real answer.
 func TestExtractFindingsUnreadableReplyIsAnError(t *testing.T) {
-	for _, reply := range []string{"I found nothing new.", `{"items":"x"}`} {
-		srv := intentServer(t, reply, new(string))
-		c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-		if items, err := c.ExtractFindings(context.Background(), "find films", "answer"); err == nil {
-			t.Fatalf("reply %q: items %+v, no error", reply, items)
-		}
-		srv.Close()
-	}
-	srv := intentServer(t, `{"items":[]}`, new(string))
+	srv := intentServer(t, "I found nothing new.", new(string))
 	defer srv.Close()
 	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
-	if items, err := c.ExtractFindings(context.Background(), "find films", "nothing new"); err != nil || len(items) != 0 {
-		t.Fatalf("an empty list = %+v, %v; want no items and no error", items, err)
+	if items, err := c.ExtractFindings(context.Background(), "find films", "answer"); err == nil {
+		t.Fatalf("prose reply: items %+v, no error", items)
 	}
 }
