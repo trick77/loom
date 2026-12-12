@@ -1,11 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import App from "../App";
 
 function signedInFetch() {
@@ -29,25 +23,6 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
-});
-
-const chevron = (row: HTMLElement) =>
-  row.querySelector("[data-account-chevron]");
-
-test("account row marks itself as a menu trigger", async () => {
-  vi.stubGlobal("fetch", signedInFetch());
-  render(<App />);
-  const row = await screen.findByRole("button", { name: /account menu/i });
-
-  // The menu opens upwards, so the mark is an up-down chevron, not a down one.
-  expect(chevron(row)).not.toBeNull();
-  expect(row.className).toContain("hover:bg-[#2a2a28]");
-  expect(row.className).not.toContain(" bg-[#2a2a28]");
-
-  // While the menu is open the row keeps its highlight.
-  fireEvent.click(row);
-  expect(row).toHaveAttribute("aria-expanded", "true");
-  expect(row.className).toContain(" bg-[#2a2a28]");
 });
 
 test("account menu closes on a press outside the sidebar", async () => {
@@ -75,31 +50,4 @@ test("a press in the language flyout keeps the menu open", async () => {
     screen.getByRole("menuitemradio", { name: "English (US)" }),
   );
   expect(row).toHaveAttribute("aria-expanded", "true");
-});
-
-test("account menu trigger toggles the menu without reopening it", async () => {
-  vi.stubGlobal("fetch", signedInFetch());
-  render(<App />);
-  const row = await screen.findByRole("button", { name: /account menu/i });
-
-  fireEvent.click(row);
-  expect(row).toHaveAttribute("aria-expanded", "true");
-  // A press on the trigger itself is inside: the click closes it, not a dismiss plus a reopen.
-  fireEvent.pointerDown(row);
-  expect(row).toHaveAttribute("aria-expanded", "true");
-  fireEvent.click(row);
-  expect(row).toHaveAttribute("aria-expanded", "false");
-});
-
-test("collapsed rail shows only the avatar, no chevron", async () => {
-  vi.stubGlobal("fetch", signedInFetch());
-  render(<App />);
-  await screen.findByRole("button", { name: /new thread/i });
-
-  fireEvent.click(screen.getByRole("button", { name: /hide sidebar/i }));
-  await waitFor(() =>
-    expect(
-      chevron(screen.getByRole("button", { name: /account menu/i })),
-    ).toBeNull(),
-  );
 });

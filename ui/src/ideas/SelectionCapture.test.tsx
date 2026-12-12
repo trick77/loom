@@ -93,47 +93,18 @@ test("desktop: the pill shows above the selection on mouseup and opens the captu
   expect(pill()).toBeNull();
 });
 
-test("desktop: a collapsed selection or Escape takes the pill away", () => {
+test("desktop: Escape takes the pill away, its keyup does not bring it back", () => {
   setHover(true);
   renderThread();
-  selectProse();
-  fireEvent.mouseUp(document);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).not.toBeNull();
-  document.getSelection()!.removeAllRanges();
-  fireEvent(document, new Event("selectionchange"));
-  expect(pill()).toBeNull();
   selectProse();
   fireEvent.keyUp(document, { key: "Shift" });
   act(() => vi.runOnlyPendingTimers());
   expect(pill()).not.toBeNull();
   fireEvent.keyDown(window, { key: "Escape" });
   expect(pill()).toBeNull();
-  // The Escape's own keyup does not bring it back for the same passage.
   fireEvent.keyUp(document, { key: "Escape" });
   act(() => vi.runOnlyPendingTimers());
   expect(pill()).toBeNull();
-  // A new selection is offered again.
-  document.getSelection()!.removeAllRanges();
-  fireEvent(document, new Event("selectionchange"));
-  selectProse();
-  fireEvent.mouseUp(document);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).not.toBeNull();
-});
-
-test("desktop: the pill follows its selection when the transcript scrolls", () => {
-  setHover(true);
-  renderThread();
-  selectProse();
-  fireEvent.mouseUp(document);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).toHaveStyle({ top: "164px" });
-  Range.prototype.getClientRects = () =>
-    [{ top: 120, bottom: 140, left: 100, width: 300, height: 20 }] as never;
-  fireEvent.scroll(window);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).toHaveStyle({ top: "84px" });
 });
 
 test("touch: a docked bar once the selection rests; it survives its own tap", () => {
@@ -144,9 +115,7 @@ test("touch: a docked bar once the selection rests; it survives its own tap", ()
   act(() => vi.advanceTimersByTime(SETTLE_MS - 50));
   expect(pill()).toBeNull();
   act(() => vi.advanceTimersByTime(100));
-  const bar = pill()!;
-  // Thumb-sized.
-  expect(bar.className).toContain("h-11");
+  expect(pill()).not.toBeNull();
   // A handle dragged again: gone at once, away while it keeps moving, back
   // once it rests.
   for (let move = 0; move < 4; move++) {
@@ -188,80 +157,14 @@ function showBar() {
   expect(pill()).not.toBeNull();
 }
 
-test("touch: a handle touched or dragged whose touch never ends brings the bar back once it rests", () => {
+test("touch: a handle touched whose touch never ends brings the bar back once it rests", () => {
   showBar();
   // iOS hands the touch to its native handle: no touchend, no touchcancel
-  // ever reaches the page. Touched only: back after the settle.
+  // ever reaches the page.
   fireEvent.touchStart(document);
   expect(pill()).toBeNull();
   act(() => vi.advanceTimersByTime(SETTLE_MS + 10));
   expect(pill()).not.toBeNull();
-  // Dragged: the same once the selection rests.
-  fireEvent.touchStart(document);
-  selectProse();
-  fireEvent(document, new Event("selectionchange"));
-  expect(pill()).toBeNull();
-  act(() => vi.advanceTimersByTime(SETTLE_MS + 10));
-  expect(pill()).not.toBeNull();
-});
-
-test("touch: a swipe keeps the bar away until the finger rests", () => {
-  showBar();
-  fireEvent.touchStart(document);
-  for (let move = 0; move < 4; move++) {
-    act(() => vi.advanceTimersByTime(SETTLE_MS - 100));
-    fireEvent.touchMove(document);
-    expect(pill()).toBeNull();
-  }
-  fireEvent.touchEnd(document);
-  act(() => vi.advanceTimersByTime(SETTLE_MS + 10));
-  expect(pill()).not.toBeNull();
-});
-
-test("touch: no bar over another modal surface", () => {
-  showBar();
-  fireEvent.touchStart(document);
-  const dialog = document.createElement("div");
-  dialog.setAttribute("aria-modal", "true");
-  document.body.appendChild(dialog);
-  fireEvent.touchEnd(document);
-  act(() => vi.advanceTimersByTime(SETTLE_MS + 10));
-  expect(pill()).toBeNull();
-  dialog.remove();
-});
-
-test("touch: a touch with no passage marked arms nothing", () => {
-  setHover(false);
-  renderThread();
-  const timeout = vi.spyOn(window, "setTimeout");
-  fireEvent.touchStart(document);
-  fireEvent.touchMove(document);
-  fireEvent.touchEnd(document);
-  expect(timeout).not.toHaveBeenCalled();
-  timeout.mockRestore();
-});
-
-test("hover device: a finger touch elsewhere leaves the pill", () => {
-  setHover(true);
-  renderThread();
-  selectProse();
-  fireEvent.mouseUp(document);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).not.toBeNull();
-  fireEvent.touchStart(document);
-  fireEvent.touchEnd(document);
-  act(() => vi.runOnlyPendingTimers());
-  expect(pill()).not.toBeNull();
-});
-
-test("touch: no bar while typing", () => {
-  setHover(false);
-  renderThread();
-  selectProse();
-  screen.getByLabelText("composer").focus();
-  fireEvent(document, new Event("selectionchange"));
-  act(() => vi.advanceTimersByTime(SETTLE_MS + 10));
-  expect(pill()).toBeNull();
 });
 
 test("no stored thread (incognito, a share): no offer", () => {

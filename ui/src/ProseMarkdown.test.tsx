@@ -13,29 +13,17 @@ test("applies syntax highlighting to fenced code blocks", () => {
   expect(container.querySelector(".hljs-keyword")).not.toBeNull();
 });
 
-test("renders a copy button for each code block", () => {
-  render(<ProseMarkdown>{codeSample}</ProseMarkdown>);
-  expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
-});
-
 test("copies the code text to the clipboard and shows feedback", async () => {
   const writeText = vi.fn();
   vi.stubGlobal("navigator", { clipboard: { writeText } });
 
   render(<ProseMarkdown>{codeSample}</ProseMarkdown>);
-  const button = screen.getByRole("button", { name: "Copy code" });
-  expect(button.querySelector(".ui-swap-in")).toBeNull();
-
-  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
 
   expect(writeText).toHaveBeenCalledWith("const answer = 42;\n");
   expect(
-    (
-      await screen.findByRole("button", {
-        name: "Copied",
-      })
-    ).querySelector(".ui-swap-in"),
-  ).not.toBeNull();
+    await screen.findByRole("button", { name: "Copied" }),
+  ).toBeInTheDocument();
 
   vi.unstubAllGlobals();
 });

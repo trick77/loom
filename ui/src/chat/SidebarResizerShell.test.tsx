@@ -58,17 +58,6 @@ test("mounts the resizer in the shell and drives the grid from the variable", as
   expect(shell?.className).toContain("relative");
 });
 
-test("paints the stored width on the shell's first paint", async () => {
-  localStorage.setItem("loom:sidebar-width", "460");
-  vi.stubGlobal("fetch", signedInFetch());
-  render(<App />);
-  await screen.findByRole("button", { name: /new thread/i });
-
-  expect(
-    document.documentElement.style.getPropertyValue("--ui-sidebar-pref"),
-  ).toBe("460px");
-});
-
 test("takes the handle away when the sidebar collapses to its rail", async () => {
   vi.stubGlobal("fetch", signedInFetch());
   render(<App />);

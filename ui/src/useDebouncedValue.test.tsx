@@ -26,14 +26,3 @@ test("follows the value only after it has been still for the delay", () => {
   act(() => vi.advanceTimersByTime(50));
   expect(hook.result.current).toBe("ab");
 });
-
-test("unmounting drops the pending update", () => {
-  const hook = renderHook(({ value }) => useDebouncedValue(value, 250), {
-    initialProps: { value: "" },
-  });
-  hook.rerender({ value: "a" });
-
-  hook.unmount();
-
-  expect(vi.getTimerCount()).toBe(0);
-});

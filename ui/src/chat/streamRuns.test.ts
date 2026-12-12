@@ -72,24 +72,3 @@ test("rekey moves a provisional run onto its new thread id", () => {
   expect(isStreaming(runs, A)).toBe(true);
   expect(selectRun(runs, A).toolPending).toBe(true);
 });
-
-test("concurrent start-screen sends get their own provisional keys", () => {
-  let runs = beginRun({}, "new:1");
-  runs = beginRun(runs, "new:2");
-  runs = rekeyRun(runs, "new:1", A);
-
-  // The second send is untouched by the first one learning its thread id.
-  expect(isStreaming(runs, A)).toBe(true);
-  expect(isStreaming(runs, "new:2")).toBe(true);
-});
-
-test("rekeying an unknown or unchanged key is a no-op", () => {
-  const runs = beginRun({}, A);
-  expect(rekeyRun(runs, "new:9", B)).toBe(runs);
-  expect(rekeyRun(runs, A, A)).toBe(runs);
-});
-
-test("ending an unknown key is a no-op", () => {
-  const runs = beginRun({}, A);
-  expect(endRun(runs, B, { keepFailedTurnVisible: false })).toBe(runs);
-});

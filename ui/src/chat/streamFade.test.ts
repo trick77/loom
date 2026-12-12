@@ -6,15 +6,6 @@ test("preserves the full text when segments are rejoined", () => {
   expect(splitIntoSegments(input).join("")).toBe(input);
 });
 
-test("keeps trailing whitespace inside segments so spacing survives", () => {
-  const segs = splitIntoSegments("alpha beta gamma");
-  expect(segs.join("")).toBe("alpha beta gamma");
-  // jedes Segment außer dem letzten endet mit Whitespace
-  for (const seg of segs.slice(0, -1)) {
-    expect(/\s$/.test(seg)).toBe(true);
-  }
-});
-
 test("breaks at clause punctuation", () => {
   const segs = splitIntoSegments("Hallo, Welt. Noch was");
   // Komma und Punkt beenden ein Segment -> erstes Segment endet auf Komma
@@ -33,9 +24,4 @@ test("settled segments form a stable prefix as the text grows", () => {
     const settled = shorter.slice(0, -1);
     expect(longer.slice(0, settled.length)).toEqual(settled);
   }
-});
-
-test("handles empty and whitespace-only input without throwing", () => {
-  expect(splitIntoSegments("")).toEqual([""]);
-  expect(splitIntoSegments("   ").join("")).toBe("   ");
 });

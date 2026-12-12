@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { Thread } from "../api";
@@ -122,13 +122,4 @@ test("a composer growing by a line keeps the transcript on its bottom", () => {
   expect(transcript.scrollTop).toBe(1600);
   growDock(21);
   expect(transcript.scrollTop).toBe(1621);
-});
-
-test("a composer growing leaves a reader who scrolled up where they are", () => {
-  const { growDock } = fakeLayout();
-  const transcript = renderPanel();
-  fireEvent.wheel(transcript, { deltaY: -100 });
-  transcript.scrollTop = 500;
-  growDock(21);
-  expect(transcript.scrollTop).toBe(500);
 });

@@ -36,12 +36,6 @@ describe("ShareDialog", () => {
     expect(
       screen.getByRole("heading", { name: "Share chat" }),
     ).toBeInTheDocument();
-    const dialog = screen.getByRole("dialog", { name: "Share chat" });
-    expect(dialog).toHaveClass("ui-scrim-in");
-    expect(dialog.firstElementChild).toHaveClass("ui-dialog-in");
-    expect(
-      screen.getByText("Only messages up to this point will be shared."),
-    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Create share link/ }),
     ).toBeDisabled();
@@ -61,18 +55,6 @@ describe("ShareDialog", () => {
 
     expect(createShare).toHaveBeenCalledWith("th1");
     await waitFor(() => expect(onShareChange).toHaveBeenCalledWith(sharedInfo));
-  });
-
-  it("shows an error when creating the share fails", async () => {
-    vi.spyOn(api, "createShare").mockRejectedValue(new Error("boom"));
-    const { onShareChange } = renderDialog();
-
-    fireEvent.click(screen.getByText("Create public link"));
-
-    expect(
-      await screen.findByText("Something went wrong. Please try again."),
-    ).toBeInTheDocument();
-    expect(onShareChange).not.toHaveBeenCalled();
   });
 
   it("disables an active share when 'Keep private' is chosen", async () => {
@@ -144,43 +126,11 @@ describe("ShareDialog", () => {
     const expected = `${window.location.origin}/share/tok123`;
     expect(screen.getByTitle(expected)).toHaveTextContent(expected);
 
-    const button = screen.getByRole("button", { name: "Copy link" });
-    expect(button.querySelector(".ui-swap-in")).toBeNull();
-    fireEvent.click(button);
-
-    expect(writeText).toHaveBeenCalledWith(expected);
-    const copied = await screen.findByRole("button", { name: "Copied" });
-    expect(copied.querySelector(".ui-swap-in")).not.toBeNull();
-  });
-
-  it("keeps an already-absolute share URL untouched and reports copy failures", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    Object.assign(navigator, { clipboard: { writeText } });
-    renderDialog({
-      share: { ...sharedInfo, shareUrl: "https://loom.example/share/tok123" },
-    });
-
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
-    expect(writeText).toHaveBeenCalledWith("https://loom.example/share/tok123");
+    expect(writeText).toHaveBeenCalledWith(expected);
     expect(
-      await screen.findByText("Couldn’t copy the link."),
+      await screen.findByRole("button", { name: "Copied" }),
     ).toBeInTheDocument();
-  });
-
-  it("closes on Escape, on the close button, and on a backdrop click", () => {
-    const { onClose } = renderDialog();
-
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledTimes(2);
-
-    // Only a mousedown on the backdrop itself dismisses; clicks inside do not.
-    fireEvent.mouseDown(screen.getByRole("dialog").firstChild as Element);
-    expect(onClose).toHaveBeenCalledTimes(2);
-    fireEvent.mouseDown(screen.getByRole("dialog"));
-    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });

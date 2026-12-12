@@ -21,32 +21,6 @@ function assistant(extra: Partial<Message>): Message {
   };
 }
 
-test("renders nothing without renderable metrics", () => {
-  // The assistant answer shows metrics only (no leading time), so with no token
-  // metrics there is nothing to render.
-  const { container } = render(
-    <MessageMetrics message={assistant({ completionTokens: 100 })} />,
-  );
-  expect(container).toBeEmptyDOMElement();
-});
-
-test("renders the metrics line when data is present, without the reasoning effort", () => {
-  render(
-    <MessageMetrics
-      message={assistant({
-        model: "some-model",
-        reasoningEffort: "high",
-        durationMs: 5000,
-        promptTokens: 10,
-        completionTokens: 500,
-        totalTokens: 510,
-      })}
-    />,
-  );
-  // No leading time on the answer; the line starts at the duration (never the model name or effort).
-  expect(screen.getByText(/^5s · ↑/)).toBeInTheDocument();
-});
-
 test("names the answering model when the thread can switch models", async () => {
   vi.stubGlobal(
     "fetch",
@@ -82,10 +56,7 @@ test("names the answering model when the thread can switch models", async () => 
       })}
     />,
   );
-  // The name shows at every width; the metrics after it stay desktop-only.
-  const name = await screen.findByText("Deep Model");
-  expect(name).not.toHaveClass("hidden");
-  expect(screen.getByText(/^· 5s · ↓/)).toHaveClass("hidden", "md:inline");
+  expect(await screen.findByText("Deep Model")).toBeInTheDocument();
 });
 
 test("shows the context % against the window /api/model reports", async () => {

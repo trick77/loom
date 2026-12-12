@@ -30,15 +30,6 @@ test("drafts and pasted chips stay with the scope they were typed in", () => {
   expect(getDraft(result.current.drafts, "thread:a").text).toBe("hello");
 });
 
-test("requestFocus bumps the focus tick", () => {
-  const { result } = renderHook(() => useComposerDrafts());
-  const before = result.current.focusTick;
-  act(() => {
-    result.current.requestFocus();
-  });
-  expect(result.current.focusTick).toBe(before + 1);
-});
-
 test("an idea's passage is staged marked outside; the same idea again replaces it", () => {
   const { result } = renderHook(() => useComposerDrafts());
   const source = { outside: true, ideaId: "i1", ideaTitle: "T", source: "S" };

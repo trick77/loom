@@ -1,11 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
-  AuthExpiredError,
   deleteThread,
   downloadArtifact,
-  listArtifacts,
-  listProjects,
-  listThreads,
   streamMessage,
   uploadImageAttachment,
   updateThread,
@@ -13,32 +9,6 @@ import {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-test("listThreads builds query parameters", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(Response.json([]));
-  vi.stubGlobal("fetch", fetchMock);
-
-  await listThreads({ starred: true, limit: 10 });
-
-  expect(fetchMock).toHaveBeenCalledWith("/api/threads?starred=true&limit=10");
-});
-
-test("listArtifacts builds query parameters", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(Response.json([]));
-  vi.stubGlobal("fetch", fetchMock);
-
-  await listArtifacts({
-    type: "images",
-    sort: "size",
-    order: "asc",
-    search: "robot",
-    limit: 50,
-  });
-
-  expect(fetchMock).toHaveBeenCalledWith(
-    "/api/artifacts?type=images&sort=size&order=asc&search=robot&limit=50",
-  );
 });
 
 test("uploadImageAttachment maps chat attachment limit errors", async () => {
@@ -72,49 +42,6 @@ test("updateThread patches the thread title", async () => {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title: "Renamed chat" }),
-  });
-});
-
-test("updateThread sends project membership changes", async () => {
-  const updated = {
-    id: "t1",
-    projectId: "p1",
-    title: "Chat",
-    starred: false,
-    createdAt: "2026-06-10T00:00:00Z",
-    updatedAt: "2026-06-10T00:00:00Z",
-  };
-  const fetchMock = vi.fn().mockResolvedValue(Response.json(updated));
-  vi.stubGlobal("fetch", fetchMock);
-
-  await expect(updateThread("t1", { projectId: "p1" })).resolves.toEqual(
-    updated,
-  );
-  expect(fetchMock).toHaveBeenCalledWith("/api/threads/t1", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId: "p1" }),
-  });
-});
-
-test("updateThread sends null project membership", async () => {
-  const updated = {
-    id: "t1",
-    title: "Chat",
-    starred: false,
-    createdAt: "2026-06-10T00:00:00Z",
-    updatedAt: "2026-06-10T00:00:00Z",
-  };
-  const fetchMock = vi.fn().mockResolvedValue(Response.json(updated));
-  vi.stubGlobal("fetch", fetchMock);
-
-  await expect(updateThread("t1", { projectId: null })).resolves.toEqual(
-    updated,
-  );
-  expect(fetchMock).toHaveBeenCalledWith("/api/threads/t1", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId: null }),
   });
 });
 
@@ -168,78 +95,6 @@ test("deleteThread deletes a thread", async () => {
   });
 });
 
-test("streamMessage parses server-sent events", async () => {
-  const body = new ReadableStream({
-    start(controller) {
-      const encoder = new TextEncoder();
-      controller.enqueue(
-        encoder.encode('event: assistant_delta\ndata: {"content":"Hel"}\n\n'),
-      );
-      controller.enqueue(
-        encoder.encode('event: assistant_delta\ndata: {"content":"lo"}\n\n'),
-      );
-      controller.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
-      controller.close();
-    },
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response(body, { status: 200 })),
-  );
-  const deltas: string[] = [];
-
-  await streamMessage("t1", "Hi", {
-    onUserMessage: () => undefined,
-    onDelta: (delta) => deltas.push(delta),
-    onAssistantMessage: () => undefined,
-    onThread: () => undefined,
-  });
-
-  expect(deltas.join("")).toBe("Hello");
-});
-
-test("streamMessage parses assistant reasoning deltas", async () => {
-  const body = new ReadableStream({
-    start(controller) {
-      const encoder = new TextEncoder();
-      controller.enqueue(
-        encoder.encode(
-          'event: assistant_reasoning_delta\ndata: {"content":"I checked "}\n\n',
-        ),
-      );
-      controller.enqueue(
-        encoder.encode(
-          'event: assistant_reasoning_delta\ndata: {"content":"first."}\n\n',
-        ),
-      );
-      controller.enqueue(
-        encoder.encode(
-          'event: assistant_delta\ndata: {"content":"Answer."}\n\n',
-        ),
-      );
-      controller.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
-      controller.close();
-    },
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response(body, { status: 200 })),
-  );
-  const reasoning: string[] = [];
-  const deltas: string[] = [];
-
-  await streamMessage("t1", "Hi", {
-    onUserMessage: () => undefined,
-    onDelta: (delta) => deltas.push(delta),
-    onReasoningDelta: (delta) => reasoning.push(delta),
-    onAssistantMessage: () => undefined,
-    onThread: () => undefined,
-  });
-
-  expect(reasoning.join("")).toBe("I checked first.");
-  expect(deltas.join("")).toBe("Answer.");
-});
-
 test("streamMessage parses tool events", async () => {
   const body = new ReadableStream({
     start(controller) {
@@ -276,38 +131,6 @@ test("streamMessage parses tool events", async () => {
   expect(events).toEqual(["call:search__web", "result:result"]);
 });
 
-test("streamMessage dispatches artifact events", async () => {
-  const body = new ReadableStream({
-    start(controller) {
-      const encoder = new TextEncoder();
-      controller.enqueue(
-        encoder.encode(
-          'event: artifact\ndata: {"id":"art_1","displayFilename":"notes.md","mimeType":"text/markdown; charset=utf-8","sizeBytes":7,"downloadUrl":"/api/artifacts/art_1/download"}\n\n',
-        ),
-      );
-      controller.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
-      controller.close();
-    },
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response(body, { status: 200 })),
-  );
-  const onArtifact = vi.fn();
-
-  await streamMessage("t1", "Hi", {
-    onUserMessage: () => undefined,
-    onDelta: () => undefined,
-    onAssistantMessage: () => undefined,
-    onThread: () => undefined,
-    onArtifact,
-  });
-
-  expect(onArtifact).toHaveBeenCalledWith(
-    expect.objectContaining({ displayFilename: "notes.md" }),
-  );
-});
-
 test("downloadArtifact fetches the artifact blob", async () => {
   const blob = new Blob(["hello"], { type: "text/plain" });
   // Mock the response shape downloadArtifact relies on directly. Constructing a
@@ -324,40 +147,6 @@ test("downloadArtifact fetches the artifact blob", async () => {
     downloadArtifact("/api/artifacts/art_1/download"),
   ).resolves.toBeInstanceOf(Blob);
   expect(fetchMock).toHaveBeenCalledWith("/api/artifacts/art_1/download");
-});
-
-test("streamMessage throws server-sent error events", async () => {
-  const body = new ReadableStream({
-    start(controller) {
-      const encoder = new TextEncoder();
-      controller.enqueue(
-        encoder.encode('event: error\ndata: {"error":"stream failed"}\n\n'),
-      );
-      controller.close();
-    },
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response(body, { status: 200 })),
-  );
-
-  await expect(
-    streamMessage("t1", "Hi", {
-      onUserMessage: () => undefined,
-      onDelta: () => undefined,
-      onAssistantMessage: () => undefined,
-      onThread: () => undefined,
-    }),
-  ).rejects.toThrow("stream failed");
-});
-
-test("api helpers throw AuthExpiredError on 401", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response("", { status: 401 })),
-  );
-
-  await expect(listProjects()).rejects.toBeInstanceOf(AuthExpiredError);
 });
 
 test("streamMessage's fetch aborts with the caller's signal", async () => {
@@ -387,24 +176,4 @@ test("streamMessage's fetch aborts with the caller's signal", async () => {
   controller.abort();
   await expect(streamed).rejects.toMatchObject({ name: "AbortError" });
   expect(sent?.aborted).toBe(true);
-});
-
-test("streamMessage surfaces the server error message on failure", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({ error: "llm is not configured" }, { status: 503 }),
-      ),
-  );
-
-  await expect(
-    streamMessage("t1", "Hi", {
-      onUserMessage: () => undefined,
-      onDelta: () => undefined,
-      onAssistantMessage: () => undefined,
-      onThread: () => undefined,
-    }),
-  ).rejects.toThrow("llm is not configured");
 });

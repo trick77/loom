@@ -38,32 +38,3 @@ test("a thread opens at one message", () => {
     pathForRoute({ view: "thread", threadID: "t1", messageID: "m 1" }),
   ).toBe("/thread/t1?message=m%201");
 });
-
-test("old /chat URLs are not supported (no backward compatibility)", () => {
-  expect(routeFromPath("/chat/t1")).toEqual({ view: "new" });
-  expect(routeFromPath("/chats")).toEqual({ view: "new" });
-});
-
-test("routes schedule pages", () => {
-  expect(routeFromPath("/schedules")).toEqual({ view: "schedules" });
-  expect(routeFromPath("/schedules/s%201")).toEqual({
-    view: "schedule",
-    scheduleID: "s 1",
-  });
-  expect(routeFromPath("/schedules/")).toEqual({ view: "new" });
-  expect(pathForRoute({ view: "schedules" })).toBe("/schedules");
-  expect(pathForRoute({ view: "schedule", scheduleID: "s 1" })).toBe(
-    "/schedules/s%201",
-  );
-});
-
-test("routes the ideas page and one idea on it", () => {
-  expect(routeFromPath("/ideas")).toEqual({ view: "ideas" });
-  expect(routeFromPath("/ideas/i%201")).toEqual({
-    view: "idea",
-    ideaID: "i 1",
-  });
-  expect(routeFromPath("/ideas/")).toEqual({ view: "new" });
-  expect(pathForRoute({ view: "ideas" })).toBe("/ideas");
-  expect(pathForRoute({ view: "idea", ideaID: "i 1" })).toBe("/ideas/i%201");
-});

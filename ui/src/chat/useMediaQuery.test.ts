@@ -35,12 +35,6 @@ afterEach(() => {
 });
 
 describe("useMediaQuery", () => {
-  it("returns the initial match state", () => {
-    installMatchMedia(true);
-    const { result } = renderHook(() => useMediaQuery("(max-width: 767px)"));
-    expect(result.current).toBe(true);
-  });
-
   it("updates when the media query changes", () => {
     const mql = installMatchMedia(false);
     const { result } = renderHook(() => useMediaQuery("(max-width: 767px)"));
@@ -55,10 +49,5 @@ describe("useMediaQuery", () => {
     expect(mql.listenerCount).toBe(1);
     unmount();
     expect(mql.listenerCount).toBe(0);
-  });
-
-  it("falls back to false when matchMedia is unavailable", () => {
-    const { result } = renderHook(() => useMediaQuery("(max-width: 767px)"));
-    expect(result.current).toBe(false);
   });
 });

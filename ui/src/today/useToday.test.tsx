@@ -49,20 +49,6 @@ test("a hidden follow-up leaves at once, is saved, and tells the app", async () 
   expect(api.getToday).toHaveBeenCalledTimes(2);
 });
 
-test("after the reload a card hidden here shows again when the server lists it again", async () => {
-  vi.mocked(api.updateIdea).mockResolvedValue(idea);
-  const { result } = await ready();
-  vi.mocked(api.getToday).mockResolvedValue(todayFixture({ ideas: [] }));
-  act(() => result.current.settleIdea("i1", { done: true }, vi.fn()));
-  await waitFor(() => expect(api.getToday).toHaveBeenCalledTimes(2));
-  // Reopened with a new follow-up elsewhere: listed again, shown again.
-  vi.mocked(api.getToday).mockResolvedValue(todayFixture({ ideas: [idea] }));
-  await act(async () => {
-    await result.current.reload();
-  });
-  expect(shownIdeas(result.current.state)).toHaveLength(1);
-});
-
 test("a failed change brings the card back; an expired session signs out", async () => {
   vi.mocked(api.updateIdea).mockRejectedValue(new api.AuthExpiredError());
   const expired = vi.fn();

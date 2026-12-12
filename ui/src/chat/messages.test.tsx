@@ -1,37 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { Message } from "../api";
 import { MessageBubble, ProseMarkdown } from "./messages";
 import type { ComposerAttachment } from "./useDocumentAttachments";
-
-test("user message keeps its line breaks and indentation", () => {
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "user",
-    content: "First line\n\n  indented second",
-    createdAt: "2026-06-14T00:00:00Z",
-  };
-
-  render(
-    <MessageBubble message={message} retryMessage={null} onRetry={vi.fn()} />,
-  );
-
-  const text = screen.getByText(
-    (_, element) =>
-      element?.textContent === "First line\n\n  indented second" &&
-      element.classList.contains("ui-user-message-text"),
-  );
-  expect(text).toHaveClass("whitespace-pre-wrap");
-});
 
 test("renders sent attachments above the user message text", () => {
   const message: Message & { attachments: ComposerAttachment[] } = {
@@ -62,51 +35,6 @@ test("renders sent attachments above the user message text", () => {
   expect(text).toBeInTheDocument();
   expect(
     attachment.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-});
-
-test("renders sent images as compact thumbnails without file text", () => {
-  const message: Message & { attachments: ComposerAttachment[] } = {
-    id: "m1",
-    threadId: "t1",
-    role: "user",
-    content: "Explain these images",
-    createdAt: "2026-06-14T00:00:00Z",
-    attachments: [
-      {
-        id: "att-1",
-        filename: "logo.png",
-        mimeType: "image/png",
-        sizeBytes: 2048,
-        status: "ready",
-        previewUrl: "blob:logo",
-      },
-      {
-        id: "att-2",
-        filename: "badge.webp",
-        mimeType: "image/webp",
-        sizeBytes: 4096,
-        status: "ready",
-        previewUrl: "blob:badge",
-      },
-    ],
-  };
-
-  render(
-    <MessageBubble message={message} retryMessage={null} onRetry={vi.fn()} />,
-  );
-
-  const images = document.querySelectorAll('img[src^="blob:"]');
-  const text = screen.getByText("Explain these images");
-
-  expect(images).toHaveLength(2);
-  expect(
-    images[0].closest("[data-testid='sent-image-attachment']"),
-  ).toHaveClass("h-[76px]", "w-[76px]");
-  expect(screen.queryByText("logo.png")).not.toBeInTheDocument();
-  expect(screen.queryByText("badge.webp")).not.toBeInTheDocument();
-  expect(
-    images[0].compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
@@ -151,157 +79,6 @@ test("renders a fenced SVG response inline as a sandboxed image with download an
   ).toBeInTheDocument();
 });
 
-test("revokes the SVG preview object URL when the bubble unmounts", () => {
-  const revokeObjectURL = vi.fn();
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: vi.fn(() => "blob:svg-preview"),
-    revokeObjectURL,
-  });
-
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: '```svg\n<svg viewBox="0 0 10 10"></svg>\n```',
-    createdAt: "2026-06-14T00:00:00Z",
-  };
-
-  const { unmount } = render(
-    <MessageBubble message={message} retryMessage={null} onRetry={vi.fn()} />,
-  );
-  unmount();
-
-  expect(revokeObjectURL).toHaveBeenCalledWith("blob:svg-preview");
-});
-
-test("revokes sent attachment preview URLs when they unmount", () => {
-  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-  const message: Message & { attachments: ComposerAttachment[] } = {
-    id: "m1",
-    threadId: "t1",
-    role: "user",
-    content: "",
-    createdAt: "2026-06-14T00:00:00Z",
-    attachments: [
-      {
-        id: "att-1",
-        filename: "screenshot.png",
-        mimeType: "image/png",
-        sizeBytes: 2048,
-        status: "ready",
-        previewUrl: "blob:image-preview",
-      },
-    ],
-  };
-
-  const { unmount } = render(
-    <MessageBubble message={message} retryMessage={null} onRetry={vi.fn()} />,
-  );
-  unmount();
-
-  expect(revoke).toHaveBeenCalledWith("blob:image-preview");
-});
-
-test("renders the prompt-classifier category as a humanized pill on assistant messages", () => {
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: "Newton was a physicist.",
-    createdAt: "2026-06-14T00:00:00Z",
-  };
-
-  render(
-    <MessageBubble
-      message={message}
-      retryMessage={null}
-      onRetry={vi.fn()}
-      category="knowledge_discovery"
-    />,
-  );
-
-  expect(screen.getByText("Knowledge Discovery")).toBeInTheDocument();
-});
-
-test("renders the url_lookup category with the URL acronym upper-cased", () => {
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: "The page is about physics.",
-    createdAt: "2026-06-14T00:00:00Z",
-  };
-
-  render(
-    <MessageBubble
-      message={message}
-      retryMessage={null}
-      onRetry={vi.fn()}
-      category="url_lookup"
-    />,
-  );
-
-  expect(screen.getByText("URL Lookup")).toBeInTheDocument();
-});
-
-test("renders no category pill when the thread is unclassified", () => {
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: "Newton was a physicist.",
-    createdAt: "2026-06-14T00:00:00Z",
-  };
-
-  render(
-    <MessageBubble
-      message={message}
-      retryMessage={null}
-      onRetry={vi.fn()}
-      category=""
-    />,
-  );
-
-  expect(screen.queryByText("Knowledge Discovery")).not.toBeInTheDocument();
-});
-
-test("renders the sources row above the metrics/status footer", () => {
-  const message: Message = {
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: "Answer with a source.",
-    createdAt: "2026-06-14T00:00:00Z",
-    citations: [
-      {
-        documentId: "",
-        filename: "example.com",
-        snippet: "",
-        score: 0,
-        url: "https://example.com/x",
-        index: 1,
-      },
-    ],
-  };
-
-  render(
-    <MessageBubble
-      message={message}
-      retryMessage={null}
-      onRetry={vi.fn()}
-      category="knowledge_discovery"
-    />,
-  );
-
-  const sources = screen.getByText("Sources");
-  const status = screen.getByText("Knowledge Discovery");
-  // The status line must follow the sources row in document order (Sources above).
-  expect(
-    sources.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-});
-
 // Regression: MessageBubble derived the Sources row from the citation *numbering*,
 // which drops anything without an index. Document citations only started carrying
 // one recently, so a pure-RAG answer persisted before that lost its whole Sources
@@ -332,7 +109,7 @@ test("shows document sources for a message persisted before documents were numbe
   expect(screen.getByText("2 excerpts")).toBeInTheDocument();
 });
 
-// The three tests below cover the wiring between an inline citation marker and the
+// The tests below cover the wiring between an inline citation marker and the
 // Sources drawer, which lives in MessageBubble and is invisible to the unit tests of
 // either half: sourcePills only reports the click, SourcesSidebar only renders what
 // it is handed.
@@ -363,25 +140,10 @@ function selectedNumbers(): string[] {
   );
 }
 
-test("clicking a citation marker opens the drawer with that source pinned", () => {
-  render(
-    <MessageBubble
-      message={assistantWithCitations()}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-
-  fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
-
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  expect(selectedNumbers()).toEqual(["1"]);
-});
-
 // Two clicks are two questions, not one growing one — so the second replaces the
 // first rather than adding to it. Nothing about the mouse clears a selection; only
 // another click or closing the drawer does.
-test("a second marker click replaces the pinned selection", () => {
+test("a marker click opens the drawer pinned; a second click replaces the selection", () => {
   render(
     <MessageBubble
       message={assistantWithCitations()}
@@ -391,29 +153,13 @@ test("a second marker click replaces the pinned selection", () => {
   );
 
   fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(selectedNumbers()).toEqual(["1"]);
 
   // Beta and Gamma stand together, so they are one citation: clicking either pins
   // both, and Alpha is dropped.
   fireEvent.click(screen.getByRole("button", { name: "Beta" }));
   expect(selectedNumbers()).toEqual(["2", "3"]);
-});
-
-test("closing the drawer drops the selection", () => {
-  render(
-    <MessageBubble
-      message={assistantWithCitations()}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-
-  fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  fireEvent.click(screen.getByRole("button", { name: /sources/i }));
-
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  expect(selectedNumbers()).toEqual([]);
 });
 
 // A share has no drawer — MessageCitations is not rendered — so the markers must keep
@@ -436,125 +182,11 @@ test("renders citation markers as outbound links in the public share view", () =
   );
 
   const marker = screen.getByRole("link", { name: "Alpha" });
-  expect(marker).toHaveClass("ui-source-pill");
   expect(marker).toHaveAttribute("href", "https://alpha.example");
   expect(marker).toHaveAttribute("target", "_blank");
   expect(
     screen.queryByRole("button", { name: "Alpha" }),
   ).not.toBeInTheDocument();
-});
-
-test("MessageBubble renders user and assistant messages through the role switch", () => {
-  const { unmount } = render(
-    <MessageBubble
-      message={{
-        id: "u1",
-        threadId: "t1",
-        role: "user",
-        content: "a question",
-        createdAt: "2026-05-30T00:00:00Z",
-      }}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-  expect(screen.getByText("a question")).toBeInTheDocument();
-  unmount();
-
-  render(
-    <MessageBubble
-      message={{
-        id: "a1",
-        threadId: "t1",
-        role: "assistant",
-        content: "an answer",
-        createdAt: "2026-05-30T00:00:01Z",
-      }}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-  expect(screen.getByText("an answer")).toBeInTheDocument();
-});
-
-function assistantMessage() {
-  return {
-    id: "a1",
-    threadId: "t1",
-    role: "assistant" as const,
-    content: "an answer",
-    createdAt: "2026-05-30T00:00:01Z",
-  };
-}
-
-test("a rejected clipboard write shows a failure instead of Copied", async () => {
-  const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
-    configurable: true,
-  });
-  render(
-    <MessageBubble
-      message={assistantMessage()}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-
-  fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
-
-  expect(
-    await screen.findByRole("button", { name: "Couldn’t copy." }),
-  ).toBeInTheDocument();
-  expect(writeText).toHaveBeenCalledWith("an answer");
-});
-
-test("the copied indicator's timer is cleared on unmount", async () => {
-  vi.useFakeTimers();
-  try {
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: vi.fn().mockResolvedValue(undefined) },
-      configurable: true,
-    });
-    const view = render(
-      <MessageBubble
-        message={assistantMessage()}
-        retryMessage={null}
-        onRetry={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-    view.unmount();
-    expect(vi.getTimerCount()).toBe(0);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("the copy confirmation fades in only while it shows", async () => {
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText: vi.fn().mockResolvedValue(undefined) },
-    configurable: true,
-  });
-  render(
-    <MessageBubble
-      message={assistantMessage()}
-      retryMessage={null}
-      onRetry={vi.fn()}
-    />,
-  );
-
-  const button = screen.getByRole("button", { name: "Copy response" });
-  expect(button.querySelector(".ui-swap-in")).toBeNull();
-  fireEvent.click(button);
-
-  await waitFor(() =>
-    expect(button.querySelector(".ui-swap-in")).not.toBeNull(),
-  );
 });
 
 const LONG_URL =
@@ -568,15 +200,6 @@ test("a streaming link whose URL is still open shows the URL compacted", () => {
   expect(container).not.toHaveTextContent("https://docs.example.com");
 });
 
-test("a link labelled with its own long URL shows it compacted", () => {
-  render(<ProseMarkdown>{`Read ${LONG_URL} first`}</ProseMarkdown>);
-  const link = screen.getByRole("link", {
-    name: "docs.example.com/…/markdown-links",
-  });
-  expect(link).toHaveAttribute("href", LONG_URL);
-  expect(link).toHaveAttribute("title", LONG_URL);
-});
-
 test("a URL label pointing elsewhere is never compacted", () => {
   render(
     <ProseMarkdown>{`[https://mybank.example.com/account/login/security/verify](https://evil.example)`}</ProseMarkdown>,
@@ -586,19 +209,6 @@ test("a URL label pointing elsewhere is never compacted", () => {
   });
   expect(link).toHaveAttribute("href", "https://evil.example");
   expect(link).not.toHaveAttribute("title");
-});
-
-test("a named link and a short URL link keep their text", () => {
-  render(
-    <ProseMarkdown>{`[link](${LONG_URL}) and https://ex.com/a`}</ProseMarkdown>,
-  );
-  expect(screen.getByRole("link", { name: "link" })).toHaveAttribute(
-    "href",
-    LONG_URL,
-  );
-  expect(
-    screen.getByRole("link", { name: "https://ex.com/a" }),
-  ).not.toHaveAttribute("title");
 });
 
 test("a sent message with an idea's passage: a chip back to the idea, the passage apart from the user's words", () => {

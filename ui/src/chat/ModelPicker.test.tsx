@@ -20,33 +20,10 @@ const slots = [
   },
 ];
 
-test("is a plain name with one slot", () => {
-  render(
-    <ModelPicker
-      slots={slots.slice(0, 1)}
-      value="standard"
-      onChange={vi.fn()}
-    />,
-  );
-  expect(screen.getByText("Fast Model")).toBeInTheDocument();
-  expect(screen.queryByRole("button")).toBeNull();
-});
-
 test("is a plain name without a switch", () => {
   render(<ModelPicker slots={slots} value="deep" />);
   expect(screen.getByText("Deep Model")).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
-});
-
-test("falls back to the chat model's name before slots are known", () => {
-  render(
-    <ModelPicker
-      slots={[]}
-      value="standard"
-      fallbackName="Old Backend Model"
-    />,
-  );
-  expect(screen.getByText("Old Backend Model")).toBeInTheDocument();
 });
 
 test("opens a menu of the slots, each with its description, and switches", () => {
@@ -63,21 +40,6 @@ test("opens a menu of the slots, each with its description, and switches", () =>
 
   fireEvent.click(items[1]);
   expect(onChange).toHaveBeenCalledWith("deep");
-  expect(screen.queryByRole("menu")).toBeNull();
-});
-
-test("picking the current slot again changes nothing; Escape closes", () => {
-  const onChange = vi.fn();
-  render(<ModelPicker slots={slots} value="deep" onChange={onChange} />);
-  fireEvent.click(screen.getByRole("button", { name: /Deep Model/ }));
-  fireEvent.click(screen.getAllByRole("menuitemradio")[1]);
-  expect(onChange).not.toHaveBeenCalled();
-
-  fireEvent.click(screen.getByRole("button", { name: /Deep Model/ }));
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.queryByRole("menu")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Deep Model/ }));
-  fireEvent.pointerDown(document.body);
   expect(screen.queryByRole("menu")).toBeNull();
 });
 

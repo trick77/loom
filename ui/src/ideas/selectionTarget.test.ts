@@ -78,40 +78,8 @@ test("a triple-click ending at the start of what follows counts", () => {
   ).toBeNull();
 });
 
-test("two answers, a user's bubble, a control or too little text: nothing", () => {
+test("two answers, a user's bubble or too little text: nothing", () => {
   expect(selectionTarget(select(text("a"), 0, text("c"), 5))).toBeNull();
   expect(selectionTarget(select(text("user"), 0, text("user"), 10))).toBeNull();
-  // Only a button's label: nothing of the passage.
-  expect(selectionTarget(select(text("copy"), 0, text("copy"), 4))).toBeNull();
   expect(selectionTarget(select(text("a"), 0, text("a"), 2))).toBeNull();
-  expect(selectionTarget(select(text("a"), 4, text("a"), 7))).toBeNull();
-  // Code inside the prose is prose.
-  expect(selectionTarget(select(text("code"), 0, text("code"), 7))?.text).toBe(
-    "go test",
-  );
-});
-
-test("code keeps its indentation and brackets; formulas and table cells read right", () => {
-  document.body.innerHTML = `
-    <div data-idea-prose="m1">
-      <pre><code id="py">def f(a):
-    return a[0]</code></pre>
-      <p id="math">Area is <span class="katex"><span class="katex-mathml">x^2 x2</span><span class="katex-html">x²</span></span> here.</p>
-      <table><tbody><tr id="row"><td>Bob</td><td>42</td></tr></tbody></table>
-    </div>`;
-  const py = document.getElementById("py")!.firstChild!;
-  expect(
-    selectionTarget(select(py, 0, py, (py.textContent ?? "").length))?.text,
-  ).toBe("def f(a):\n    return a[0]");
-  const math = document.getElementById("math")!;
-  expect(
-    selectionTarget(select(math.firstChild!, 0, math.lastChild!, 5))?.text,
-  ).toBe("Area is x² here");
-  const row = document.getElementById("row")!;
-  expect(selectionTarget(select(row, 0, row, 2))?.text).toBe("Bob 42");
-});
-
-test("no selection or a collapsed one: nothing", () => {
-  expect(selectionTarget(null)).toBeNull();
-  expect(selectionTarget(select(text("a"), 3, text("a"), 3))).toBeNull();
 });

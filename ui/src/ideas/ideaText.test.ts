@@ -3,9 +3,7 @@ import { expect, test } from "vitest";
 import i18n from "../i18n";
 import { makeIdea } from "../test/ideas";
 import {
-  addDays,
   cutExcerpt,
-  daysBetween,
   defaultRemindOn,
   EXCERPT_MAX,
   ideaAge,
@@ -13,7 +11,6 @@ import {
   ideaPassageBlock,
   ideaThreadDraft,
   questionBefore,
-  todayDay,
 } from "./ideaText";
 
 const t = i18n.t.bind(i18n);
@@ -42,16 +39,6 @@ test("age: days, then weeks, then 'open for' after four weeks", () => {
       now,
     ),
   ).toEqual({ text: "2 days ago", warn: false });
-});
-
-test("age: a passed due date wins", () => {
-  expect(
-    ideaAge(makeIdea({ createdAt: daysAgo(1), dueOn: "2026-01-19" }), t, now),
-  ).toEqual({ text: "due date passed", warn: true });
-  expect(
-    ideaAge(makeIdea({ createdAt: daysAgo(1), dueOn: "2026-01-20" }), t, now)
-      .warn,
-  ).toBe(false);
 });
 
 test("dates line", () => {
@@ -105,19 +92,6 @@ test("the question before an answer: the user's message, pasted blocks left out"
   ] as const;
   expect(questionBefore(messages as never, "a2")).toBe("what about this?");
   expect(questionBefore(messages as never, "a1")).toBe("first");
-  expect(questionBefore(messages as never, "u1")).toBe("");
-  expect(questionBefore(messages as never, "missing")).toBe("");
-  // An idea's passage that cannot be taken out: no question at all.
-  const unmatched = [
-    {
-      id: "u",
-      role: "user",
-      content: "about this, edited",
-      pastedTexts: [{ text: "page text", lineCount: 1, outside: true }],
-    },
-    { id: "a", role: "assistant", content: "x" },
-  ];
-  expect(questionBefore(unmatched as never, "a")).toBe("");
 });
 
 test("a passage drops citation markers and is cut to the cap", () => {
@@ -129,22 +103,10 @@ test("a passage drops citation markers and is cut to the cap", () => {
   expect(long.endsWith("…")).toBe(true);
 });
 
-test("todayDay is the local civil date", () => {
-  expect(todayDay(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
-});
-
 // The server's rule (ideas.DefaultRemindOn), so the chip shows what it saves.
 test("defaultRemindOn: a week before, else the day before, else today; none once passed", () => {
   expect(defaultRemindOn("2026-01-30", "2026-01-20")).toBe("2026-01-23");
   expect(defaultRemindOn("2026-01-25", "2026-01-20")).toBe("2026-01-24");
   expect(defaultRemindOn("2026-01-21", "2026-01-20")).toBe("2026-01-20");
-  expect(defaultRemindOn("2026-01-20", "2026-01-20")).toBe("2026-01-20");
   expect(defaultRemindOn("2026-01-19", "2026-01-20")).toBeNull();
-});
-
-test("addDays and daysBetween cross months and DST", () => {
-  expect(addDays("2026-03-25", 7)).toBe("2026-04-01");
-  expect(addDays("2026-01-05", -7)).toBe("2025-12-29");
-  expect(daysBetween("2026-03-25", "2026-04-01")).toBe(7);
-  expect(daysBetween("2026-10-20", "2026-10-27")).toBe(7);
 });

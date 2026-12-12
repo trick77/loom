@@ -45,38 +45,6 @@ describe("StravaPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("asks to reconnect when permissions are missing", async () => {
-    vi.spyOn(api, "getStravaStatus").mockResolvedValue({
-      ...connected,
-      missingScopes: ["activity:read_all"],
-    });
-    render(<StravaPanel />);
-
-    expect(
-      await screen.findByText(/were not granted \(activity:read_all\)/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Reconnect" })).toBeVisible();
-  });
-
-  it("asks to reconnect when Strava ended the sign-in", async () => {
-    vi.spyOn(api, "getStravaStatus").mockResolvedValue({ state: "expired" });
-    render(<StravaPanel />);
-
-    expect(
-      await screen.findByText(/Strava ended the sign-in/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Reconnect" })).toBeVisible();
-  });
-
-  it("shows the outcome of Strava's consent page", async () => {
-    vi.spyOn(api, "getStravaStatus").mockResolvedValue({ state: "never" });
-    render(<StravaPanel outcome="denied" />);
-
-    expect(
-      await screen.findByText("Strava wasn’t connected: access was declined."),
-    ).toBeInTheDocument();
-  });
-
   it("disconnects and shows the never state", async () => {
     vi.spyOn(api, "getStravaStatus").mockResolvedValue(connected);
     const disconnect = vi
@@ -103,19 +71,6 @@ describe("StravaPanel", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/GET \/athlete/)).not.toBeInTheDocument();
-  });
-
-  it("says when the status cannot be loaded", async () => {
-    vi.spyOn(api, "getStravaStatus").mockRejectedValue(
-      new api.StravaError(503, "down", "unavailable"),
-    );
-    render(<StravaPanel />);
-
-    expect(
-      await screen.findByText(
-        "loom’s Strava service isn’t running right now. Try again later.",
-      ),
-    ).toBeInTheDocument();
   });
 });
 

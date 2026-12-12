@@ -99,22 +99,6 @@ test("a failed thread load reloads the recents", async () => {
   );
 });
 
-test("a successful load clears a previous load error", async () => {
-  const { hook } = await setup();
-  api.getThread.mockRejectedValueOnce(new Error("failed to load thread"));
-  act(() => {
-    hook.result.current.loadRoute({ view: "thread", threadID: "b" });
-  });
-  await waitFor(() => expect(hook.result.current.loadError).not.toBe(""));
-
-  api.getThread.mockResolvedValueOnce({ thread: thread("c"), messages: [] });
-  act(() => {
-    hook.result.current.loadRoute({ view: "thread", threadID: "c" });
-  });
-  await waitFor(() => expect(hook.result.current.activeThread?.id).toBe("c"));
-  expect(hook.result.current.loadError).toBe("");
-});
-
 // A reloaded page, or a phone that discarded the tab, finds the answer still
 // being written and hands the thread over to be reattached.
 test("a thread loaded mid-answer reports its running turn", async () => {

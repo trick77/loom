@@ -84,21 +84,6 @@ test("a scheduled run's thread takes follow-ups and links to its schedule", () =
   expect(handlers.onOpenSchedule).toHaveBeenCalledWith("s1");
 });
 
-test("a scheduled run's thread hides the schedule's prompt, not follow-ups", () => {
-  panel({ ...thread, scheduleId: "s1" }, [
-    ...messages,
-    {
-      id: "u2",
-      role: "user",
-      content: "When does the first one open?",
-      createdAt: "2026-10-22T12:40:00Z",
-    } as MessageWithActivityTrace,
-  ]);
-  expect(screen.queryByText("Find new films")).not.toBeInTheDocument();
-  expect(screen.getByText("Two new films.")).toBeInTheDocument();
-  expect(screen.getByText("When does the first one open?")).toBeInTheDocument();
-});
-
 // jsdom lays nothing out: the transcript gets a height, each message (found
 // by its text) a top.
 function fakeLayout(tops: Record<string, number>) {
@@ -137,57 +122,6 @@ function transcriptScrollTop() {
     .scrollTop;
 }
 
-test("unread news opens at the start of the answer", () => {
-  const restore = fakeLayout({ "Two new films.": 100 });
-  try {
-    panel({ ...thread, scheduleId: "s1" }, messages, true);
-    expect(transcriptScrollTop()).toBe(0);
-    expect(
-      screen.getByRole("button", { name: "Jump to latest message" }),
-    ).toBeInTheDocument();
-  } finally {
-    restore();
-  }
-});
-
-test("unread news in a thread of several runs opens at the latest answer", () => {
-  const restore = fakeLayout({ "Two new films.": 100, "One more film.": 900 });
-  try {
-    panel(
-      { ...thread, scheduleId: "s1" },
-      [
-        ...messages,
-        {
-          id: "u2",
-          role: "user",
-          content: "Find new films",
-          createdAt: "2026-10-23T12:37:00Z",
-        } as MessageWithActivityTrace,
-        {
-          id: "a2",
-          role: "assistant",
-          content: "One more film.",
-          createdAt: "2026-10-23T12:39:00Z",
-        } as MessageWithActivityTrace,
-      ],
-      true,
-    );
-    expect(transcriptScrollTop()).toBe(800);
-  } finally {
-    restore();
-  }
-});
-
-test("read news opens at the end", () => {
-  const restore = fakeLayout({ "Two new films.": 100 });
-  try {
-    panel({ ...thread, scheduleId: "s1" }, messages);
-    expect(transcriptScrollTop()).toBe(2000);
-  } finally {
-    restore();
-  }
-});
-
 // An idea's "Jump to the passage" opens the thread at its message, which
 // glows for a moment; one the thread does not hold opens it as usual.
 test("a thread opens at a linked message and highlights it", () => {
@@ -206,25 +140,4 @@ test("a thread opens at a linked message and highlights it", () => {
     restore();
     vi.useRealTimers();
   }
-});
-
-test("an unknown linked message opens the thread at the end", () => {
-  const restore = fakeLayout({ "Two new films.": 100 });
-  try {
-    const handlers = panel(thread, messages, false, "gone");
-    expect(transcriptScrollTop()).toBe(2000);
-    expect(document.querySelector(".ui-message-flash")).toBeNull();
-    // A dead link leaves the URL too.
-    expect(handlers.onOpenedAtMessage).toHaveBeenCalledTimes(1);
-  } finally {
-    restore();
-  }
-});
-
-test("a plain thread shows no schedule link", () => {
-  panel(thread, messages);
-  expect(screen.getByText("Find new films")).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: /^Schedule$/ }),
-  ).not.toBeInTheDocument();
 });

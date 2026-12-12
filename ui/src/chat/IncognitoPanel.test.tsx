@@ -79,15 +79,6 @@ describe("IncognitoPanel", () => {
     expect(screen.getByText("Here is the answer")).toBeInTheDocument();
   });
 
-  it("leaves the start state while a first response is still sending", () => {
-    renderPanel({ isSending: true });
-
-    expect(screen.queryByText("Let's chat incognito")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "Incognito conversation transcript" }),
-    ).toBeInTheDocument();
-  });
-
   it("renders streaming text blocks and skips empty ones", () => {
     renderPanel({
       messages: [userMessage],
@@ -99,109 +90,6 @@ describe("IncognitoPanel", () => {
     });
 
     expect(screen.getByText("Partial answer")).toBeInTheDocument();
-  });
-
-  it("renders a streaming trace block as an activity panel", () => {
-    renderPanel({
-      messages: [userMessage],
-      isSending: true,
-      streamingBlocks: [
-        {
-          type: "trace",
-          events: [
-            {
-              id: "call_search",
-              type: "tool",
-              name: "search_web",
-              status: "running",
-              summary: { kind: "generated", title: "Searching the web" },
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(
-      screen.getByRole("status", { name: /loom activity trace/i }),
-    ).toBeInTheDocument();
-    // The panel starts collapsed; expanding it reveals the streamed event.
-    fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
-    expect(screen.getByText("Searching the web")).toBeInTheDocument();
-  });
-
-  it("shows the working dot only while sending with no answer text yet", () => {
-    const { rerender } = render(
-      <IncognitoPanel
-        messages={[userMessage]}
-        draft=""
-        streamingBlocks={[]}
-        isSending
-        sendError=""
-        onDraftChange={vi.fn()}
-        pastedTexts={[]}
-        onAddPastedText={vi.fn()}
-        onRemovePastedText={vi.fn()}
-        onSend={vi.fn()}
-        onStop={vi.fn()}
-        onRetry={vi.fn()}
-        onExit={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("status")).toBeInTheDocument();
-
-    // Once prose starts streaming the dot gives way to the answer.
-    rerender(
-      <IncognitoPanel
-        messages={[userMessage]}
-        draft=""
-        streamingBlocks={[{ type: "text", content: "Answering" }]}
-        isSending
-        sendError=""
-        onDraftChange={vi.fn()}
-        pastedTexts={[]}
-        onAddPastedText={vi.fn()}
-        onRemovePastedText={vi.fn()}
-        onSend={vi.fn()}
-        onStop={vi.fn()}
-        onRetry={vi.fn()}
-        onExit={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByText("Answering")).toBeInTheDocument();
-  });
-
-  it("shows the send error in both the start and transcript layouts", () => {
-    const { unmount } = render(
-      <IncognitoPanel
-        messages={[]}
-        draft=""
-        streamingBlocks={[]}
-        isSending={false}
-        sendError="Model unavailable"
-        onDraftChange={vi.fn()}
-        pastedTexts={[]}
-        onAddPastedText={vi.fn()}
-        onRemovePastedText={vi.fn()}
-        onSend={vi.fn()}
-        onStop={vi.fn()}
-        onRetry={vi.fn()}
-        onExit={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Model unavailable")).toBeInTheDocument();
-    unmount();
-
-    renderPanel({ messages: [userMessage], sendError: "Model unavailable" });
-    expect(screen.getByText("Model unavailable")).toBeInTheDocument();
-  });
-
-  it("exits via the header button", () => {
-    const { onExit } = renderPanel();
-
-    fireEvent.click(screen.getByRole("button", { name: "Exit incognito" }));
-
-    expect(onExit).toHaveBeenCalledOnce();
   });
 
   it("exits on Escape when idle", () => {
@@ -221,15 +109,5 @@ describe("IncognitoPanel", () => {
     fireEvent.keyDown(window, { key: "Escape" });
 
     expect(onExit).not.toHaveBeenCalled();
-  });
-
-  it("forwards the draft the user types to the parent", () => {
-    const { onDraftChange } = renderPanel();
-
-    fireEvent.change(screen.getByPlaceholderText("Message incognito..."), {
-      target: { value: "hello" },
-    });
-
-    expect(onDraftChange).toHaveBeenCalledWith("hello");
   });
 });

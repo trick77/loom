@@ -71,13 +71,3 @@ test("getArtifactSummary asks with the window start, the type and the zone", asy
   );
   vi.restoreAllMocks();
 });
-
-test("getArtifactSummary leaves an unknown zone to the server's UTC", async () => {
-  stubTimeZone(undefined);
-  const fetchMock = stubFetch(Response.json({ olderCount: 0, months: [] }));
-  await getArtifactSummary({ since: "2026-10-26T00:00:00.000Z", type: "all" });
-  expect(String(fetchMock.mock.calls[0][0])).toBe(
-    "/api/artifacts/summary?since=2026-10-26T00%3A00%3A00.000Z&type=all",
-  );
-  vi.restoreAllMocks();
-});

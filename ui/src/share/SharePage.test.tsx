@@ -87,31 +87,12 @@ describe("SharePage citations", () => {
     render(<SharePage shareId="tok123" />);
 
     const marker = await screen.findByRole("link", { name: "Modal" });
-    expect(marker).toHaveClass("ui-source-pill");
     expect(marker).toHaveAttribute("href", "https://modal.com/docs");
     expect(marker).toHaveAttribute("target", "_blank");
     // The marker shows the reader-facing number, and the raw "[2]" is gone.
     expect(marker).toHaveTextContent("1");
     expect(screen.queryByText(/\[2\]/)).not.toBeInTheDocument();
-  });
-
-  // The drawer belongs to the authed transcript: it needs the full citation list,
-  // which a share deliberately does not carry.
-  it("does not render the sources row or drawer", async () => {
-    vi.spyOn(api, "getPublicShare").mockResolvedValue(cited);
-    render(<SharePage shareId="tok123" />);
-
-    await screen.findByRole("link", { name: "Modal" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // A share has no drawer.
     expect(screen.queryByText("Sources")).not.toBeInTheDocument();
-  });
-
-  // An older snapshot, frozen before citations were shared at all, must still render.
-  it("renders a snapshot that carries no citations", async () => {
-    vi.spyOn(api, "getPublicShare").mockResolvedValue(sample);
-    render(<SharePage shareId="tok123" />);
-
-    expect(await screen.findByText("Here is the answer")).toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });

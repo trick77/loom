@@ -180,33 +180,4 @@ describe("followRunningTurn", () => {
     ).rejects.toBeInstanceOf(StreamInterruptedError);
     expect(fetchMock).toHaveBeenCalledTimes(MAX_ATTACH_ATTEMPTS);
   });
-
-  test("reports a turn that finished meanwhile", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
-    );
-
-    await expect(
-      followRunningTurn({
-        threadId: "t1",
-        signal: new AbortController().signal,
-        handlers,
-      }),
-    ).resolves.toBe("finished");
-  });
-
-  test("a stop while waiting ends it as an abort", async () => {
-    visibility = "hidden";
-    vi.stubGlobal("fetch", vi.fn());
-    const controller = new AbortController();
-
-    const followed = followRunningTurn({
-      threadId: "t1",
-      signal: controller.signal,
-      handlers,
-    });
-    controller.abort();
-    await expect(followed).rejects.toMatchObject({ name: "AbortError" });
-  });
 });

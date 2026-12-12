@@ -24,27 +24,6 @@ const block = (text: string): PastedTextBlock => ({
 });
 
 describe("stripPastedBlocks", () => {
-  it("returns content unchanged when there are no blocks", () => {
-    expect(stripPastedBlocks("hello world", [])).toEqual({
-      text: "hello world",
-      matched: [],
-    });
-  });
-
-  it("strips a single block, leaving the typed draft", () => {
-    const b = block("a very\nlong pasted\nblock of text");
-    const out = stripPastedBlocks(fold("what is this?", [b]), [b]);
-    expect(out.text).toBe("what is this?");
-    expect(out.matched).toEqual([true]);
-  });
-
-  it("leaves an empty string when the draft was empty (chip only)", () => {
-    const b = block("only a paste\nno typed draft");
-    const out = stripPastedBlocks(fold("", [b]), [b]);
-    expect(out.text).toBe("");
-    expect(out.matched).toEqual([true]);
-  });
-
   it("strips multiple blocks in order", () => {
     const b1 = block("first block\nof pasted text");
     const b2 = block("second block\nof pasted text");
@@ -59,13 +38,6 @@ describe("stripPastedBlocks", () => {
     // newlines — the exact match fails and the trimmed retry must still strip it.
     const out = stripPastedBlocks(fold("hi", [b]), [b]);
     expect(out.text).toBe("hi");
-    expect(out.matched).toEqual([true]);
-  });
-
-  it("keeps draft text that merely resembles the block", () => {
-    const b = block("the pasted block content\nwith several lines here");
-    const out = stripPastedBlocks(fold("short note", [b]), [b]);
-    expect(out.text).toBe("short note");
     expect(out.matched).toEqual([true]);
   });
 

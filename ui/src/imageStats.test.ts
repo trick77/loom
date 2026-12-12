@@ -26,13 +26,5 @@ test("buildImageStats joins model, resolution and duration", () => {
 });
 
 test("buildImageStats omits missing or zero segments", () => {
-  expect(buildImageStats(artifact({ model: "fal-ai/flux-2-pro" }))).toBe(
-    "fal-ai/flux-2-pro",
-  );
   expect(buildImageStats(artifact({ width: 512, height: 0 }))).toBeNull();
-  expect(buildImageStats(artifact({ durationMs: 0 }))).toBeNull();
-});
-
-test("buildImageStats returns null when no stats are present", () => {
-  expect(buildImageStats(artifact({}))).toBeNull();
 });

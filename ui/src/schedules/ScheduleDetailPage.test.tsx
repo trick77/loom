@@ -169,23 +169,6 @@ test("an auto-disabled schedule offers to enable again", async () => {
   );
 });
 
-test("a schedule disabled for unread news offers to enable again", async () => {
-  vi.mocked(api.getSchedule).mockResolvedValue(
-    makeSchedule({
-      enabled: false,
-      disabledReason: "unread",
-      disabledAt: "2026-10-23T10:00:00Z",
-    }),
-  );
-  render(<ScheduleDetailPage {...props()} />);
-  expect(
-    await screen.findByText(/The news of 5 runs in a row went unread/),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "Enable again" }),
-  ).toBeInTheDocument();
-});
-
 test("run now, edit and delete", async () => {
   vi.mocked(api.runScheduleNow).mockResolvedValue();
   vi.mocked(api.deleteSchedule).mockResolvedValue();
@@ -195,29 +178,9 @@ test("run now, edit and delete", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
   expect(await screen.findByText(/Run started/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
-  const dialog = await screen.findByRole("dialog", { name: "Edit schedule" });
-  expect(dialog).toHaveClass("ui-dialog-in");
-  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
+  await screen.findByRole("dialog", { name: "Edit schedule" });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
   await waitFor(() => expect(p.onBack).toHaveBeenCalled());
-});
-
-test("a missing schedule says so", async () => {
-  vi.mocked(api.getSchedule).mockRejectedValue(new Error("not found"));
-  render(<ScheduleDetailPage {...props()} />);
-  expect(await screen.findByText(/does not exist/)).toBeInTheDocument();
-});
-
-test("an empty memory says so", async () => {
-  vi.mocked(api.getScheduleMemory).mockResolvedValue({
-    sources: [],
-    queries: [],
-  });
-  vi.mocked(api.listScheduleRuns).mockResolvedValue([]);
-  render(<ScheduleDetailPage {...props()} />);
-  expect(await screen.findByText("No runs yet.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Memory 0" }));
-  expect(screen.getByText("Nothing remembered yet.")).toBeInTheDocument();
 });

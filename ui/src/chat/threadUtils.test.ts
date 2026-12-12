@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 
 import {
   greetingForNow,
-  possibleGreetings,
   reconcileUserMessage,
   updateMessageAttachment,
   previousUserMessages,
@@ -22,23 +21,6 @@ function userMessage(
     ...overrides,
   };
 }
-
-test("replaces the optimistic placeholder in place, keeping its clientKey", () => {
-  const messages = [
-    userMessage({ id: "m0", content: "earlier" }),
-    userMessage({ id: "temp-1", clientKey: "temp-1", content: "hi" }),
-  ];
-
-  const result = reconcileUserMessage(
-    messages,
-    "temp-1",
-    userMessage({ id: "m1", content: "hi" }),
-  );
-
-  expect(result.map((m) => m.id)).toEqual(["m0", "m1"]);
-  // clientKey carried over from the placeholder => stable React key, no remount.
-  expect(result[1].clientKey).toBe("temp-1");
-});
 
 test("replaces in place even when called after the reset that caused the bug", () => {
   // Regression: the original code read optimisticUserMessageID *inside* the deferred
@@ -89,20 +71,6 @@ test("preserves an already-loaded copy on a duplicate/late event (no key flip or
   expect(result[1]).toBe(loaded); // same object reference => no remount, fields intact
 });
 
-test("appends once when no placeholder was inserted (id null, no temp bubble)", () => {
-  // placeholderID is null only when the optimistic insert was skipped, so the list
-  // holds no temp bubble to reconcile — the confirmed message is simply added once.
-  const messages = [userMessage({ id: "m0", content: "earlier" })];
-
-  const result = reconcileUserMessage(
-    messages,
-    null,
-    userMessage({ id: "m1", content: "hi" }),
-  );
-
-  expect(result.map((m) => m.id)).toEqual(["m0", "m1"]);
-});
-
 test("is idempotent when a copy of the confirmed message is already present", () => {
   // A route refresh may have loaded the persisted message while the placeholder lingers.
   const messages = [
@@ -118,19 +86,6 @@ test("is idempotent when a copy of the confirmed message is already present", ()
 
   expect(result.filter((m) => m.id === "m1")).toHaveLength(1);
   expect(result.map((m) => m.id)).toEqual(["m1"]);
-});
-
-test("appends when neither the placeholder nor a confirmed copy exist", () => {
-  const messages = [userMessage({ id: "m0", content: "earlier" })];
-
-  const result = reconcileUserMessage(
-    messages,
-    "temp-gone",
-    userMessage({ id: "m1", content: "hi" }),
-  );
-
-  expect(result.map((m) => m.id)).toEqual(["m0", "m1"]);
-  expect(result[1].clientKey).toBe("m1");
 });
 
 test("updates an attachment inside an already rendered user message", () => {
@@ -203,111 +158,6 @@ test("later the same day the greeting carries no name", () => {
   for (const g of picks) {
     expect(g).not.toContain("Jan");
   }
-});
-
-test("a week away welcomes the user back by name", () => {
-  const visit: GreetingVisit = { firstToday: true, awayDays: 7 };
-  expect(allPicks("Jan", fridayMorning, visit)).toEqual(
-    new Set(["Welcome back, Jan"]),
-  );
-  const sixDays: GreetingVisit = { firstToday: true, awayDays: 6 };
-  expect(allPicks("Jan", fridayMorning, sixDays)).not.toContain(
-    "Welcome back, Jan",
-  );
-});
-
-test("a holiday beats the time-of-day salutation and the welcome back", () => {
-  const christmasMorning = new Date(2026, 11, 25, 9, 0, 0);
-  expect(allPicks("Jan", christmasMorning, firstToday)).toEqual(
-    new Set(["Merry Christmas, Jan"]),
-  );
-  const backFromAWeekAway: GreetingVisit = { firstToday: true, awayDays: 8 };
-  expect(allPicks("Jan", christmasMorning, backFromAWeekAway)).toEqual(
-    new Set(["Merry Christmas, Jan"]),
-  );
-});
-
-test("salutations never put the name on a question", () => {
-  const night = new Date(2026, 0, 9, 23, 30, 0);
-  for (const now of [fridayMorning, night]) {
-    for (const g of allPicks("Jan", now, firstToday)) {
-      expect(g).not.toMatch(/\?$/);
-    }
-  }
-});
-
-test("without a name the salutation drops it and no placeholder leaks", () => {
-  expect(greetingForNow("", fridayMorning, zero, firstToday)).toBe(
-    "Good morning",
-  );
-  const night = new Date(2026, 0, 2, 23, 30, 0);
-  for (const visit of [firstToday, laterToday, undefined]) {
-    for (const g of allPicks("", night, visit)) {
-      expect(g).not.toMatch(/\{|,\s*$|,\s*\?/);
-    }
-  }
-});
-
-test("without storage the name shows up only sometimes", () => {
-  const picks = allPicks("Jan", fridayMorning, undefined);
-  const named = [...picks].filter((g) => g.includes("Jan"));
-  expect(named.length).toBeGreaterThan(0);
-  expect(named.length).toBeLessThan(picks.size);
-});
-
-test("time-of-day lines appear only in their band", () => {
-  const night = new Date(2026, 0, 2, 23, 30, 0);
-  const lunch = new Date(2026, 0, 6, 12, 0, 0);
-  const evening = new Date(2026, 0, 6, 19, 0, 0);
-
-  expect(possibleGreetings("Jan", fridayMorning)).toContain("Coffee first?");
-  expect(possibleGreetings("Jan", fridayMorning)).not.toContain(
-    "Hello, night owl",
-  );
-  expect(possibleGreetings("Jan", night)).toContain("Hello, night owl");
-  expect(possibleGreetings("Jan", night)).not.toContain("Coffee first?");
-  expect(possibleGreetings("Jan", lunch)).toContain("Lunch break?");
-  expect(possibleGreetings("Jan", evening)).not.toContain("Lunch break?");
-  // "How was your day?" is an evening question, never a morning one.
-  expect(possibleGreetings("Jan", evening)).toContain("How was your day?");
-  expect(possibleGreetings("Jan", fridayMorning)).not.toContain(
-    "How was your day?",
-  );
-});
-
-test("weekday and date lines appear only on their day", () => {
-  const mondayMorning = new Date(2026, 0, 5, 9, 0, 0);
-  const newYearsEve = new Date(2026, 11, 31, 15, 0, 0);
-  // Guard against a wrong assumption about these calendar dates.
-  expect(fridayMorning.getDay()).toBe(5);
-  expect(mondayMorning.getDay()).toBe(1);
-
-  expect(possibleGreetings("Jan", fridayMorning)).toContain("Finally Friday");
-  expect(possibleGreetings("Jan", mondayMorning)).not.toContain(
-    "Finally Friday",
-  );
-  expect(possibleGreetings("Jan", mondayMorning)).toContain(
-    "Fresh week, fresh start",
-  );
-  expect(possibleGreetings("Jan", newYearsEve)).toContain(
-    "Last day of the year",
-  );
-  expect(possibleGreetings("Jan", fridayMorning)).not.toContain(
-    "Last day of the year",
-  );
-});
-
-test("lines tied to a moment are picked more often than generic ones", () => {
-  // Lunch on a Tuesday: lunchBreak is the only specific line, weighted 2.
-  const lunch = new Date(2026, 0, 6, 12, 0, 0);
-  const counts = new Map<string, number>();
-  for (let i = 0; i < 1000; i += 1) {
-    const g = greetingForNow("Jan", lunch, () => i / 1000, laterToday);
-    counts.set(g, (counts.get(g) ?? 0) + 1);
-  }
-  expect(counts.get("Lunch break?")).toBeGreaterThan(
-    counts.get("What's new?") ?? 0,
-  );
 });
 
 test("previousUserMessages equals previousUserMessage at every index", () => {

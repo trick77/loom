@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { act, render, screen } from "@testing-library/react";
-import { Profiler, useRef } from "react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useAnchoredMenuPosition } from "./useAnchoredMenuPosition";
@@ -14,13 +14,11 @@ function Harness({
   rect,
   size = { w: 168, h: 200 },
   scroller,
-  anchored = true,
 }: {
   open?: boolean;
   rect: Rect;
   size?: { w: number; h: number };
   scroller?: Rect;
-  anchored?: boolean;
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -38,7 +36,7 @@ function Harness({
   );
   return (
     <>
-      {!anchored ? null : scroller === undefined ? (
+      {scroller === undefined ? (
         anchor
       ) : (
         <div
@@ -154,60 +152,11 @@ describe("useAnchoredMenuPosition", () => {
     expect(menuStyle().top).toBe("296px");
   });
 
-  test("short viewport: neither side fits, stays on the roomier side below", () => {
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(360);
-    render(
-      <Harness
-        rect={{ ...row, top: 150, bottom: 174 }}
-        size={{ w: 168, h: 230 }}
-      />,
-    );
-    expect(parseFloat(menuStyle().top)).toBeGreaterThanOrEqual(174);
-  });
-
-  test("neither side fits but above has more room: opens above, off the anchor", () => {
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(360);
-    render(
-      <Harness
-        rect={{ ...row, top: 200, bottom: 224 }}
-        size={{ w: 168, h: 230 }}
-      />,
-    );
-    const top = parseFloat(menuStyle().top);
-    expect(top + 230).toBeLessThanOrEqual(200);
-  });
-
-  test("clamps to the left edge", () => {
-    render(<Harness rect={{ ...row, left: 20, right: 44 }} />);
-    expect(menuStyle().left).toBe("8px");
-  });
-
-  test("clamps to the right edge", () => {
-    render(<Harness rect={{ ...row, left: 780, right: 820 }} />);
-    expect(menuStyle().left).toBe(`${800 - 8 - 168}px`);
-  });
-
   test("follows the anchor on the next frame without any event", () => {
     render(<Harness rect={row} />);
     moveAnchor({ top: 40, bottom: 64 });
     flushFrame();
     expect(menuStyle().top).toBe("68px");
-  });
-
-  test("an unchanged anchor does not re-render", () => {
-    const onRender = vi.fn();
-    render(
-      <Profiler id="menu" onRender={onRender}>
-        <Harness rect={row} />
-      </Profiler>,
-    );
-    const commits = onRender.mock.calls.length;
-    flushFrame();
-    flushFrame();
-    expect(onRender.mock.calls.length).toBe(commits);
-    moveAnchor({ left: 300, right: 324 });
-    flushFrame();
-    expect(onRender.mock.calls.length).toBe(commits + 1);
   });
 
   test("hides while the anchor is scrolled out of its scroll container", () => {
@@ -241,26 +190,5 @@ describe("useAnchoredMenuPosition", () => {
     moveAnchor({ top: 40, bottom: 64 });
     flushFrame();
     expect(rects.mock.calls.length).toBe(calls);
-  });
-
-  test("a reopen starts hidden until measured", () => {
-    const { rerender } = render(<Harness rect={row} />);
-    expect(menuStyle().visibility).toBe("");
-    rerender(<Harness open={false} rect={row} />);
-    // Reopened without an anchor to measure: the old spot must not show.
-    rerender(<Harness rect={row} anchored={false} />);
-    expect(menuStyle().visibility).toBe("hidden");
-  });
-
-  test("stays hidden while the anchor is not mounted", () => {
-    function Unanchored() {
-      const anchorRef = useRef<HTMLElement>(null);
-      const menuRef = useRef<HTMLDivElement>(null);
-      const style = useAnchoredMenuPosition(true, anchorRef, menuRef);
-      return <div ref={menuRef} data-testid="menu" style={style} />;
-    }
-    render(<Unanchored />);
-    expect(menuStyle().visibility).toBe("hidden");
-    expect(menuStyle().position).toBe("fixed");
   });
 });

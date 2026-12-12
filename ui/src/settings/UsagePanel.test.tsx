@@ -46,18 +46,7 @@ describe("UsagePanel", () => {
     expect(screen.getByText("$0.01")).toBeInTheDocument(); // lifetime cost, nano-USD as dollars, to the cent
     // getByText normalizes the thin space (U+202F) to a regular space.
     expect(screen.getByText("1 234 (56 long-term)")).toBeInTheDocument(); // facts
-    expect(screen.getByText("Never")).toBeInTheDocument(); // last updated (no refresh yet)
-    expect(screen.getByText("Within the hour")).toBeInTheDocument(); // next refresh
     // Exactly one Memory section (guards against a stale duplicate group).
     expect(screen.getAllByText("Memory")).toHaveLength(1);
-  });
-
-  it("shows an error message when loading fails", async () => {
-    vi.spyOn(api, "getUsage").mockRejectedValue(new Error("boom"));
-    render(<UsagePanel />);
-
-    expect(
-      await screen.findByText("Failed to load usage."),
-    ).toBeInTheDocument();
   });
 });

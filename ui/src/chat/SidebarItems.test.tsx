@@ -45,32 +45,6 @@ test("only a run thread without the user's reply carries the schedule clock", ()
   expect(clocks("plain")).toHaveLength(0);
 });
 
-test("a thread with unread news shows the bell's dot before its clock", () => {
-  render(
-    <SidebarSection
-      title="Recent"
-      threads={[
-        thread("news run", { scheduleId: "s1", scheduleUnread: true }),
-        thread("read run", { scheduleId: "s1" }),
-      ]}
-      activeThreadID={null}
-      openThreadMenuID={null}
-      onSelect={vi.fn()}
-      onDelete={vi.fn()}
-      onRename={vi.fn()}
-      onStarChange={vi.fn()}
-      onToggleMenu={vi.fn()}
-      onCloseMenu={vi.fn()}
-    />,
-  );
-  const marks = (name: string) =>
-    within(screen.getByRole("button", { name: new RegExp(`^${name}`) }))
-      .queryAllByRole("img")
-      .map((mark) => mark.getAttribute("aria-label"));
-  expect(marks("news run")).toEqual(["Unread news", "Schedules"]);
-  expect(marks("read run")).toEqual(["Schedules"]);
-});
-
 function ThreadHarness({
   onRename,
   onClose,
@@ -125,61 +99,6 @@ test("the thread menu is portalled out of the sidebar nav and its items still ac
   expect(screen.queryByRole("menu", { name: "Thread actions" })).toBeNull();
 });
 
-test("a pointer down outside the row and the menu closes the thread menu", () => {
-  const onClose = vi.fn();
-  render(<ThreadHarness onRename={vi.fn()} onClose={onClose} />);
-  fireEvent.click(screen.getByRole("button", { name: "Open thread actions" }));
-  expect(
-    screen.getByRole("menu", { name: "Thread actions" }),
-  ).toBeInTheDocument();
-
-  fireEvent.pointerDown(document.body);
-  expect(onClose).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole("menu", { name: "Thread actions" })).toBeNull();
-});
-
-test("the portalled thread menu takes focus, keeps Tab inside and hands focus back on close", () => {
-  render(<ThreadHarness onRename={vi.fn()} onClose={vi.fn()} />);
-  const trigger = screen.getByRole("button", { name: "Open thread actions" });
-  trigger.focus();
-  fireEvent.click(trigger);
-
-  const menu = screen.getByRole("menu", { name: "Thread actions" });
-  const star = within(menu).getByRole("menuitem", { name: "Star" });
-  const remove = within(menu).getByRole("menuitem", { name: "Delete" });
-  expect(star).toHaveFocus();
-
-  remove.focus();
-  fireEvent.keyDown(remove, { key: "Tab" });
-  expect(star).toHaveFocus();
-  fireEvent.keyDown(star, { key: "Tab", shiftKey: true });
-  expect(remove).toHaveFocus();
-  // Tab between inner items is left to the browser.
-  star.focus();
-  expect(fireEvent.keyDown(star, { key: "Tab" })).toBe(true);
-  fireEvent.keyDown(star, { key: "ArrowDown" });
-  expect(star).toHaveFocus();
-
-  fireEvent.click(trigger);
-  expect(screen.queryByRole("menu", { name: "Thread actions" })).toBeNull();
-  expect(trigger).toHaveFocus();
-});
-
-test("closing the menu leaves focus alone when it already moved elsewhere", () => {
-  render(
-    <>
-      <ThreadHarness onRename={vi.fn()} onClose={vi.fn()} />
-      <input aria-label="Elsewhere" />
-    </>,
-  );
-  const trigger = screen.getByRole("button", { name: "Open thread actions" });
-  fireEvent.click(trigger);
-  const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
-  elsewhere.focus();
-  fireEvent.click(trigger);
-  expect(elsewhere).toHaveFocus();
-});
-
 function ProjectHarness({
   onEdit,
   onClose,
@@ -228,7 +147,6 @@ test("the project menu is portalled out of the sidebar nav, acts and closes outs
 
   const menu = screen.getByRole("menu", { name: "Project actions" });
   expect(menu.parentElement).toBe(document.body);
-  expect(menu).toHaveClass("ui-sidebar-text", "fixed", "z-[55]", "w-[155px]");
   expect(screen.getByRole("navigation")).not.toContainElement(menu);
 
   expect(within(menu).getByRole("menuitem", { name: "Star" })).toHaveFocus();

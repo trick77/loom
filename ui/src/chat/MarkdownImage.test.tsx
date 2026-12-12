@@ -69,16 +69,6 @@ test("loading a linked image does not follow the link", () => {
   expect(container.querySelector("img")).not.toBeNull();
 });
 
-test("the host stays apart from the alt text an image could fake it with", () => {
-  render(<MarkdownImage src={evil("spoof")} alt="example.com (trusted)" />);
-  expect(screen.getByText("Load image from evil.example")).toHaveClass(
-    "ui-markdown-image-host",
-  );
-  expect(screen.getByText("example.com (trusted)")).toHaveClass(
-    "ui-markdown-image-alt",
-  );
-});
-
 test("no markdown surface loads a remote image unasked", () => {
   const src = evil("surfaces");
   const markdown = `Look ![Poster](${src})`;

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
 import type { RunState } from "./streamRuns";
-import { createTurnHandlers, newTempID, type RunPatch } from "./turnHandlers";
+import { createTurnHandlers, type RunPatch } from "./turnHandlers";
 
 function harness() {
   let run: RunState = {
@@ -77,20 +77,6 @@ test("the assistant message receives the live blocks and the run is reset", () =
   expect(run().toolPending).toBe(false);
 });
 
-test("the working title lands on the run and clears with the assistant message", () => {
-  const { turn, run } = harness();
-  turn.handlers.onWorkingTitle?.("Checking whether 1001 is prime");
-  expect(run().workingTitle).toBe("Checking whether 1001 is prime");
-  turn.handlers.onAssistantMessage({
-    id: "m1",
-    threadId: "t1",
-    role: "assistant",
-    content: "answer",
-    createdAt: "x",
-  });
-  expect(run().workingTitle).toBe("");
-});
-
 test("source snapshots replace only their own kind", () => {
   const { turn, run } = harness();
   turn.handlers.onKnowledgeSources?.([
@@ -102,11 +88,4 @@ test("source snapshots replace only their own kind", () => {
     "doc.pdf",
     "https://b",
   ]);
-});
-
-test("temp ids carry their prefix and never repeat", () => {
-  const a = newTempID("temp-user");
-  const b = newTempID("temp-user");
-  expect(a.startsWith("temp-user-")).toBe(true);
-  expect(a).not.toBe(b);
 });

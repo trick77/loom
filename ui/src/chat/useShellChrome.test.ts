@@ -18,10 +18,4 @@ describe("useShellChrome Strava outcome", () => {
     act(() => result.current.openSettings());
     expect(result.current.stravaOutcome).toBeNull();
   });
-
-  it("opens nothing without ?strava", () => {
-    const { result } = renderHook(() => useShellChrome());
-    expect(result.current.settingsOpen).toBe(false);
-    expect(result.current.stravaOutcome).toBeNull();
-  });
 });

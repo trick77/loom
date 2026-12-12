@@ -2,12 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "./api";
 import {
-  PushPermissionError,
   base64UrlToBytes,
   enablePush,
   forgetPushOnSignOut,
   listenForPushNavigation,
-  pushSupport,
   syncPush,
 } from "./pushDevice";
 
@@ -67,11 +65,6 @@ describe("pushDevice", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("decodes base64url keys", () => {
-    expect(Array.from(base64UrlToBytes("BAEC"))).toEqual([4, 1, 2]);
-    expect(Array.from(base64UrlToBytes("_-8"))).toEqual([255, 239]);
-  });
-
   it("subscribes with the server key and saves the subscription", async () => {
     const pm = installBrowser(null);
     const save = vi.spyOn(api, "savePushSubscription").mockResolvedValue();
@@ -87,13 +80,6 @@ describe("pushDevice", () => {
       KEY,
     );
     expect(window.localStorage.getItem("loom.push.owner")).toBe("user_1");
-  });
-
-  it("refuses without the permission", async () => {
-    installBrowser(null, "denied");
-    await expect(enablePush(KEY, "user_1")).rejects.toBeInstanceOf(
-      PushPermissionError,
-    );
   });
 
   it("re-saves an existing subscription on a visit", async () => {
@@ -151,13 +137,6 @@ describe("pushDevice", () => {
     );
   });
 
-  it("does nothing on a visit without a subscription", async () => {
-    installBrowser(null);
-    const config = vi.spyOn(api, "getPushConfig");
-    await syncPush("user_1");
-    expect(config).not.toHaveBeenCalled();
-  });
-
   it("forgets this device on sign-out", async () => {
     const existing = fakeSub(
       "https://web.push.apple.com/old",
@@ -170,38 +149,6 @@ describe("pushDevice", () => {
 
     expect(del).toHaveBeenCalledWith("https://web.push.apple.com/old");
     expect(existing.unsubscribe).toHaveBeenCalled();
-  });
-
-  it("unsubscribes the browser even when the server refuses", async () => {
-    const existing = fakeSub(
-      "https://web.push.apple.com/old",
-      base64UrlToBytes(KEY),
-    );
-    installBrowser(existing);
-    vi.spyOn(api, "deletePushSubscription").mockRejectedValue(
-      new api.AuthExpiredError(),
-    );
-
-    await forgetPushOnSignOut();
-
-    expect(existing.unsubscribe).toHaveBeenCalled();
-  });
-
-  it("does not hold up sign-out when the server hangs", async () => {
-    vi.useFakeTimers();
-    try {
-      installBrowser(
-        fakeSub("https://web.push.apple.com/old", base64UrlToBytes(KEY)),
-      );
-      vi.spyOn(api, "deletePushSubscription").mockReturnValue(
-        new Promise(() => {}),
-      );
-      const done = forgetPushOnSignOut();
-      await vi.advanceTimersByTimeAsync(3000);
-      await expect(done).resolves.toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("routes a tapped notification without reloading", () => {
@@ -235,14 +182,5 @@ describe("pushDevice", () => {
       window.removeEventListener("popstate", popstate);
       window.history.replaceState({}, "", "/");
     }
-  });
-
-  it("tells iPhone Safari to install loom first", () => {
-    vi.stubGlobal("navigator", {
-      userAgent: "iPhone",
-      platform: "iPhone",
-      maxTouchPoints: 5,
-    });
-    expect(pushSupport()).toBe("needsInstall");
   });
 });

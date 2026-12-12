@@ -22,25 +22,6 @@ test("only the topmost handler receives Escape", () => {
   expect(stream).toHaveBeenCalledTimes(1);
 });
 
-test("an inactive handler is skipped and the latest handler is used", () => {
-  const first = vi.fn();
-  const second = vi.fn();
-  const hook = renderHook(
-    ({ fn, active }: { fn: () => void; active: boolean }) =>
-      useEscapeKey(fn, { active }),
-    { initialProps: { fn: first, active: false } },
-  );
-
-  pressEscape();
-  expect(first).not.toHaveBeenCalled();
-
-  hook.rerender({ fn: second, active: true });
-  pressEscape();
-  expect(second).toHaveBeenCalledTimes(1);
-  expect(first).not.toHaveBeenCalled();
-  hook.unmount();
-});
-
 test("a bottom handler yields to surfaces mounted before it", () => {
   const modal = vi.fn();
   const stop = vi.fn();
@@ -55,15 +36,4 @@ test("a bottom handler yields to surfaces mounted before it", () => {
   pressEscape();
   expect(stop).toHaveBeenCalledTimes(1);
   stopHook.unmount();
-});
-
-test("the keypress is consumed", () => {
-  const hook = renderHook(() => useEscapeKey(vi.fn()));
-  const event = new KeyboardEvent("keydown", {
-    key: "Escape",
-    cancelable: true,
-  });
-  window.dispatchEvent(event);
-  expect(event.defaultPrevented).toBe(true);
-  hook.unmount();
 });

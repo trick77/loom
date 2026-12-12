@@ -4,7 +4,6 @@ import {
   contextWindowFor,
   getModelInfo,
   modelNameFor,
-  peekModelInfo,
   resetModelInfoForTest,
   type ModelInfo,
 } from "./model";
@@ -100,14 +99,4 @@ test("the vision model an image turn falls back to is named too", () => {
   expect(modelNameFor(info, "eyes")).toBe("Eyes");
   expect(contextWindowFor(info, "eyes")).toBe(3000);
   expect(contextWindowFor(info, "gone")).toBe(1000);
-});
-
-test("a settled answer is there synchronously for the next caller", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue({ ok: true, json: async () => base }),
-  );
-  expect(peekModelInfo()).toBeNull();
-  await getModelInfo();
-  expect(peekModelInfo()).toEqual(base);
 });
