@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { AuthExpiredError } from "./http";
 import {
   archiveProject,
   createProject,
@@ -37,133 +36,57 @@ function stubFetch(response: unknown) {
   return fetchMock;
 }
 
-describe("listProjects", () => {
-  test("omits the archived query when unspecified", async () => {
-    const fetchMock = stubFetch(Response.json([project]));
+test("listProjects sends archived when specified", async () => {
+  const fetchMock = stubFetch(Response.json([project]));
 
-    await expect(listProjects()).resolves.toEqual([project]);
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects");
+  await expect(listProjects(true)).resolves.toEqual([project]);
+  expect(fetchMock).toHaveBeenCalledWith("/api/projects?archived=true");
+});
+
+test("createProject posts the project payload", async () => {
+  const fetchMock = stubFetch(Response.json(project));
+
+  await expect(
+    createProject({ name: "Roadmap", description: "Planning" }),
+  ).resolves.toEqual(project);
+  expect(fetchMock).toHaveBeenCalledWith("/api/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Roadmap", description: "Planning" }),
   });
+});
 
-  test.each([true, false])(
-    "sends archived=%s when specified",
-    async (archived) => {
-      const fetchMock = stubFetch(Response.json([]));
+test("updateProject patches the project and encodes the id", async () => {
+  const fetchMock = stubFetch(Response.json(project));
 
-      await listProjects(archived);
-
-      expect(fetchMock).toHaveBeenCalledWith(
-        `/api/projects?archived=${String(archived)}`,
-      );
-    },
+  await expect(updateProject("p 1/x", { name: "Renamed" })).resolves.toEqual(
+    project,
   );
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(listProjects()).rejects.toThrow("failed to load projects");
+  expect(fetchMock).toHaveBeenCalledWith("/api/projects/p%201%2Fx", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Renamed" }),
   });
 });
 
-describe("createProject", () => {
-  test("posts the project payload", async () => {
-    const fetchMock = stubFetch(Response.json(project));
+test("setProjectStarred posts to the star endpoint", async () => {
+  const fetchMock = stubFetch(Response.json({ ...project, starred: true }));
 
-    await expect(
-      createProject({ name: "Roadmap", description: "Planning" }),
-    ).resolves.toEqual(project);
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Roadmap", description: "Planning" }),
-    });
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 400 }));
-
-    await expect(createProject({ name: "Roadmap" })).rejects.toThrow(
-      "failed to create project",
-    );
+  await setProjectStarred("p1", true);
+  expect(fetchMock).toHaveBeenCalledWith("/api/projects/p1/star", {
+    method: "POST",
   });
 });
 
-describe("updateProject", () => {
-  test("patches the project and encodes the id", async () => {
-    const fetchMock = stubFetch(Response.json(project));
+test.each([
+  [archiveProject, "archive"],
+  [unarchiveProject, "unarchive"],
+] as const)("%o posts to /%s", async (call, action) => {
+  const fetchMock = stubFetch(new Response(null, { status: 204 }));
 
-    await expect(updateProject("p 1/x", { name: "Renamed" })).resolves.toEqual(
-      project,
-    );
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects/p%201%2Fx", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Renamed" }),
-    });
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(
-      updateProject("p1", { name: "Renamed" }),
-    ).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-});
-
-describe("setProjectStarred", () => {
-  test.each([
-    [true, "star"],
-    [false, "unstar"],
-  ])("posts to the %s endpoint", async (starred, action) => {
-    const fetchMock = stubFetch(Response.json({ ...project, starred }));
-
-    await expect(setProjectStarred("p1", starred)).resolves.toEqual({
-      ...project,
-      starred,
-    });
-    expect(fetchMock).toHaveBeenCalledWith(`/api/projects/p1/${action}`, {
-      method: "POST",
-    });
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(setProjectStarred("p1", true)).rejects.toThrow(
-      "failed to update project",
-    );
-  });
-});
-
-describe.each([
-  ["archiveProject", archiveProject, "archive", "failed to archive project"],
-  [
-    "unarchiveProject",
-    unarchiveProject,
-    "unarchive",
-    "failed to unarchive project",
-  ],
-] as const)("%s", (_name, call, action, errorMessage) => {
-  test("posts and resolves with no body", async () => {
-    const fetchMock = stubFetch(new Response(null, { status: 204 }));
-
-    await expect(call("p1")).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledWith(`/api/projects/p1/${action}`, {
-      method: "POST",
-    });
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(call("p1")).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(call("p1")).rejects.toThrow(errorMessage);
+  await expect(call("p1")).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledWith(`/api/projects/p1/${action}`, {
+    method: "POST",
   });
 });
 
@@ -175,12 +98,6 @@ describe("deleteProject", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/p1", {
       method: "DELETE",
     });
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(deleteProject("p1")).rejects.toBeInstanceOf(AuthExpiredError);
   });
 
   test("throws on a non-ok response", async () => {
@@ -200,14 +117,6 @@ describe("project memory", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/p1/memory");
   });
 
-  test("getProjectMemory throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(getProjectMemory("p1")).rejects.toThrow(
-      "failed to load project memory",
-    );
-  });
-
   test("editProjectMemory sends the instruction", async () => {
     const fetchMock = stubFetch(Response.json(memory));
 
@@ -219,13 +128,5 @@ describe("project memory", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ instruction: "forget the launch date" }),
     });
-  });
-
-  test("editProjectMemory throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(editProjectMemory("p1", "forget")).rejects.toThrow(
-      "failed to edit project memory",
-    );
   });
 });

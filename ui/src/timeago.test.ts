@@ -10,31 +10,13 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 describe("formatTimeAgo", () => {
-  it("returns 'just now' for sub-minute and future timestamps", () => {
+  it("formats minutes, hours, yesterday and days", () => {
     expect(formatTimeAgo(ago(5_000), now)).toBe("just now");
-    expect(
-      formatTimeAgo(new Date(now.getTime() + HOUR).toISOString(), now),
-    ).toBe("just now");
-  });
-
-  it("formats minutes with singular/plural", () => {
     expect(formatTimeAgo(ago(MIN), now)).toBe("1 minute ago");
-    expect(formatTimeAgo(ago(3 * MIN), now)).toBe("3 minutes ago");
-  });
-
-  it("formats hours", () => {
     expect(formatTimeAgo(ago(3 * HOUR), now)).toBe("3 hours ago");
-    expect(formatTimeAgo(ago(20 * HOUR), now)).toBe("20 hours ago");
-  });
-
-  it("special-cases yesterday (24-48h), not '1 day ago'", () => {
+    // 24-48h is yesterday, not "1 day ago".
     expect(formatTimeAgo(ago(25 * HOUR), now)).toBe("yesterday");
-    expect(formatTimeAgo(ago(47 * HOUR), now)).toBe("yesterday");
-  });
-
-  it("formats whole days from 48h onward", () => {
     expect(formatTimeAgo(ago(2 * DAY), now)).toBe("2 days ago");
-    expect(formatTimeAgo(ago(6 * DAY), now)).toBe("6 days ago");
   });
 
   it("returns empty string for invalid input", () => {

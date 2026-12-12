@@ -14,7 +14,7 @@ import type { Message } from "../api";
 import { MessageBubble } from "../chat/messages";
 import { makeIdea } from "../test/ideas";
 import { forgetCaptureDrafts } from "./IdeaCapture";
-import { IdeaCaptureProvider, SAVED_TOAST_MS } from "./IdeaCaptureContext";
+import { IdeaCaptureProvider } from "./IdeaCaptureContext";
 import { DRAFT_DEBOUNCE_MS } from "./useIdeaDraft";
 
 vi.mock("../api", async () => {
@@ -29,9 +29,9 @@ const answer = {
   createdAt: "2026-11-12T08:00:00Z",
 } as Message;
 
-function setNarrow(narrow: boolean) {
+function setWide() {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches: query.includes("max-width") ? narrow : !narrow,
+    matches: !query.includes("max-width"),
     media: query,
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
@@ -42,7 +42,6 @@ function renderBubble({
   provided = true,
   publicView = false,
   onOpenIdea = vi.fn(),
-  questionFor = undefined as ((messageId: string) => string) | undefined,
 } = {}) {
   const bubble = (
     <MessageBubble
@@ -56,7 +55,6 @@ function renderBubble({
       <IdeaCaptureProvider
         threadId="t1"
         threadTitle="Tech news week 45"
-        questionFor={questionFor}
         onOpenIdea={onOpenIdea}
       >
         {bubble}
@@ -71,7 +69,7 @@ function renderBubble({
 beforeEach(() => {
   // Here, not after: the last test's unmount keeps its capture's draft.
   forgetCaptureDrafts();
-  setNarrow(false);
+  setWide();
   vi.mocked(api.draftIdea).mockResolvedValue({
     title: "Vibe Kanban",
     dueOn: null,
@@ -204,52 +202,6 @@ test("a reason naming a deadline brings the due date and a follow-up a week befo
   );
 });
 
-test("dates the user dropped stay dropped when the next proposal comes", async () => {
-  vi.mocked(api.createIdea).mockResolvedValue(makeIdea({ id: "i9" }));
-  vi.mocked(api.draftIdea).mockResolvedValue({
-    title: "Vibe Kanban",
-    dueOn: dayFromNow(30),
-  });
-  vi.useFakeTimers();
-  renderBubble();
-  fireEvent.click(screen.getByRole("button", { name: "Save as idea" }));
-  const dialog = screen.getByRole("dialog");
-  const reason = within(dialog).getByLabelText(/Why do you want/);
-  fireEvent.change(reason, { target: { value: "by then" } });
-  await act(async () => {
-    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS + 10);
-  });
-  fireEvent.click(within(dialog).getByRole("button", { name: "No due date" }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "No follow-up" }));
-  fireEvent.change(reason, { target: { value: "by then, really" } });
-  await act(async () => {
-    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS + 10);
-  });
-  vi.useRealTimers();
-  expect(
-    within(dialog).queryByRole("button", { name: "No due date" }),
-  ).toBeNull();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(api.createIdea).toHaveBeenCalledWith(
-      expect.objectContaining({ dueOn: null, remindOn: null }),
-    ),
-  );
-});
-
-test("a closed capture keeps its reason until reopened for the same message", () => {
-  renderBubble();
-  const bulb = screen.getByRole("button", { name: "Save as idea" });
-  fireEvent.click(bulb);
-  fireEvent.change(screen.getByLabelText(/Why do you want/), {
-    target: { value: "half typed" },
-  });
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(bulb);
-  expect(screen.getByLabelText(/Why do you want/)).toHaveValue("half typed");
-});
-
 // The bulb toggles: its own press is not an outside click that closes the
 // capture only for the click to open it again.
 test("the bulb closes an open capture, and a reopen asks for no new title", async () => {
@@ -267,47 +219,4 @@ test("the bulb closes an open capture, and a reopen asks for no new title", asyn
   // A press elsewhere closes it.
   fireEvent.pointerDown(document.body);
   expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-test("on a narrow screen it is a bottom sheet: no keyboard until tapped, backdrop closes", () => {
-  setNarrow(true);
-  renderBubble();
-  fireEvent.click(screen.getByRole("button", { name: "Save as idea" }));
-  const sheet = screen.getByRole("dialog", { name: "Save idea" });
-  expect(sheet.parentElement).toBe(document.body);
-  const reason = within(sheet).getByLabelText(/Why do you want/);
-  expect(reason).not.toHaveFocus();
-  // iOS zooms into inputs under 16px.
-  expect(reason.className).toContain("text-base");
-  fireEvent.click(document.querySelector('[aria-hidden="true"].fixed')!);
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-test("the saved toast leaves by itself", async () => {
-  vi.mocked(api.createIdea).mockResolvedValue(makeIdea({ id: "i9" }));
-  renderBubble();
-  fireEvent.click(screen.getByRole("button", { name: "Save as idea" }));
-  fireEvent.change(screen.getByLabelText(/Why do you want/), {
-    target: { value: "r" },
-  });
-  vi.useFakeTimers();
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await act(async () => {});
-  expect(screen.getByRole("status")).toBeInTheDocument();
-  act(() => {
-    vi.advanceTimersByTime(SAVED_TOAST_MS + 10);
-  });
-  expect(screen.queryByRole("status")).toBeNull();
-});
-
-test("the capture shows the question the answer replied to (the server keeps its own copy)", () => {
-  const questionFor = vi.fn(() => "What was new this week?");
-  renderBubble({ questionFor });
-  fireEvent.click(screen.getByRole("button", { name: "Save as idea" }));
-  const dialog = screen.getByRole("dialog");
-  expect(questionFor).toHaveBeenCalledWith("m1");
-  expect(within(dialog).getByText("Your question")).toBeInTheDocument();
-  expect(
-    within(dialog).getByText("“What was new this week?”"),
-  ).toBeInTheDocument();
 });

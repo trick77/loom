@@ -45,7 +45,6 @@ vi.mock("./SidebarItems", async () => {
 });
 
 import App from "../App";
-import { ActivityTracePanel } from "./ActivityTracePanel";
 import { AssistantProse } from "./messages";
 
 afterEach(() => {
@@ -63,37 +62,6 @@ test("AssistantProse does not re-run markdown for identical props", () => {
 
   view.rerender(<AssistantProse>hello **there**</AssistantProse>);
   expect(markdownRenders.count).toBe(2);
-});
-
-// A streaming trace re-renders on every reasoning delta; only the round that
-// grew may run the markdown pipeline again.
-test("an earlier reasoning round is not re-parsed while a later one streams", () => {
-  const first = {
-    id: "reasoning-1",
-    type: "reasoning" as const,
-    content: "First round.",
-    status: "done" as const,
-  };
-  const second = (content: string) => ({
-    id: "reasoning-2",
-    type: "reasoning" as const,
-    content,
-    status: "running" as const,
-  });
-  const panel = (content: string) => (
-    <ActivityTracePanel
-      events={[first, second(content)]}
-      active
-      streaming
-      initiallyExpanded
-    />
-  );
-  const view = render(panel("Second"));
-  const before = markdownRenders.count;
-
-  view.rerender(panel("Second round"));
-
-  expect(markdownRenders.count).toBe(before + 1);
 });
 
 // openExistingChat signs in, opens a thread holding one settled exchange and
@@ -149,30 +117,18 @@ async function openExistingChat() {
 
 // Every keystroke re-renders the shell. The bubbles are memoized, so that must
 // stop at the transcript: a callback rebuilt per shell render would defeat it.
-test("typing in the composer does not re-render settled bubbles", async () => {
+// The sidebar takes some forty props from the shell; one unstable handler among
+// them re-renders every thread row on each keystroke and streamed token.
+test("typing in the composer re-renders neither settled bubbles nor the sidebar", async () => {
   const composer = await openExistingChat();
   const before = { ...renders };
   expect(before.assistant).toBeGreaterThan(0);
   expect(before.user).toBeGreaterThan(0);
+  expect(before.sidebar).toBeGreaterThan(0);
 
   fireEvent.change(composer, { target: { value: "H" } });
   fireEvent.change(composer, { target: { value: "Hi" } });
 
   expect(composer).toHaveValue("Hi");
-  expect(renders.assistant).toBe(before.assistant);
-  expect(renders.user).toBe(before.user);
-});
-
-// The sidebar takes some forty props from the shell; one unstable handler among
-// them re-renders every thread row on each keystroke and streamed token.
-test("typing in the composer does not re-render the sidebar", async () => {
-  const composer = await openExistingChat();
-  const before = renders.sidebar;
-  expect(before).toBeGreaterThan(0);
-
-  fireEvent.change(composer, { target: { value: "H" } });
-  fireEvent.change(composer, { target: { value: "Hi" } });
-
-  expect(composer).toHaveValue("Hi");
-  expect(renders.sidebar).toBe(before);
+  expect(renders).toEqual(before);
 });

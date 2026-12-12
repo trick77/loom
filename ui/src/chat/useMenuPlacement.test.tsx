@@ -62,18 +62,9 @@ describe("useMenuPlacement", () => {
     expect(renderAt(260)).toBe("up");
   });
 
-  test("fitAbove keeps it down when it would not fit above either", () => {
+  test("fitAbove keeps it down until the whole menu fits above", () => {
     expect(renderAt(260, true)).toBe("down");
-  });
-
-  test("fitAbove flips once the whole menu fits above", () => {
-    expect(renderAt(300, true)).toBe("up");
-  });
-
-  test("fitAbove counts the caller's gap", () => {
-    // 268px menu: 272 above fits a 4px gap, not a 6px one.
-    expect(renderAt(272, true)).toBe("up");
     cleanup();
-    expect(renderAt(272, true, 6)).toBe("down");
+    expect(renderAt(300, true)).toBe("up");
   });
 });

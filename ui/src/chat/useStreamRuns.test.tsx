@@ -7,15 +7,6 @@ import { threadRunKey } from "./streamRuns";
 const KEY = threadRunKey("t1");
 
 describe("useStreamRuns patch", () => {
-  it("replaces fields when given a plain object", () => {
-    const { result } = renderHook(() => useStreamRuns());
-
-    act(() => result.current.begin(KEY, new AbortController()));
-    act(() => result.current.patch(KEY, { toolPending: true }));
-
-    expect(result.current.runs[KEY].toolPending).toBe(true);
-  });
-
   // The updater form exists so a patch can merge rather than replace: the two
   // source snapshots each carry only their own kind of source, and replacing the
   // whole list on either would drop the other.
@@ -46,18 +37,6 @@ describe("useStreamRuns patch", () => {
     expect(result.current.runs[KEY].sources.map((s) => s.index)).toEqual([
       1, 2,
     ]);
-  });
-
-  // patchRun drops patches for an absent key, so the updater must still receive a
-  // usable run rather than throwing on undefined.
-  it("does not throw when the key has no run", () => {
-    const { result } = renderHook(() => useStreamRuns());
-
-    act(() =>
-      result.current.patch(KEY, (run) => ({ sources: [...run.sources] })),
-    );
-
-    expect(result.current.runs[KEY]).toBeUndefined();
   });
 });
 

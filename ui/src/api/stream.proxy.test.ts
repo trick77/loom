@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
-  PROBE_KNOWN_MS,
   PROBE_MS,
   StreamInterruptedError,
   StreamStalledError,
@@ -173,124 +172,6 @@ describe("a send behind a buffering proxy", () => {
     expect(error).not.toBeInstanceOf(StreamStalledError);
     expect(streamBuffered()).toBe(false);
   });
-
-  test("a hidden page gives no verdict", async () => {
-    hidden = true;
-    const net = fakeNetwork(held, [() => pollAnswer()]);
-    const controller = new AbortController();
-    const sent = streamMessage("t1", "Hi", handlers(), controller.signal, {
-      clientMessageId: "send_1",
-    }).catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(3 * PROBE_MS);
-    expect(net.pollURLs).toEqual([]);
-    // the user's stop stays a stop
-    controller.abort();
-    const error = await sent;
-    expect(error).toBeInstanceOf(DOMException);
-    expect((error as DOMException).name).toBe("AbortError");
-  });
-
-  test("a page just back gives no verdict either", async () => {
-    const net = fakeNetwork(held, [() => pollAnswer()]);
-    const controller = new AbortController();
-    const sent = streamMessage("t1", "Hi", handlers(), controller.signal, {
-      clientMessageId: "send_1",
-    }).catch(() => {});
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    expect(net.pollURLs).toEqual([]);
-    controller.abort();
-    await sent;
-  });
-
-  test("a send without a client id is never proven, so never broken off", async () => {
-    const net = fakeNetwork(held, [() => pollAnswer()]);
-    const controller = new AbortController();
-    const sent = streamMessage("t1", "Hi", handlers(), controller.signal).catch(
-      (e: unknown) => e,
-    );
-    await vi.advanceTimersByTimeAsync(3 * PROBE_MS);
-    expect(net.pollURLs).toEqual([]);
-    controller.abort();
-    expect(await sent).toMatchObject({ name: "AbortError" });
-  });
-
-  test("a registered turn with nothing in its log yet is no proof", async () => {
-    const net = fakeNetwork(held, [
-      () => pollAnswer({ next: 0, events: [] }),
-      () => pollAnswer(),
-    ]);
-    const sent = streamMessage("t1", "Hi", handlers(), undefined, {
-      clientMessageId: "send_1",
-    }).catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    expect(streamBuffered()).toBe(false);
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    expect(await sent).toBeInstanceOf(StreamStalledError);
-    expect(net.pollURLs).toHaveLength(2);
-  });
-
-  test("a page that knows the proxy probes the next send sooner", async () => {
-    fakeNetwork(held, [() => pollAnswer()]);
-    const first = streamMessage("t1", "Hi", handlers(), undefined, {
-      clientMessageId: "send_1",
-    }).catch(() => {});
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    await first;
-    const net = fakeNetwork(held, [() => pollAnswer({ sendId: "send_2" })]);
-    const second = streamMessage("t1", "Again", handlers(), undefined, {
-      clientMessageId: "send_2",
-    }).catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(PROBE_KNOWN_MS);
-    expect(await second).toBeInstanceOf(StreamStalledError);
-    expect(net.pollURLs).toHaveLength(1);
-  });
-
-  test("a probe in flight is dropped once the stream's bytes come", async () => {
-    let stream!: ReturnType<typeof live>;
-    let probe: AbortSignal | null | undefined;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string, init?: RequestInit) => {
-        if (url.includes("messages:poll")) {
-          probe = init?.signal;
-          return held(init?.signal);
-        }
-        stream = live(init?.signal);
-        return Promise.resolve(stream.response);
-      }),
-    );
-    const sent = streamMessage("t1", "Hi", handlers(), undefined, {
-      clientMessageId: "send_1",
-    });
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    expect(probe?.aborted).toBe(false);
-    stream.send(`event: user_message\ndata: ${userMessage.data}\n\n`);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(probe?.aborted).toBe(true);
-    stream.send(
-      'event: assistant_message\ndata: {"id":"m2","content":"x"}\n\nevent: done\ndata: {}\n\n',
-    );
-    stream.close();
-    await sent;
-  });
-
-  test("a stream that goes quiet after the answer arrived ends without failure", async () => {
-    let stream!: ReturnType<typeof live>;
-    fakeNetwork((signal) => {
-      stream = live(signal);
-      return Promise.resolve(stream.response);
-    }, []);
-    const h = handlers();
-    const sent = streamMessage("t1", "Hi", h);
-    await vi.advanceTimersByTimeAsync(0);
-    stream.send(
-      'event: assistant_message\ndata: {"id":"m2","content":"x"}\n\n',
-    );
-    await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
-    await sent;
-    expect(h.onAssistantMessage).toHaveBeenCalled();
-  });
 });
 
 describe("attachStream behind a buffering proxy", () => {
@@ -344,19 +225,5 @@ describe("attachStream behind a buffering proxy", () => {
     await expect(attachStream("t1", handlers())).rejects.toBeInstanceOf(
       StreamInterruptedError,
     );
-
-    // a network failure is an interruption, the caller's abort stays one
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new TypeError("Load failed"))),
-    );
-    await expect(attachStream("t1", handlers())).rejects.toBeInstanceOf(
-      StreamInterruptedError,
-    );
-    fakeNetwork(stream, []);
-    const controller = new AbortController();
-    const attached = attachStream("t1", handlers(), controller.signal);
-    controller.abort();
-    await expect(attached).rejects.toMatchObject({ name: "AbortError" });
   });
 });

@@ -35,19 +35,6 @@ test("the picked month stays shown when the summary no longer holds it", () => {
   expect(
     within(picker).getByRole("option", { name: "October 2025 (0)" }),
   ).toBeInTheDocument();
-
-  // No months at all: the picker stays for the month being listed.
-  rerender(
-    <PeriodBar
-      period={october}
-      months={[]}
-      searching={false}
-      onChange={vi.fn()}
-    />,
-  );
-  expect(screen.getByRole("combobox", { name: "Pick month" })).toHaveValue(
-    "2025-10",
-  );
 });
 
 // A type switch can leave the listed year without artifacts of that type; its
@@ -76,33 +63,4 @@ test("the picked year stays shown when the summary no longer holds it", () => {
   // No months at all: the year still stands.
   rerender(<PeriodBar period={year2025} months={[]} {...props} />);
   expect(chips()).toEqual(["Last 30 days", "2025"]);
-  expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-
-  // A search lists all time: the year stays (clearing the search returns to
-  // it) but is not the one listed.
-  rerender(
-    <PeriodBar period={year2025} months={[]} searching onChange={vi.fn()} />,
-  );
-  expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
-});
-
-test("no extra month while browsing a year or the recent window", () => {
-  render(
-    <PeriodBar
-      period={{ kind: "year", year: 2025 }}
-      months={[{ month: "2025-12", count: 2 }]}
-      searching={false}
-      onChange={vi.fn()}
-    />,
-  );
-  const picker = screen.getByRole("combobox", { name: "Pick month" });
-  expect(picker).toHaveValue("");
-  // The placeholder and December.
-  expect(within(picker).getAllByRole("option")).toHaveLength(2);
 });

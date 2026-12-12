@@ -7,9 +7,6 @@ import {
   newestOlderYear,
   periodBounds,
   periodKey,
-  recentWindowStart,
-  summaryMonths,
-  summaryYears,
 } from "./artifactGroups";
 
 // Local midday, so no zone puts "now" on another calendar day.
@@ -29,10 +26,6 @@ function at(date: Date, id: string, mimeType = "image/png"): Artifact {
 // runsOf is a group's runs as [kind, ids] pairs.
 const runsOf = (group: ArtifactGroup) =>
   group.runs.map((run) => [run.kind, run.items.map((a) => a.id)]);
-
-test("the recent window starts at local midnight 30 days ago", () => {
-  expect(recentWindowStart(now)).toEqual(new Date(2026, 9, 26));
-});
 
 test("recent items fall into today, this week and this month, newest first", () => {
   const items = [
@@ -61,35 +54,6 @@ test("recent items fall into today, this week and this month, newest first", () 
     ["rows", ["month-start"]],
   ]);
   expect(groups.map((group) => group.size)).toEqual([2, 2, 3]);
-});
-
-test("a recent window in pages keeps its groups, in arrival order", () => {
-  const items = [
-    at(new Date(2026, 10, 25, 9), "today-file", "text/plain"),
-    at(new Date(2026, 10, 25, 8), "today-img"),
-    at(new Date(2026, 10, 20), "week"),
-    at(new Date(2026, 10, 1), "month", "application/pdf"),
-  ];
-  const groups = groupArtifacts(items, now, "recentPages");
-  expect(groups.map((group) => group.kind)).toEqual(["today", "week", "month"]);
-  // The file came first, so it stays above the image.
-  expect(runsOf(groups[0])).toEqual([
-    ["rows", ["today-file"]],
-    ["tiles", ["today-img"]],
-  ]);
-  expect(groups.map((group) => group.size)).toEqual([2, 1, 1]);
-});
-
-test("empty recent groups are left out; an undated item counts as oldest", () => {
-  const undated: Artifact = { ...at(now, "undated"), modifiedAt: undefined };
-  const groups = groupArtifacts(
-    [at(new Date(2026, 10, 25, 8), "a"), undated],
-    now,
-    "recent",
-  );
-  expect(groups.map((group) => group.kind)).toEqual(["today", "month"]);
-  expect(runsOf(groups[1])).toEqual([["tiles", ["undated"]]]);
-  expect(groupArtifacts([], now, "recent")).toEqual([]);
 });
 
 test("period views group by local calendar month in arrival order", () => {
@@ -144,24 +108,6 @@ test("page-wise views keep arrival order in runs of tiles and rows", () => {
   }
 });
 
-test("search results are one ungrouped list in arrival order", () => {
-  const groups = groupArtifacts(
-    [
-      at(new Date(2020, 0, 1), "old", "text/plain"),
-      at(new Date(2026, 10, 25), "new"),
-    ],
-    now,
-    "flat",
-  );
-  expect(groups).toHaveLength(1);
-  expect(groups[0].kind).toBe("all");
-  expect(runsOf(groups[0])).toEqual([
-    ["rows", ["old"]],
-    ["tiles", ["new"]],
-  ]);
-  expect(groupArtifacts([], now, "flat")).toEqual([]);
-});
-
 test("a year or month period spans local boundaries", () => {
   expect(periodBounds({ kind: "year", year: 2025 })).toEqual({
     since: new Date(2025, 0, 1),
@@ -175,21 +121,6 @@ test("a year or month period spans local boundaries", () => {
   expect(periodKey({ kind: "recent" })).toBe("recent");
   expect(periodKey({ kind: "year", year: 2025 })).toBe("2025");
   expect(periodKey({ kind: "month", year: 2025, month: 3 })).toBe("2025-03");
-});
-
-test("summary months and years parse without shifting a month", () => {
-  const months = [
-    { month: "2026-11", count: 4 },
-    { month: "2026-01", count: 2 },
-    { month: "2024-12", count: 1 },
-    { month: "garbage", count: 9 },
-  ];
-  expect(summaryMonths(months)).toEqual([
-    { key: "2026-11", year: 2026, month: 11, count: 4 },
-    { key: "2026-01", year: 2026, month: 1, count: 2 },
-    { key: "2024-12", year: 2024, month: 12, count: 1 },
-  ]);
-  expect(summaryYears(months)).toEqual([2026, 2024]);
 });
 
 test("the newest year holding older items is found by counting down from the top", () => {

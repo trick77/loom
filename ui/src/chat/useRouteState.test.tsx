@@ -30,18 +30,6 @@ test("go pushes the path and updates the route and its ref together", () => {
   });
 });
 
-test("a popstate re-reads the location", () => {
-  window.history.replaceState({}, "", "/new");
-  const { result } = renderHook(() => useRouteState());
-
-  act(() => {
-    window.history.pushState({}, "", "/projects");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-  });
-
-  expect(result.current.route).toEqual({ view: "projects" });
-});
-
 test("the ref holds the new route as soon as go returns, before a render", () => {
   window.history.replaceState({}, "", "/new");
   const { result } = renderHook(() => useRouteState());

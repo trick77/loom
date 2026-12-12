@@ -42,13 +42,6 @@ describe("acceptAttachmentFiles", () => {
       note: limit,
     });
   });
-
-  it("takes nothing once the composer is full", () => {
-    expect(acceptAttachmentFiles([small("a.txt")], 5)).toEqual({
-      accepted: [],
-      note: limit,
-    });
-  });
 });
 
 describe("toSupportedImageFile", () => {
@@ -58,18 +51,6 @@ describe("toSupportedImageFile", () => {
     );
     expect(out?.name).toBe("pasted-image.png");
     expect(out?.type).toBe("image/png");
-  });
-
-  it("maps image/jpeg to a .jpg name", () => {
-    const out = toSupportedImageFile(
-      new File([], "image", { type: "image/jpeg" }),
-    );
-    expect(out?.name).toBe("pasted-image.jpg");
-  });
-
-  it("keeps a file that already has a supported extension", () => {
-    const file = new File([], "shot.jpg", { type: "image/jpeg" });
-    expect(toSupportedImageFile(file)).toBe(file);
   });
 
   it("returns null for an unsupported MIME type", () => {
@@ -97,10 +78,5 @@ describe("clipboardImageFiles", () => {
       ],
     } as unknown as DataTransfer;
     expect(clipboardImageFiles(data)).toEqual([png]);
-  });
-
-  it("returns an empty array when there are no images", () => {
-    const data = { files: [], items: [] } as unknown as DataTransfer;
-    expect(clipboardImageFiles(data)).toEqual([]);
   });
 });

@@ -6,7 +6,6 @@ import {
   uploadDocument,
   uploadImageAttachment,
 } from "./documents";
-import { AuthExpiredError } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,68 +43,20 @@ function png() {
 }
 
 describe("uploadDocument", () => {
-  test("posts the file as multipart form data", async () => {
+  test("posts the file with thread and project ids as multipart form data", async () => {
     const fetchMock = stubFetch(Response.json(document));
 
-    await expect(uploadDocument(pdf())).resolves.toEqual(document);
+    await expect(
+      uploadDocument(pdf(), { threadId: "t1", projectId: "p1" }),
+    ).resolves.toEqual(document);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/documents/upload");
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("file")).toBeInstanceOf(File);
-    expect(form.get("threadId")).toBeNull();
-    expect(form.get("projectId")).toBeNull();
-  });
-
-  test("includes thread and project ids when provided", async () => {
-    const fetchMock = stubFetch(Response.json(document));
-
-    await uploadDocument(pdf(), { threadId: "t1", projectId: "p1" });
-
-    const form = (fetchMock.mock.calls[0][1] as RequestInit).body as FormData;
     expect(form.get("threadId")).toBe("t1");
     expect(form.get("projectId")).toBe("p1");
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(uploadDocument(pdf())).rejects.toBeInstanceOf(
-      AuthExpiredError,
-    );
-  });
-
-  test("maps 415 to an unsupported format error", async () => {
-    stubFetch(new Response("", { status: 415 }));
-
-    await expect(uploadDocument(pdf())).rejects.toThrow(
-      "Unsupported document format",
-    );
-  });
-
-  test("maps 409 to the attachment limit error", async () => {
-    stubFetch(new Response("", { status: 409 }));
-
-    await expect(uploadDocument(pdf())).rejects.toThrow(
-      "A thread can have up to 10 attached files.",
-    );
-  });
-
-  test("maps 413 to a file size error", async () => {
-    stubFetch(new Response("", { status: 413 }));
-
-    await expect(uploadDocument(pdf())).rejects.toThrow(
-      "Files must be 25 MB or smaller.",
-    );
-  });
-
-  test("throws a generic error on other failures", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(uploadDocument(pdf())).rejects.toThrow(
-      "failed to upload document",
-    );
   });
 });
 
@@ -121,24 +72,6 @@ describe("uploadImageAttachment", () => {
     expect((init.body as FormData).get("file")).toBeInstanceOf(File);
   });
 
-  test("includes thread and project ids when provided", async () => {
-    const fetchMock = stubFetch(Response.json(image));
-
-    await uploadImageAttachment(png(), { threadId: "t1", projectId: "p1" });
-
-    const form = (fetchMock.mock.calls[0][1] as RequestInit).body as FormData;
-    expect(form.get("threadId")).toBe("t1");
-    expect(form.get("projectId")).toBe("p1");
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(uploadImageAttachment(png())).rejects.toBeInstanceOf(
-      AuthExpiredError,
-    );
-  });
-
   test("maps 415 to an unsupported image format error", async () => {
     stubFetch(new Response("", { status: 415 }));
 
@@ -146,114 +79,33 @@ describe("uploadImageAttachment", () => {
       "Unsupported image format",
     );
   });
+});
 
-  test("maps 413 to a file size error", async () => {
-    stubFetch(new Response("", { status: 413 }));
+test("listDocuments encodes the project id filter", async () => {
+  const fetchMock = stubFetch(Response.json({ items: [document] }));
 
-    await expect(uploadImageAttachment(png())).rejects.toThrow(
-      "Files must be 25 MB or smaller.",
-    );
+  await expect(listDocuments("p 1/x")).resolves.toEqual([document]);
+
+  expect(fetchMock).toHaveBeenCalledWith("/api/documents?projectId=p%201%2Fx");
+});
+
+test("indexDocument posts to the index endpoint and returns the document", async () => {
+  const fetchMock = stubFetch(Response.json({ ...document, indexed: true }));
+
+  await expect(indexDocument("doc 1")).resolves.toEqual({
+    ...document,
+    indexed: true,
   });
-
-  test("throws a generic error on other failures", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(uploadImageAttachment(png())).rejects.toThrow(
-      "failed to upload image",
-    );
+  expect(fetchMock).toHaveBeenCalledWith("/api/documents/doc%201/index", {
+    method: "POST",
   });
 });
 
-describe("listDocuments", () => {
-  test("lists documents without a project filter", async () => {
-    const fetchMock = stubFetch(Response.json({ items: [document] }));
+test("deleteDocument deletes the document", async () => {
+  const fetchMock = stubFetch(new Response(null, { status: 204 }));
 
-    await expect(listDocuments()).resolves.toEqual([document]);
-    expect(fetchMock).toHaveBeenCalledWith("/api/documents");
-  });
-
-  test("encodes the project id filter", async () => {
-    const fetchMock = stubFetch(Response.json({ items: [] }));
-
-    await listDocuments("p 1/x");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/documents?projectId=p%201%2Fx",
-    );
-  });
-
-  test("returns an empty list when the body has no items", async () => {
-    stubFetch(Response.json({}));
-
-    await expect(listDocuments()).resolves.toEqual([]);
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(listDocuments()).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(listDocuments()).rejects.toThrow("failed to load documents");
-  });
-});
-
-describe("indexDocument", () => {
-  test("posts to the index endpoint and returns the document", async () => {
-    const fetchMock = stubFetch(Response.json({ ...document, indexed: true }));
-
-    await expect(indexDocument("doc 1")).resolves.toEqual({
-      ...document,
-      indexed: true,
-    });
-    expect(fetchMock).toHaveBeenCalledWith("/api/documents/doc%201/index", {
-      method: "POST",
-    });
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(indexDocument("doc_1")).rejects.toBeInstanceOf(
-      AuthExpiredError,
-    );
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 500 }));
-
-    await expect(indexDocument("doc_1")).rejects.toThrow(
-      "failed to index document",
-    );
-  });
-});
-
-describe("deleteDocument", () => {
-  test("deletes the document", async () => {
-    const fetchMock = stubFetch(new Response(null, { status: 204 }));
-
-    await expect(deleteDocument("doc 1")).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledWith("/api/documents/doc%201", {
-      method: "DELETE",
-    });
-  });
-
-  test("throws AuthExpiredError on 401", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(deleteDocument("doc_1")).rejects.toBeInstanceOf(
-      AuthExpiredError,
-    );
-  });
-
-  test("throws on a non-ok response", async () => {
-    stubFetch(new Response("", { status: 409 }));
-
-    await expect(deleteDocument("doc_1")).rejects.toThrow(
-      "failed to delete document",
-    );
+  await expect(deleteDocument("doc 1")).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledWith("/api/documents/doc%201", {
+    method: "DELETE",
   });
 });

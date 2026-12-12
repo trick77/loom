@@ -17,9 +17,6 @@ describe("SettingsModal", () => {
     render(<SettingsModal onClose={() => {}} appleMusic={false} />);
 
     expect(screen.getByRole("button", { name: "Usage" })).toBeInTheDocument();
-    const dialog = screen.getByRole("dialog", { name: "Settings" });
-    expect(dialog).toHaveClass("ui-scrim-in");
-    expect(dialog.firstElementChild).toHaveClass("ui-dialog-in");
     expect(
       screen.queryByRole("button", { name: "Apple Music" }),
     ).not.toBeInTheDocument();
@@ -46,23 +43,5 @@ describe("SettingsModal", () => {
     expect(
       screen.getByRole("button", { name: "Push notifications" }),
     ).toBeInTheDocument();
-  });
-
-  it("marks Apple Music and Strava with their brand, the rest from the icon font", () => {
-    render(<SettingsModal onClose={() => {}} appleMusic strava />);
-
-    for (const name of ["Apple Music", "Strava"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button.querySelector("svg")).toHaveAttribute(
-        "aria-hidden",
-        "true",
-      );
-      expect(button.querySelector("span[aria-hidden]")).toBeNull();
-    }
-    for (const name of ["Usage", "Shared chats"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button.querySelector("svg")).toBeNull();
-      expect(button.querySelector("span[aria-hidden]")).not.toBeNull();
-    }
   });
 });

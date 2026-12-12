@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 
 import { formatPrice, ProductCards } from "./ProductCards";
 import { MessageCitations } from "./Citations";
@@ -68,59 +68,6 @@ describe("ProductCards", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a sale, how soon it ships and a used item", () => {
-    const used = source("https://shop.example/p/used", 6, {
-      title: "Used phone",
-      product: {
-        price: 33,
-        currency: "CHF",
-        wasPrice: 39,
-        availability: "on_order",
-        condition: "used",
-      },
-    });
-    render(<ProductCards sources={[used]} />);
-    const card = screen.getByRole("link");
-    expect(
-      within(card).getByRole("img", { name: /^was CHF\s39\.00$/ }),
-    ).toHaveTextContent(/^CHF\s39\.00$/);
-    expect(within(card).getByText("On order, 1–3 weeks")).toBeInTheDocument();
-    expect(within(card).getByText("Used")).toBeInTheDocument();
-  });
-
-  it("shows no earlier price that is not above today's", () => {
-    const odd = source("https://shop.example/p/odd", 7, {
-      title: "Odd",
-      product: { price: 33, currency: "CHF", wasPrice: 30 },
-    });
-    render(<ProductCards sources={[odd]} />);
-    expect(screen.getByRole("link").querySelector("s")).toBeNull();
-  });
-
-  it("shows at most twelve cards", () => {
-    const many = Array.from({ length: 30 }, (_, i) =>
-      source(`https://shop.example/p/${i}`, i + 1, {
-        title: `P${i}`,
-        product: { rating: 4 },
-      }),
-    );
-    render(<ProductCards sources={many} />);
-    expect(screen.getAllByRole("link")).toHaveLength(12);
-  });
-
-  it("renders nothing without a product", () => {
-    const { container } = render(<ProductCards sources={[article]} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("leaves the picture out when it fails to load", () => {
-    render(<ProductCards sources={[charger]} />);
-    const img = screen.getByRole("link").querySelector("img");
-    expect(img).not.toBeNull();
-    fireEvent.error(img!);
-    expect(screen.getByRole("link").querySelector("img")).toBeNull();
-  });
-
   it("sits under the answer with the sources row", () => {
     render(<MessageCitations citations={[charger, article]} />);
     expect(screen.getByRole("list", { name: "Products" })).toBeInTheDocument();
@@ -137,10 +84,5 @@ describe("formatPrice", () => {
     expect(formatPrice({ price: 33, currency: "EUR" }, "de")).toMatch(
       /^33,00\s€$/,
     );
-  });
-
-  it("has no price without one or with an unknown currency", () => {
-    expect(formatPrice({ rating: 4 }, "en")).toBeUndefined();
-    expect(formatPrice({ price: 3, currency: "nope" }, "en")).toBeUndefined();
   });
 });

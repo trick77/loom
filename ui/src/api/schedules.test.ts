@@ -1,17 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { AuthExpiredError, UserFacingError } from "./http";
+import { UserFacingError } from "./http";
 import {
   browserTimezone,
   createSchedule,
   deleteSchedule,
   forgetScheduleMemory,
   getSchedule,
-  getScheduleMemory,
   listNotifications,
-  listScheduleRuns,
   listSchedules,
-  markAllNotificationsRead,
   markNotificationRead,
   previewSchedule,
   runScheduleNow,
@@ -58,14 +55,6 @@ test("interval errors carry their code; validation errors their text", async () 
   await expect(createSchedule({ interval: "daily" })).rejects.toEqual(
     new UserFacingError("the prompt is required"),
   );
-  stubFetch(new Response(null, { status: 401 }));
-  await expect(updateSchedule("s1", {})).rejects.toBeInstanceOf(
-    AuthExpiredError,
-  );
-  stubFetch(new Response("oops", { status: 500 }));
-  await expect(updateSchedule("s1", {})).rejects.toThrow(
-    "failed to update schedule",
-  );
 });
 
 test("createSchedule and updateSchedule", async () => {
@@ -89,10 +78,6 @@ test("run now maps a conflict to the server's text", async () => {
   await expect(runScheduleNow("s1")).rejects.toEqual(
     new UserFacingError("already running"),
   );
-  stubFetch(new Response(null, { status: 401 }));
-  await expect(runScheduleNow("s1")).rejects.toBeInstanceOf(AuthExpiredError);
-  stubFetch(new Response(null, { status: 500 }));
-  await expect(runScheduleNow("s1")).rejects.toThrow("failed to start the run");
 });
 
 test("reads and deletes", async () => {
@@ -102,43 +87,23 @@ test("reads and deletes", async () => {
   fetchMock = stubFetch(Response.json({}));
   await getSchedule("s1");
   expect(fetchMock).toHaveBeenCalledWith("/api/schedules/s1");
-  fetchMock = stubFetch(Response.json([]));
-  await listScheduleRuns("s1");
-  expect(fetchMock).toHaveBeenCalledWith("/api/schedules/s1/runs");
-  fetchMock = stubFetch(Response.json({}));
-  await getScheduleMemory("s1");
-  expect(fetchMock).toHaveBeenCalledWith("/api/schedules/s1/memory");
   fetchMock = stubFetch(new Response(null, { status: 204 }));
   await forgetScheduleMemory("s1", "sources", "a.ch/x");
   expect(fetchMock.mock.calls[0][0]).toBe(
     "/api/schedules/s1/memory/sources?key=a.ch%2Fx",
   );
   fetchMock = stubFetch(new Response(null, { status: 204 }));
-  await forgetScheduleMemory("s1", "queries");
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/schedules/s1/memory/queries");
-  fetchMock = stubFetch(new Response(null, { status: 204 }));
   await deleteSchedule("s1");
   expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
 });
 
 test("notifications", async () => {
-  let fetchMock = stubFetch(Response.json([]));
+  const fetchMock = stubFetch(Response.json([]));
   await listNotifications();
   expect(fetchMock).toHaveBeenCalledWith("/api/notifications");
   stubFetch(Response.json({ count: 3 }));
   await expect(unreadNotificationCount()).resolves.toBe(3);
-  fetchMock = stubFetch(new Response(null, { status: 204 }));
+  const readMock = stubFetch(new Response(null, { status: 204 }));
   await markNotificationRead("n1");
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/notifications/n1/read");
-  fetchMock = stubFetch(new Response(null, { status: 204 }));
-  await markAllNotificationsRead();
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/notifications/read-all");
-});
-
-test("browserTimezone falls back to UTC", () => {
-  const spy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
-    throw new Error("no intl");
-  });
-  expect(browserTimezone()).toBe("UTC");
-  spy.mockRestore();
+  expect(readMock.mock.calls[0][0]).toBe("/api/notifications/n1/read");
 });

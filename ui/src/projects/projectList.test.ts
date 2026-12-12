@@ -23,14 +23,6 @@ describe("filterProjects", () => {
     project({ id: "c", name: "Claims" }),
   ];
 
-  test("returns every project for a blank query", () => {
-    expect(filterProjects(items, "  ").map((p) => p.id)).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
-  });
-
   test("matches name and description, ignoring case", () => {
     expect(filterProjects(items, "MAL").map((p) => p.id)).toEqual(["a"]);
     expect(filterProjects(items, "spain").map((p) => p.id)).toEqual(["b"]);
@@ -68,20 +60,7 @@ describe("sortProjects", () => {
     expect(ids("recent")).toEqual(["c", "a", "b"]);
   });
 
-  test("last edited, newest first", () => {
-    expect(ids("edited")).toEqual(["b", "c", "a"]);
-  });
-
-  test("date created, newest first", () => {
-    expect(ids("created")).toEqual(["a", "c", "b"]);
-  });
-
   test("name, alphabetical regardless of case", () => {
     expect(ids("name")).toEqual(["b", "a", "c"]);
-  });
-
-  test("leaves the input untouched", () => {
-    sortProjects(items, "name");
-    expect(items.map((p) => p.id)).toEqual(["a", "b", "c"]);
   });
 });

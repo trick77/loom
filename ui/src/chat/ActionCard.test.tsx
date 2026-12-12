@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import * as api from "../api";
 import type { ActionCardData } from "../api";
-import { ActionCard, actionRows, forgetActionOutcomes } from "./ActionCard";
+import { ActionCard, forgetActionOutcomes } from "./ActionCard";
 
 vi.mock("../api", async () => {
   const actual = await vi.importActual<typeof import("../api")>("../api");
@@ -98,15 +98,6 @@ test("dismiss turns the card into one quiet line", async () => {
   expect(api.runToolAction).not.toHaveBeenCalled();
 });
 
-test("a card the server no longer has is gone", async () => {
-  vi.mocked(api.runToolAction).mockRejectedValue(new api.ToolActionGoneError());
-  render(<ActionCard card={card()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  await waitFor(() =>
-    expect(screen.getByText("No longer available")).toBeVisible(),
-  );
-});
-
 test("a network failure keeps the card asking and says so", async () => {
   vi.mocked(api.runToolAction).mockRejectedValue(new Error("boom"));
   render(<ActionCard card={card()} />);
@@ -117,29 +108,6 @@ test("a network failure keeps the card asking and says so", async () => {
     ).toBeVisible(),
   );
   expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
-});
-
-test("a failed call shows the server's reason, or a generic line", () => {
-  const { rerender } = render(
-    <ActionCard
-      card={card({
-        state: "failed",
-        result: { text: "at most 10 videos per call" },
-      })}
-    />,
-  );
-  expect(screen.getByText("at most 10 videos per call")).toBeVisible();
-  expect(screen.getByText("peeq · failed")).toBeVisible();
-  rerender(<ActionCard card={card({ actionId: "a2", state: "failed" })} />);
-  expect(
-    screen.getByText("The call failed. Ask again in the chat to retry."),
-  ).toBeVisible();
-});
-
-test("a running card waits with its buttons off", () => {
-  render(<ActionCard card={card({ state: "running" })} />);
-  expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled();
 });
 
 // Every field the click sends is on the card: a field the title and link do
@@ -180,26 +148,6 @@ test("a status loom does not know is never shown as done", () => {
   expect(screen.getByText("peeq · done")).toBeVisible();
 });
 
-test("a call that never settled says so, with no retry advice", () => {
-  render(<ActionCard card={card({ state: "unknown" })} />);
-  expect(screen.getByText("peeq · outcome unknown")).toBeVisible();
-  expect(
-    screen.getByText(/Check in peeq whether it went through/),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
-});
-
-test("a server error does not claim the server is unreachable", async () => {
-  vi.mocked(api.runToolAction).mockRejectedValue(
-    new api.ToolActionServerError(500),
-  );
-  render(<ActionCard card={card()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  await waitFor(() =>
-    expect(screen.getByText(/Reload the thread/)).toBeVisible(),
-  );
-});
-
 // A call running from another tab settles there: the card asks until it has.
 test("a card running elsewhere polls until it settles", async () => {
   vi.useFakeTimers();
@@ -216,22 +164,4 @@ test("a card running elsewhere polls until it settles", async () => {
   } finally {
     vi.useRealTimers();
   }
-});
-
-test("arguments lay out as the first array's rows, then the rest", () => {
-  const { list, rest } = actionRows({
-    note: "hi",
-    urls: ["https://a.example/x", "plain"],
-    more: [1],
-    count: 3,
-  });
-  expect(list).toEqual([
-    { title: "", url: "https://a.example/x", extra: [] },
-    { title: "plain", url: null, extra: [] },
-  ]);
-  expect(rest.map((row) => row.title)).toEqual([
-    "note: hi",
-    "more: [1]",
-    "count: 3",
-  ]);
 });

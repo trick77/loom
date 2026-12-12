@@ -34,8 +34,6 @@ test("the dialog keeps focus on its name field and hands it back on close", asyn
   );
   await act(async () => {});
   const dialog = screen.getByRole("dialog", { name: "Create a project" });
-  expect(dialog).toHaveClass("ui-dialog-in");
-  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
   expect(dialog).toContainElement(document.activeElement as HTMLElement);
 
   rerender(

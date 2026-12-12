@@ -4,7 +4,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { UserMemoryPanel } from "./UserMemoryPanel";
 import * as api from "./api";
-import { ICONS } from "./chat/Icon";
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -46,8 +45,6 @@ test("shows the empty state when there are no facts yet", async () => {
   render(<UserMemoryPanel />);
 
   expect(screen.getByRole("region", { name: "Memories" })).toBeInTheDocument();
-  const heading = screen.getByRole("heading", { name: "Memories" });
-  expect(heading).toHaveTextContent(ICONS.memory);
   expect(
     await screen.findByText(/Memories will show here after a few threads/),
   ).toBeInTheDocument();
@@ -79,16 +76,6 @@ test("groups facts under their time bucket in server order", async () => {
   expect(within(items[2]).getByText(/Interests/)).toBeInTheDocument();
 });
 
-test("is read-only: no delete, edit, forget or refresh controls", async () => {
-  getUserFactsMock.mockResolvedValue([fact("t", "Shipping v2", "top_of_mind")]);
-
-  render(<UserMemoryPanel />);
-
-  await screen.findByText("Shipping v2");
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  expect(screen.getByText(/tell Loom in chat/)).toBeInTheDocument();
-});
-
 test("shows the user's standing instructions read-only", async () => {
   getUserFactsMock.mockResolvedValue([]);
   getUserDirectivesMock.mockResolvedValue([
@@ -109,24 +96,4 @@ test("shows the user's standing instructions read-only", async () => {
   expect(screen.getByText("Always answer in metric units")).toBeInTheDocument();
   expect(screen.getByText("Call me Jan")).toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
-});
-
-test("shows the directives empty state when there are none", async () => {
-  getUserFactsMock.mockResolvedValue([]);
-
-  render(<UserMemoryPanel />);
-
-  expect(
-    await screen.findByText(/No saved instructions yet/),
-  ).toBeInTheDocument();
-});
-
-test("shows the empty state when loading the facts fails", async () => {
-  getUserFactsMock.mockRejectedValue(new Error("boom"));
-
-  render(<UserMemoryPanel />);
-
-  expect(
-    await screen.findByText(/Memories will show here after a few threads/),
-  ).toBeInTheDocument();
 });

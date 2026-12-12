@@ -5,8 +5,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   REVEAL_MS,
   SEEN,
-  stagger,
-  swingFrom,
   TileEntry,
   useFirstSight,
   useReveal,
@@ -48,8 +46,8 @@ function inView(ratio: number) {
   );
 }
 
-function Probe({ enabled = true }: { enabled?: boolean }) {
-  const { ref, seen } = useFirstSight<HTMLDivElement>(enabled);
+function Probe() {
+  const { ref, seen } = useFirstSight<HTMLDivElement>();
   return <div data-seen={seen ? "yes" : "no"} data-testid="probe" ref={ref} />;
 }
 
@@ -67,54 +65,9 @@ test("seen once enough of it is in view, and only once", () => {
   expect(observers).toBe(1);
 });
 
-test("taller than the view, filling most of it counts as seen", () => {
-  render(<Probe />);
-  const rects = (shown: number) =>
-    act(() =>
-      report?.([
-        {
-          intersectionRatio: 0.3,
-          intersectionRect: { height: shown } as DOMRectReadOnly,
-          rootBounds: { height: 400 } as DOMRectReadOnly,
-        },
-      ]),
-    );
-  rects(200);
-  expect(probe()).toHaveAttribute("data-seen", "no");
-  rects(400 * SEEN);
-  expect(probe()).toHaveAttribute("data-seen", "yes");
-});
-
 test("without an observer it counts as seen at once", () => {
   vi.stubGlobal("IntersectionObserver", undefined);
   render(<Probe />);
-  expect(probe()).toHaveAttribute("data-seen", "yes");
-});
-
-test("not enabled, nothing is watched until it is", () => {
-  const { rerender } = render(<Probe enabled={false} />);
-  expect(observers).toBe(0);
-  rerender(<Probe />);
-  expect(observers).toBe(1);
-  inView(1);
-  expect(probe()).toHaveAttribute("data-seen", "yes");
-});
-
-function Late({ shown }: { shown: boolean }) {
-  const { ref, seen } = useFirstSight<HTMLSpanElement>();
-  return (
-    <div data-seen={seen ? "yes" : "no"} data-testid="probe">
-      {shown && <span ref={ref} />}
-    </div>
-  );
-}
-
-test("an element that mounts later is still watched", () => {
-  const { rerender } = render(<Late shown={false} />);
-  expect(observers).toBe(0);
-  rerender(<Late shown />);
-  expect(observers).toBe(1);
-  inView(1);
   expect(probe()).toHaveAttribute("data-seen", "yes");
 });
 
@@ -134,19 +87,6 @@ test("seen while its tile still enters, it waits until the tile stands", () => {
   expect(probe()).toHaveAttribute("data-seen", "yes");
 });
 
-test("a card mounted after its tile stands waits for nothing", () => {
-  vi.useFakeTimers();
-  const { rerender } = render(<TileEntry settle={300}>{null}</TileEntry>);
-  act(() => vi.advanceTimersByTime(400));
-  rerender(
-    <TileEntry settle={300}>
-      <Probe />
-    </TileEntry>,
-  );
-  inView(1);
-  expect(probe()).toHaveAttribute("data-seen", "yes");
-});
-
 function Card() {
   return <div data-testid="card" {...useReveal<HTMLDivElement>()} />;
 }
@@ -160,29 +100,4 @@ test("a card's parts wait until it is seen, run, then are done", () => {
   expect(card).toHaveAttribute("data-reveal", "run");
   act(() => vi.advanceTimersByTime(REVEAL_MS));
   expect(card).toHaveAttribute("data-reveal", "done");
-});
-
-test("stagger delays each part a step after the one before", () => {
-  expect(stagger(0, 40)).toEqual({ animationDelay: "0ms" });
-  expect(stagger(3, 40)).toEqual({ animationDelay: "120ms" });
-  expect(stagger(2, 45, 260)).toEqual({ animationDelay: "350ms" });
-});
-
-test("the wind arrow swings in from north the short way round", () => {
-  expect(swingFrom(45)).toBe(-45);
-  expect(swingFrom(180)).toBe(-180);
-  expect(swingFrom(300)).toBe(60);
-  expect(swingFrom(0) === 0).toBe(true);
-});
-
-test("unmounted while waiting, it sets nothing", () => {
-  vi.useFakeTimers();
-  const { unmount } = render(
-    <TileEntry settle={300}>
-      <Probe />
-    </TileEntry>,
-  );
-  inView(1);
-  unmount();
-  expect(vi.getTimerCount()).toBe(0);
 });

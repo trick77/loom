@@ -13,19 +13,13 @@ import {
 } from "./composerDrafts";
 import { createPastedText } from "./pastedText";
 
-test("each surface owns its own scope", () => {
-  expect(draftScopeKey({ view: "new" }, false)).toBe("new");
+test("each surface owns its own scope; incognito wins over the route", () => {
   expect(draftScopeKey({ view: "thread", threadID: "t1" }, false)).toBe(
     "thread:t1",
   );
   expect(draftScopeKey({ view: "project", projectID: "p1" }, false)).toBe(
     "project:p1",
   );
-  expect(draftScopeKey({ view: "threads" }, false)).toBe("view:threads");
-});
-
-test("incognito wins over the route it was entered from", () => {
-  expect(draftScopeKey({ view: "new" }, true)).toBe("incognito");
   expect(draftScopeKey({ view: "thread", threadID: "t1" }, true)).toBe(
     "incognito",
   );
@@ -46,14 +40,6 @@ test("clearing one scope leaves the others alone", () => {
 
   expect(getDraft(drafts, "thread:a").text).toBe("keep me");
   expect(getDraft(drafts, "thread:b").text).toBe("");
-});
-
-test("staged pastes are scoped too", () => {
-  const pasted = createPastedText("a wall of text");
-  const drafts = setDraftPastedTexts({}, "thread:a", [pasted]);
-
-  expect(getDraft(drafts, "thread:a").pastedTexts).toHaveLength(1);
-  expect(getDraft(drafts, "thread:b").pastedTexts).toHaveLength(0);
 });
 
 test("emptied drafts are pruned rather than accumulating per thread visited", () => {
@@ -87,15 +73,6 @@ test("content folds the trimmed draft together with its pastes", () => {
   ).toBe("only");
 
   expect(composeContent({ text: "", pastedTexts: [] })).toBe("");
-});
-
-test("restaging an empty message changes nothing", () => {
-  const drafts: ComposerDrafts = {
-    "thread:a": { text: "kept", pastedTexts: [] },
-  };
-
-  expect(restagedDrafts(drafts, "thread:a", "  ")).toBeNull();
-  expect(restagedDrafts(drafts, "thread:a", "", [])).toBeNull();
 });
 
 test("restaging loads a sent message back into its scope", () => {

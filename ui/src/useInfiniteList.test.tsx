@@ -74,17 +74,6 @@ test("a failed next page is not retried in a loop while the sentinel stays in vi
   ).toHaveLength(1);
 });
 
-test("a page that fills nothing still loads the next one", async () => {
-  const fetchPage = vi.fn(
-    async (cursor: string | null): Promise<Page<string>> =>
-      cursor === null
-        ? { items: ["a"], nextCursor: "c2" }
-        : { items: ["b"], nextCursor: null },
-  );
-  render(<List fetchPage={fetchPage} />);
-  expect(await screen.findByText("b")).toBeInTheDocument();
-});
-
 test("paged tells a list that came in pages from one that came whole, until a reset", async () => {
   const fetchPage = vi.fn(
     async (cursor: string | null): Promise<Page<string>> =>

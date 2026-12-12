@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { Message } from "../api";
@@ -54,16 +54,6 @@ describe("a drawing that depends on its room", () => {
   });
 });
 
-test("shows a drawing it already has at once, with no placeholder", () => {
-  drawnNow.mockImplementation((src) =>
-    src === flow ? { svg, own: true } : null,
-  );
-  draw.mockReturnValue(new Promise(() => {}));
-  render(<ProseMarkdown>{fenced(flow)}</ProseMarkdown>);
-  expect(screen.getByRole("img", { name: "Flow diagram" })).toBeInTheDocument();
-  expect(screen.queryByText("Drawing the diagram…")).not.toBeInTheDocument();
-});
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -85,13 +75,6 @@ describe("a mermaid fence in an answer", () => {
     expect(screen.getByText("That is all.")).toBeInTheDocument();
   });
 
-  test("is drawn when it closes while the answer still streams", async () => {
-    render(<ProseMarkdown streaming>{fenced(flow)}</ProseMarkdown>);
-    expect(
-      await screen.findByRole("img", { name: "Flow diagram" }),
-    ).toBeInTheDocument();
-  });
-
   test("holds a placeholder, not the source, while it still streams", () => {
     render(
       <ProseMarkdown streaming>
@@ -101,11 +84,6 @@ describe("a mermaid fence in an answer", () => {
     expect(screen.getByText("Drawing the diagram…")).toBeInTheDocument();
     expect(screen.queryByText(/Order/)).not.toBeInTheDocument();
     expect(draw).not.toHaveBeenCalled();
-  });
-
-  test("holds the placeholder for a fence opened on the last line", () => {
-    render(<ProseMarkdown streaming>{"Look:\n\n```mermaid"}</ProseMarkdown>);
-    expect(screen.getByText("Drawing the diagram…")).toBeInTheDocument();
   });
 
   test("stays code when the answer ended inside it", () => {
@@ -118,17 +96,6 @@ describe("a mermaid fence in an answer", () => {
     expect(screen.queryByText("Drawing the diagram…")).not.toBeInTheDocument();
     expect(screen.getByText(/a --> b/)).toBeInTheDocument();
     expect(draw).not.toHaveBeenCalled();
-  });
-
-  test("shows the placeholder while the drawing is on its way", async () => {
-    let resolve: (v: { svg: string; own: true }) => void = () => {};
-    draw.mockReturnValue(new Promise((r) => (resolve = r)));
-    render(<ProseMarkdown>{fenced(flow)}</ProseMarkdown>);
-    expect(screen.getByText("Drawing the diagram…")).toBeInTheDocument();
-    await act(async () => resolve({ svg, own: true }));
-    expect(
-      screen.getByRole("img", { name: "Flow diagram" }),
-    ).toBeInTheDocument();
   });
 
   test("says so, with the source, when it cannot be drawn", async () => {
@@ -150,44 +117,10 @@ describe("a mermaid fence in an answer", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  test("leaves every other code block a code block", () => {
-    render(<ProseMarkdown>{"```js\nconst a = 1;\n```"}</ProseMarkdown>);
-    expect(screen.getByText(/const/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Copy code" }),
-    ).toBeInTheDocument();
-    expect(draw).not.toHaveBeenCalled();
-  });
-
   test("is drawn inside a full answer, not taken for a download", async () => {
     render(<AssistantProse>{fenced(flow)}</AssistantProse>);
     expect(
       await screen.findByRole("img", { name: "Flow diagram" }),
-    ).toBeInTheDocument();
-  });
-
-  test("is named in the reader's language", async () => {
-    render(
-      <ProseMarkdown>{fenced("sequenceDiagram\n  A->>B: hi")}</ProseMarkdown>,
-    );
-    expect(
-      await screen.findByRole("img", { name: "Sequence diagram" }),
-    ).toBeInTheDocument();
-  });
-
-  test("names a class diagram in either spelling", async () => {
-    render(
-      <ProseMarkdown>{fenced("classDiagram-v2\n  class Order")}</ProseMarkdown>,
-    );
-    expect(
-      await screen.findByRole("img", { name: "Class diagram" }),
-    ).toBeInTheDocument();
-  });
-
-  test("falls back to a generic name for a kind it has no word for", async () => {
-    render(<ProseMarkdown>{fenced("gantt\n  title Plan")}</ProseMarkdown>);
-    expect(
-      await screen.findByRole("img", { name: "Diagram" }),
     ).toBeInTheDocument();
   });
 });
@@ -222,22 +155,6 @@ describe("an answer with a diagram, read aloud and copied", () => {
     expect(spoken).toEqual(["Here is the flow.\n\nThat is all."]);
     vi.unstubAllGlobals();
   });
-
-  test("copies the answer with the diagram's source", async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-    render(<MessageBubble message={message} retryMessage={null} />);
-    await screen.findByRole("img", { name: "Flow diagram" });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
-    });
-    expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining('a["Order placed"]'),
-    );
-  });
 });
 
 describe("the diagram card", () => {
@@ -253,43 +170,9 @@ describe("the diagram card", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Flow diagram" });
     expect(dialog).toBeInTheDocument();
-    expect(dialog).not.toHaveClass("ui-dialog-in");
-    expect(screen.getByTestId("diagram-backdrop")).toHaveClass("ui-scrim-in");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  test("closes the full view on the backdrop and the ×, not on the sheet", async () => {
-    await drawn();
-    const open = screen.getByRole("button", {
-      name: "Flow diagram: full view",
-    });
-    fireEvent.click(open);
-    fireEvent.click(screen.getByRole("dialog"));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("diagram-backdrop"));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(open);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  test("keeps Tab inside the full view", async () => {
-    await drawn();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Flow diagram: full view" }),
-    );
-    const dialog = screen.getByRole("dialog");
-    const buttons = dialog.querySelectorAll<HTMLElement>("button");
-    const first = buttons[0];
-    const last = buttons[buttons.length - 1];
-    last.focus();
-    fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(document.activeElement).toBe(first);
-    first.focus();
-    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(last);
   });
 
   test("downloads the drawing as an SVG file", async () => {

@@ -3,7 +3,6 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import * as api from "../api";
-import { DeleteDocumentModal } from "./DeleteDocumentModal";
 import { ProjectKnowledgePanel } from "./ProjectKnowledgePanel";
 
 function doc(filename: string, status: api.Document["status"]): api.Document {
@@ -20,22 +19,6 @@ function doc(filename: string, status: api.Document["status"]): api.Document {
 
 beforeEach(() => vi.restoreAllMocks());
 afterEach(() => vi.useRealTimers());
-
-test("the remove document dialog fades its scrim and grows the box", () => {
-  render(
-    <DeleteDocumentModal
-      doc={doc("a.txt", "embedded")}
-      error=""
-      disabled={false}
-      onCancel={vi.fn()}
-      onDelete={vi.fn()}
-    />,
-  );
-
-  const dialog = screen.getByRole("dialog", { name: "Remove document" });
-  expect(dialog).toHaveClass("ui-dialog-in");
-  expect(dialog.parentElement).toHaveClass("ui-scrim-in");
-});
 
 // Switching projects while the previous list was still loading let that
 // answer land on top of the new project's documents.

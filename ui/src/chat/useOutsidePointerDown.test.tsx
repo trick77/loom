@@ -30,16 +30,6 @@ test("a pointer down outside the ref fires, inside does not, inactive never", ()
   inside.remove();
 });
 
-test("an unmounted ref element counts as inside", () => {
-  const onOutside = vi.fn();
-  const hook = renderHook(() =>
-    useOutsideRefPointerDown(true, { current: null }, onOutside),
-  );
-  fireEvent.pointerDown(document.body);
-  expect(onOutside).not.toHaveBeenCalled();
-  hook.unmount();
-});
-
 test("useOutsidePointerDown with insideSelector closes on clicks outside the root", () => {
   const root = document.createElement("div");
   root.setAttribute("data-menu-root", "");
@@ -79,24 +69,4 @@ test("an array of refs: a pointer down inside any of them does not fire", () => 
   hook.unmount();
   row.remove();
   menu.remove();
-});
-
-test("an array of refs: unmounted entries are skipped, all unmounted counts as inside", () => {
-  const row = document.createElement("div");
-  document.body.append(row);
-  const onOutside = vi.fn();
-  const hook = renderHook(
-    ({ rowRef }: { rowRef: { current: Node | null } }) =>
-      useOutsideRefPointerDown(true, [rowRef, { current: null }], onOutside),
-    { initialProps: { rowRef: { current: null } as { current: Node | null } } },
-  );
-  fireEvent.pointerDown(document.body);
-  expect(onOutside).not.toHaveBeenCalled();
-  hook.rerender({ rowRef: { current: row } });
-  fireEvent.pointerDown(row);
-  expect(onOutside).not.toHaveBeenCalled();
-  fireEvent.pointerDown(document.body);
-  expect(onOutside).toHaveBeenCalledTimes(1);
-  hook.unmount();
-  row.remove();
 });

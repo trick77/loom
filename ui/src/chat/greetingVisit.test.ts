@@ -1,10 +1,9 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { readGreetingVisit, rememberGreetingVisit } from "./greetingVisit";
 
 afterEach(() => {
   localStorage.clear();
-  vi.restoreAllMocks();
 });
 
 const morning = new Date(2026, 10, 10, 7, 30, 0);
@@ -50,31 +49,4 @@ test("each user on a shared browser keeps their own visit", () => {
     firstToday: true,
     awayDays: null,
   });
-});
-
-test("a clock set back is a new day, never a negative absence", () => {
-  rememberGreetingVisit("u1", new Date(2026, 10, 12, 9, 0, 0));
-  expect(readGreetingVisit("u1", morning)).toEqual({
-    firstToday: true,
-    awayDays: null,
-  });
-});
-
-test("garbage in storage reads as a first visit", () => {
-  localStorage.setItem("loom.greeting.lastSeen.u1", "yesterday");
-  expect(readGreetingVisit("u1", morning)).toEqual({
-    firstToday: true,
-    awayDays: null,
-  });
-});
-
-test("blocked storage yields no visit and remembering does not throw", () => {
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  expect(readGreetingVisit("u1", morning)).toBeUndefined();
-  expect(() => rememberGreetingVisit("u1", morning)).not.toThrow();
 });

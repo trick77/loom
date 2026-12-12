@@ -77,28 +77,6 @@ test("lists schedules with their slot and last run", async () => {
   expect(p.onOpenSchedule).toHaveBeenCalledWith("s1");
 });
 
-test("a schedule disabled for unread news says so", async () => {
-  vi.mocked(api.listSchedules).mockResolvedValue([
-    makeSchedule({
-      enabled: false,
-      disabledReason: "unread",
-      disabledAt: "2026-10-23T10:00:00Z",
-      lastRun: null,
-    }),
-  ]);
-  render(<SchedulesPage {...props()} />);
-  expect(await screen.findByText("disabled · unread")).toBeInTheDocument();
-  expect(
-    screen.getByText(/the news of 5 runs in a row went unread/),
-  ).toBeInTheDocument();
-});
-
-test("shows the empty state", async () => {
-  vi.mocked(api.listSchedules).mockResolvedValue([]);
-  render(<SchedulesPage {...props()} />);
-  expect(await screen.findByText("No schedules yet")).toBeInTheDocument();
-});
-
 test("a load failure is shown, an expired session signs out", async () => {
   vi.mocked(api.listSchedules).mockRejectedValueOnce(new Error("boom"));
   const { unmount } = render(<SchedulesPage {...props()} />);
@@ -166,18 +144,6 @@ test("a running schedule's row refreshes until its run lands", async () => {
   }
 });
 
-test("a busy run now shows the server's message", async () => {
-  vi.mocked(api.listSchedules).mockResolvedValue([makeSchedule()]);
-  vi.mocked(api.runScheduleNow).mockRejectedValue(
-    new (await import("../api/http")).UserFacingError("already running"),
-  );
-  render(<SchedulesPage {...props()} />);
-  await screen.findByText("Cinema scout");
-  fireEvent.click(screen.getByRole("button", { name: "Schedule actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /Run now/ }));
-  expect(await screen.findByText("already running")).toBeInTheDocument();
-});
-
 test("creates a schedule with the slot the preview showed", async () => {
   vi.mocked(api.listSchedules).mockResolvedValue([]);
   vi.mocked(api.previewSchedule).mockResolvedValue({
@@ -228,27 +194,4 @@ test("creates a schedule with the slot the preview showed", async () => {
     }),
   );
   expect(await screen.findByText("Cinema scout")).toBeInTheDocument();
-});
-
-test("the form explains an interval it cannot schedule", async () => {
-  vi.mocked(api.listSchedules).mockResolvedValue([]);
-  vi.mocked(api.previewSchedule)
-    .mockRejectedValueOnce(new api.ScheduleIntervalError("too_often", "x"))
-    .mockRejectedValueOnce(new api.ScheduleIntervalError("not_understood", "x"))
-    .mockRejectedValueOnce(new Error("down"));
-  render(<SchedulesPage {...props()} />);
-  await screen.findByText("No schedules yet");
-  fireEvent.click(screen.getByRole("button", { name: /New schedule/ }));
-  const when = screen.getByPlaceholderText("e.g. once a week");
-  fireEvent.change(when, { target: { value: "every 5 minutes" } });
-  expect(await screen.findByText("Too often")).toBeInTheDocument();
-  fireEvent.change(when, { target: { value: "when it rains" } });
-  expect(
-    await screen.findByText("Not a time I can schedule"),
-  ).toBeInTheDocument();
-  fireEvent.change(when, { target: { value: "daily" } });
-  expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

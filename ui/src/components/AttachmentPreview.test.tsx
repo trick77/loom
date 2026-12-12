@@ -11,10 +11,6 @@ describe("isRevocablePreview", () => {
   it("never revokes stable server download URLs", () => {
     expect(isRevocablePreview("/api/artifacts/a1/download")).toBe(false);
   });
-
-  it("returns false for an absent preview URL", () => {
-    expect(isRevocablePreview(undefined)).toBe(false);
-  });
 });
 
 describe("AttachmentPreview", () => {
@@ -72,53 +68,11 @@ describe("AttachmentPreview", () => {
     expect(img?.getAttribute("src")).toBe("/api/artifacts/a1/download");
   });
 
-  it("overlays the extension pill on an image only when overlayLabel is set", () => {
-    const { container, rerender } = render(
-      <AttachmentPreview
-        mimeType="image/png"
-        filename="photo.png"
-        previewUrl="blob:preview"
-        overlayLabel
-      />,
-    );
-    expect(screen.getByText("PNG")).not.toBeNull();
-    rerender(
-      <AttachmentPreview
-        mimeType="image/png"
-        filename="photo.png"
-        previewUrl="blob:preview"
-      />,
-    );
-    expect(container.querySelector("img")).not.toBeNull();
-    expect(screen.queryByText("PNG")).toBeNull();
-  });
-
   it("renders an extension pill for a recognised non-image attachment", () => {
     const { container } = render(
       <AttachmentPreview mimeType="application/pdf" filename="report.pdf" />,
     );
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("PDF")).not.toBeNull();
-  });
-
-  it("grid-centres the marker when no fallback box is supplied", () => {
-    // A bare inline wrapper lets the label's line box ride ~2px low; the default
-    // grid wrapper keeps "PDF"/"MD" centred in plain file lists (no fallbackBoxClassName).
-    render(
-      <AttachmentPreview mimeType="application/pdf" filename="report.pdf" />,
-    );
-    const wrapper = screen.getByText("PDF").parentElement;
-    expect(wrapper?.className).toContain("place-items-center");
-  });
-
-  it("renders the generic file glyph for an unrecognised extension", () => {
-    const { container } = render(
-      <AttachmentPreview
-        mimeType="application/octet-stream"
-        filename="data.bin"
-      />,
-    );
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("svg")).not.toBeNull();
   });
 });

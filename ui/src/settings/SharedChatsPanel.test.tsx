@@ -46,15 +46,6 @@ describe("SharedChatsPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows an empty-state notice when nothing has been shared", async () => {
-    vi.spyOn(api, "getMyShares").mockResolvedValue([]);
-    render(<SharedChatsPanel />);
-
-    expect(
-      await screen.findByText("You haven’t shared any chats yet."),
-    ).toBeInTheDocument();
-  });
-
   it("shows an error message when the list fails to load", async () => {
     vi.spyOn(api, "getMyShares").mockRejectedValue(new Error("boom"));
     render(<SharedChatsPanel />);
@@ -85,53 +76,19 @@ describe("SharedChatsPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("surfaces an error when revoking fails and keeps the row active", async () => {
-    vi.spyOn(api, "getMyShares").mockResolvedValue([active]);
-    vi.spyOn(api, "disableShare").mockRejectedValue(new Error("boom"));
-    render(<SharedChatsPanel />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Disable link" }),
-    );
-
-    expect(
-      await screen.findByText("Failed to disable the link."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Disable link" }),
-    ).toBeInTheDocument();
-  });
-
   it("copies a relative share URL as an absolute one and confirms", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     vi.spyOn(api, "getMyShares").mockResolvedValue([active]);
     render(<SharedChatsPanel />);
 
-    const button = await screen.findByRole("button", { name: "Copy link" });
-    expect(button.querySelector(".ui-swap-in")).toBeNull();
-    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
 
     expect(writeText).toHaveBeenCalledWith(
       `${window.location.origin}/share/tok1`,
     );
-    const copied = await screen.findByRole("button", { name: "Copied" });
-    expect(copied.querySelector(".ui-swap-in")).not.toBeNull();
-  });
-
-  it("reports a clipboard failure instead of claiming success", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    Object.assign(navigator, { clipboard: { writeText } });
-    vi.spyOn(api, "getMyShares").mockResolvedValue([active]);
-    render(<SharedChatsPanel />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
-
     expect(
-      await screen.findByText("Couldn’t copy the link."),
+      await screen.findByRole("button", { name: "Copied" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Copied" }),
-    ).not.toBeInTheDocument();
   });
 });

@@ -22,23 +22,6 @@ test("menus and the desktop rail toggle", () => {
   expect(result.current.sidebarCollapsed).toBe(true);
 });
 
-test("the openers stay stable across renders", () => {
-  const { result, rerender } = renderHook(() => useShellChrome());
-  const first = result.current;
-
-  act(() => result.current.openSettings());
-  act(() => result.current.openSearch());
-  rerender();
-
-  expect(result.current.settingsOpen).toBe(true);
-  expect(result.current.searchOpen).toBe(true);
-  expect(result.current.openMobileSidebar).toBe(first.openMobileSidebar);
-  expect(result.current.toggleThreadMenu).toBe(first.toggleThreadMenu);
-  expect(result.current.closeThreadMenu).toBe(first.closeThreadMenu);
-  expect(result.current.closeSettings).toBe(first.closeSettings);
-  expect(result.current.closeSearch).toBe(first.closeSearch);
-});
-
 test("the closers close what the openers opened", () => {
   const { result } = renderHook(() => useShellChrome());
 

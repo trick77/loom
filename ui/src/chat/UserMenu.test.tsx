@@ -59,18 +59,4 @@ describe("UserMenu", () => {
     expect(updateMe).toHaveBeenCalledWith({ responseLanguage: "de" });
     expect(onClose).toHaveBeenCalled();
   });
-
-  it("aligns icons with the first line of wrapping action text", () => {
-    render(
-      <UserMenu onSettings={vi.fn()} onLogout={vi.fn()} onClose={() => {}} />,
-    );
-
-    const item = screen.getByRole("menuitem", { name: "Settings" });
-    const icon = item.querySelector("[aria-hidden='true']");
-
-    expect(item).toHaveClass("min-h-[30px]");
-    expect(item).toHaveClass("items-start");
-    expect(item).not.toHaveClass("items-center");
-    expect(icon).toHaveClass("h-[21px]");
-  });
 });

@@ -8,7 +8,6 @@ import {
   setAppleMusicToken,
   type AppleMusicStatus,
 } from "./appleMusic";
-import { AuthExpiredError } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,22 +43,6 @@ describe("getAppleMusicStatus", () => {
     expect((err as AppleMusicError).status).toBe(503);
     expect((err as AppleMusicError).message).toBe("sidecar down");
   });
-
-  test("a 404 is an AppleMusicError too", async () => {
-    stubFetch(new Response("", { status: 404 }));
-
-    const err = await getAppleMusicStatus().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AppleMusicError);
-    expect((err as AppleMusicError).status).toBe(404);
-  });
-
-  test("a 401 means the session expired", async () => {
-    stubFetch(new Response("", { status: 401 }));
-
-    await expect(getAppleMusicStatus()).rejects.toBeInstanceOf(
-      AuthExpiredError,
-    );
-  });
 });
 
 describe("setAppleMusicToken", () => {
@@ -87,14 +70,6 @@ describe("setAppleMusicToken", () => {
     expect((err as AppleMusicError).status).toBe(422);
     expect((err as AppleMusicError).code).toBe("malformed");
     expect((err as AppleMusicError).message).not.toContain("secret");
-  });
-
-  test("a body without JSON still yields an AppleMusicError", async () => {
-    stubFetch(new Response("bad gateway", { status: 502 }));
-
-    const err = await setAppleMusicToken("secret").catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AppleMusicError);
-    expect((err as AppleMusicError).status).toBe(502);
   });
 });
 

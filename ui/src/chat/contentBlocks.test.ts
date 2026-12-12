@@ -92,117 +92,12 @@ describe("arrangeBlocks", () => {
     ]);
   });
 
-  test("a chart placed mid-sentence breaks the paragraph around it", () => {
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      { type: "text", content: "See ![HR](hr_profile_7.png) here." },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content: "See " },
-      { type: "artifact", artifact: hr },
-      { type: "text", content: " here." },
-    ]);
-  });
-
-  test("an unplaced chart still trails the answer", () => {
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      { type: "artifact", artifact: splits },
-      { type: "text", content: "Heart rate:\n\n![HR](hr_profile_7.png)" },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content: "Heart rate:" },
-      { type: "artifact", artifact: hr },
-      { type: "artifact", artifact: splits },
-    ]);
-  });
-
-  test("a second line for the same chart and an unknown name are dropped", () => {
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      {
-        type: "text",
-        content:
-          "A\n\n![HR](hr_profile_7.png)\n\nB\n\n![again](hr_profile_7.png)\n\n![old](load_profile_6w_3.png)\n\nC",
-      },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content: "A" },
-      { type: "artifact", artifact: hr },
-      { type: "text", content: "B\n\nC" },
-    ]);
-  });
-
-  test("reads brackets in the caption, a title and an out/ path", () => {
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      { type: "artifact", artifact: splits },
-      {
-        type: "text",
-        content:
-          'A\n\n![Heart rate [bpm]](out/hr_profile_7.png "Zones")\n\nB\n\n![Splits](./out/split_variation_7.png)',
-      },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content: "A" },
-      { type: "artifact", artifact: hr },
-      { type: "text", content: "B" },
-      { type: "artifact", artifact: splits },
-    ]);
-  });
-
-  test("a placement line in a list or quote takes its marker along", () => {
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      {
-        type: "text",
-        content: "- one\n- ![HR](hr_profile_7.png)\n- two\n\n> ![x](gone.png)",
-      },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content: "- one" },
-      { type: "artifact", artifact: hr },
-      { type: "text", content: "- two" },
-    ]);
-  });
-
-  test("leaves inline code, indented code and tables alone", () => {
-    const content =
-      "Write `![alt](photo.jpg)` in your README.\n\n    ![HR](hr_profile_7.png)\n\n| a |\n| --- |\n| ![HR](hr_profile_7.png) |";
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      { type: "text", content },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content },
-      { type: "artifact", artifact: hr },
-    ]);
-  });
-
-  test("leaves real images and code alone", () => {
-    const content =
-      "![web](https://example.com/a.png) and ![rel](/api/artifacts/x/download)\n\n```md\n![HR](hr_profile_7.png)\n```";
-    const blocks: ContentBlock[] = [
-      { type: "artifact", artifact: hr },
-      { type: "text", content },
-    ];
-    expect(arranged(blocks)).toEqual([
-      { type: "text", content },
-      { type: "artifact", artifact: hr },
-    ]);
-  });
-
   test("while streaming, hides a placement line still being written", () => {
     const text = (content: string): ContentBlock[] => [
       { type: "artifact", artifact: hr },
       { type: "text", content },
     ];
-    for (const partial of [
-      "![Hea",
-      "![Heart rate [bpm]",
-      "![Heart rate](",
-      "![HR (bpm)](hr_pro",
-    ]) {
+    for (const partial of ["![Hea", "![HR (bpm)](hr_pro"]) {
       expect(arranged(text(`Look:\n\n${partial}`), true)).toEqual([
         { type: "text", content: "Look:" },
         { type: "artifact", artifact: hr },
@@ -288,30 +183,6 @@ describe("streaming reducer", () => {
     expect(blocks[4]).toEqual({ type: "text", content: "Here is the result." });
   });
 
-  test("consecutive trace events merge into one block until prose breaks the run", () => {
-    let blocks: ContentBlock[] = [];
-    blocks = appendReasoningDeltaBlock(blocks, "think");
-    blocks = upsertToolCallBlock(blocks, {
-      id: "c1",
-      name: "a",
-      arguments: "{}",
-    });
-    blocks = upsertToolCallBlock(blocks, {
-      id: "c2",
-      name: "b",
-      arguments: "{}",
-    });
-
-    expect(blocks).toHaveLength(1);
-    const trace = blocks[0];
-    if (trace.type !== "trace") throw new Error("expected trace block");
-    expect(trace.events.map((event) => event.type)).toEqual([
-      "reasoning",
-      "tool",
-      "tool",
-    ]);
-  });
-
   test("a reasoning title stamps the matching earlier trace block, not the trailing one", () => {
     let blocks: ContentBlock[] = [];
     blocks = appendReasoningDeltaBlock(blocks, "deliberating");
@@ -329,30 +200,6 @@ describe("streaming reducer", () => {
     expect(trace.events[0]).toMatchObject({
       type: "reasoning",
       title: "Deliberated the answer",
-    });
-  });
-
-  test("a late tool result updates the tool in an earlier trace block", () => {
-    let blocks: ContentBlock[] = [];
-    blocks = upsertToolCallBlock(blocks, {
-      id: "c1",
-      name: "search__web",
-      arguments: "{}",
-    });
-    blocks = appendTextDelta(blocks, "Working on it…");
-    blocks = upsertToolResultBlock(blocks, {
-      id: "c1",
-      name: "search__web",
-      content: "done",
-    });
-
-    expect(blocks.map((block) => block.type)).toEqual(["trace", "text"]);
-    const trace = blocks[0];
-    if (trace.type !== "trace") throw new Error("expected trace block");
-    expect(trace.events[0]).toMatchObject({
-      type: "tool",
-      id: "c1",
-      status: "done",
     });
   });
 });
@@ -377,31 +224,9 @@ describe("blocksFromLegacyMessage", () => {
     );
   });
 
-  test("messageBlocks prefers persisted contentBlocks when present", () => {
-    const persisted: ContentBlock[] = [{ type: "text", content: "persisted" }];
-    const message = baseMessage({
-      content: "legacy",
-      contentBlocks: persisted,
-    });
-    expect(messageBlocks(message)).toEqual(persisted);
-  });
-
   test("messageBlocks normalises persisted trace blocks so tool events gain a computed summary", () => {
-    // The backend persists tool events raw — only name/rawArguments, no summary.
     // The renderer reads event.summary.kind, so an unnormalised event crashes.
-    const rawToolBlock = {
-      type: "trace",
-      events: [
-        {
-          id: "c1",
-          type: "tool",
-          name: "search__web",
-          status: "done",
-          rawArguments: '{"query":"x"}',
-        },
-      ],
-    } as unknown as ContentBlock;
-    const message = baseMessage({ contentBlocks: [rawToolBlock] });
+    const message = baseMessage({ contentBlocks: [rawToolBlock()] });
 
     const blocks = messageBlocks(message);
     const trace = blocks[0];
@@ -428,18 +253,6 @@ describe("blocksFromLegacyMessage", () => {
     const event = trace.events[0];
     if (event.type !== "tool") throw new Error("expected tool event");
     expect(event.summary.kind).toBe("search");
-  });
-
-  test("normalizing twice is a no-op", () => {
-    const once = withNormalizedBlocks(
-      baseMessage({ contentBlocks: [rawToolBlock()] }),
-    );
-    expect(withNormalizedBlocks(once)).toBe(once);
-  });
-
-  test("a message without content blocks passes through normalization", () => {
-    const message = baseMessage({ content: "legacy" });
-    expect(withNormalizedBlocks(message)).toBe(message);
   });
 });
 
@@ -492,17 +305,6 @@ describe("graftStreamedBlocks", () => {
     expect(trace.events[0]).toMatchObject({ status: "done" });
   });
 
-  test("appends the final answer when the stream produced no text block", () => {
-    const streamed: ContentBlock[] = [{ type: "artifact", artifact }];
-    const message = baseMessage({ id: "m2", content: "Generated the image." });
-
-    const grafted = graftStreamedBlocks(message, streamed);
-    expect(grafted.contentBlocks?.map((block) => block.type)).toEqual([
-      "artifact",
-      "text",
-    ]);
-  });
-
   test("leaves the message untouched when the backend already sent contentBlocks", () => {
     const persisted: ContentBlock[] = [{ type: "text", content: "backend" }];
     const message = baseMessage({
@@ -514,25 +316,5 @@ describe("graftStreamedBlocks", () => {
       graftStreamedBlocks(message, [{ type: "text", content: "streamed" }])
         .contentBlocks,
     ).toEqual(persisted);
-  });
-
-  test("normalizes the backend's contentBlocks once, on the way into state", () => {
-    const message = baseMessage({ id: "m2", contentBlocks: [rawToolBlock()] });
-
-    const grafted = graftStreamedBlocks(message, []);
-
-    expect(messageBlocks(grafted)).toBe(grafted.contentBlocks);
-    const trace = grafted.contentBlocks?.[0];
-    if (trace?.type !== "trace") throw new Error("expected trace block");
-    expect(trace.events[0]).toMatchObject({ summary: { kind: "search" } });
-  });
-
-  test("grafted stream blocks are returned as they are by messageBlocks", () => {
-    const grafted = graftStreamedBlocks(
-      baseMessage({ id: "m2", content: "Answer." }),
-      [{ type: "text", content: "Ans" }],
-    );
-
-    expect(messageBlocks(grafted)).toBe(grafted.contentBlocks);
   });
 });

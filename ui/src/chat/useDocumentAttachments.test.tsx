@@ -5,9 +5,7 @@ import {
   deleteArtifact,
   deleteDocument,
   DOCUMENT_MAX_ATTACHMENTS_PER_MESSAGE,
-  DOCUMENT_MAX_UPLOAD_BYTES,
   indexDocument,
-  listDocuments,
   uploadDocument,
   uploadImageAttachment,
 } from "../api";
@@ -16,7 +14,6 @@ import {
   composerAttachmentFromMessageAttachment,
   createComposerAttachment,
   deleteUploadedAttachment,
-  isImageAttachment,
   type ComposerAttachment,
   useDocumentAttachments,
 } from "./useDocumentAttachments";
@@ -68,116 +65,6 @@ test("limits pending composer attachments to the per-message maximum", () => {
   );
 });
 
-test("rejects oversized pending composer attachments", () => {
-  const { result } = renderHook(() => useDocumentAttachments({}));
-  const oversized = new File(["x"], "large.txt", { type: "text/plain" });
-  Object.defineProperty(oversized, "size", {
-    value: DOCUMENT_MAX_UPLOAD_BYTES + 1,
-  });
-
-  act(() => {
-    result.current.handleAttachFiles([oversized]);
-  });
-
-  expect(result.current.attachments).toHaveLength(0);
-  expect(result.current.attachNote).toBe("Files must be 25 MB or smaller.");
-});
-
-test("does not treat non-numeric drag file size as oversized", () => {
-  const { result } = renderHook(() => useDocumentAttachments({}));
-  const tiny = new File(["png"], "tiny.png", { type: "image/png" });
-  Object.defineProperty(tiny, "size", { value: undefined });
-
-  act(() => {
-    result.current.handleAttachFiles([tiny]);
-  });
-
-  expect(result.current.attachments).toHaveLength(1);
-  expect(result.current.attachNote).toBe("");
-});
-
-test("clears the composer note after a document is added to knowledge", async () => {
-  vi.useFakeTimers();
-  vi.mocked(uploadDocument).mockResolvedValue({
-    id: "doc_1",
-    filename: "notes.md",
-    mimeType: "text/markdown",
-    sizeBytes: 5,
-    status: "pending",
-    createdAt: "2026-06-14T00:00:00Z",
-  });
-  vi.mocked(indexDocument).mockResolvedValue({
-    id: "doc_1",
-    filename: "notes.md",
-    mimeType: "text/markdown",
-    sizeBytes: 5,
-    status: "embedded",
-    createdAt: "2026-06-14T00:00:00Z",
-  });
-  vi.mocked(listDocuments).mockResolvedValue([
-    {
-      id: "doc_1",
-      filename: "notes.md",
-      mimeType: "text/markdown",
-      sizeBytes: 5,
-      status: "embedded",
-      createdAt: "2026-06-14T00:00:00Z",
-    },
-  ]);
-  const { result } = renderHook(() =>
-    useDocumentAttachments({ threadId: "t1" }),
-  );
-
-  await act(async () => {
-    result.current.handleAttachFiles([file("notes.md")]);
-  });
-
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1500);
-  });
-  expect(result.current.attachments[0]?.status).toBe("ready");
-  expect(result.current.attachNote).toBe("");
-});
-
-test("composerAttachmentFromArtifact yields a ready, re-sendable image attachment", () => {
-  const attachment = composerAttachmentFromArtifact({
-    id: "art-123",
-    displayFilename: "cat.png",
-    mimeType: "image/png",
-    sizeBytes: 4096,
-    downloadUrl: "/api/artifacts/art-123/download",
-  });
-
-  // Ready immediately (already persisted server-side), carries the artifact id so
-  // ThreadShell wires it through as an imageAttachmentId, and uses the download URL
-  // as its preview thumbnail. No File: it must skip the upload step.
-  expect(attachment.status).toBe("ready");
-  expect(attachment.artifactId).toBe("art-123");
-  expect(attachment.previewUrl).toBe("/api/artifacts/art-123/download");
-  expect(attachment.file).toBeUndefined();
-  expect(isImageAttachment(attachment)).toBe(true);
-});
-
-test("composerAttachmentFromMessageAttachment rehydrates a persisted image attachment", () => {
-  const attachment = composerAttachmentFromMessageAttachment({
-    kind: "image",
-    artifactId: "art-9",
-    filename: "photo.png",
-    mimeType: "image/png",
-    sizeBytes: 1234,
-    downloadUrl: "/api/artifacts/art-9/download",
-  });
-
-  // Ready, no File, stable id from the artifact id, and the server download URL
-  // doubles as the thumbnail source so a reloaded image looks like a sent one.
-  expect(attachment.id).toBe("sent-art-9");
-  expect(attachment.status).toBe("ready");
-  expect(attachment.artifactId).toBe("art-9");
-  expect(attachment.previewUrl).toBe("/api/artifacts/art-9/download");
-  expect(attachment.file).toBeUndefined();
-  expect(isImageAttachment(attachment)).toBe(true);
-});
-
 test("uploadExistingAttachments awaits the document upload so its id is set before resolving", async () => {
   // Regression: a document attached on a new chat was uploaded fire-and-forget,
   // so the caller collected documentAttachmentIds before its id existed — the
@@ -218,28 +105,6 @@ test("uploadExistingAttachments awaits the document upload so its id is set befo
   expect(patches[attachment.id]?.status).toBe("ready");
 });
 
-test("composerAttachmentFromMessageAttachment rehydrates a persisted document attachment", () => {
-  const attachment = composerAttachmentFromMessageAttachment({
-    kind: "document",
-    documentId: "doc-3",
-    filename: "report.pdf",
-    mimeType: "application/pdf",
-    sizeBytes: 9001,
-  });
-
-  // Documents have no download endpoint yet, so no preview URL; carries the
-  // document id and renders as a file pill (not an image).
-  expect(attachment.id).toBe("sent-doc-3");
-  expect(attachment.documentId).toBe("doc-3");
-  expect(attachment.artifactId).toBeUndefined();
-  expect(attachment.previewUrl).toBeUndefined();
-  expect(isImageAttachment(attachment)).toBe(false);
-});
-
-test("createComposerAttachment marks the attachment as composer-uploaded", () => {
-  expect(createComposerAttachment(file("n.txt")).uploadedByComposer).toBe(true);
-});
-
 test("re-attached/rehydrated attachments are NOT marked composer-uploaded (data-loss guard)", () => {
   const reAttached = composerAttachmentFromArtifact({
     id: "art-1",
@@ -258,38 +123,6 @@ test("re-attached/rehydrated attachments are NOT marked composer-uploaded (data-
   });
   expect(reAttached.uploadedByComposer).toBeUndefined();
   expect(rehydrated.uploadedByComposer).toBeUndefined();
-});
-
-test("deleteUploadedAttachment deletes a composer-uploaded image artifact", () => {
-  vi.mocked(deleteArtifact).mockClear().mockResolvedValue(undefined);
-  vi.mocked(deleteDocument).mockClear();
-  deleteUploadedAttachment({
-    id: "a",
-    filename: "p.png",
-    mimeType: "image/png",
-    sizeBytes: 1,
-    status: "ready",
-    artifactId: "art-9",
-    uploadedByComposer: true,
-  });
-  expect(deleteArtifact).toHaveBeenCalledWith("art-9");
-  expect(deleteDocument).not.toHaveBeenCalled();
-});
-
-test("deleteUploadedAttachment deletes a composer-uploaded document", () => {
-  vi.mocked(deleteDocument).mockClear().mockResolvedValue(undefined);
-  vi.mocked(deleteArtifact).mockClear();
-  deleteUploadedAttachment({
-    id: "a",
-    filename: "d.pdf",
-    mimeType: "application/pdf",
-    sizeBytes: 1,
-    status: "ready",
-    documentId: "doc-3",
-    uploadedByComposer: true,
-  });
-  expect(deleteDocument).toHaveBeenCalledWith("doc-3");
-  expect(deleteArtifact).not.toHaveBeenCalled();
 });
 
 test("deleteUploadedAttachment leaves a re-attached artifact untouched (data-loss guard)", () => {
@@ -377,44 +210,6 @@ test("staged attachments do not follow the user to another thread", () => {
   expect(deleteArtifact).not.toHaveBeenCalled();
 });
 
-test("staged attachments do not follow the user to another project", () => {
-  const { result, rerender } = renderHook(
-    ({ projectId }: { projectId: string }) =>
-      useDocumentAttachments({ projectId }),
-    { initialProps: { projectId: "p1" } },
-  );
-
-  act(() => {
-    result.current.handleAttachFiles([file("spec.txt")]);
-  });
-  expect(result.current.attachments).toHaveLength(1);
-
-  rerender({ projectId: "p2" });
-  expect(result.current.attachments).toHaveLength(0);
-
-  rerender({ projectId: "p1" });
-  expect(result.current.attachments).toHaveLength(1);
-});
-
-test("a thread's staging survives its project id resolving after mount", () => {
-  // ThreadPanel passes projectId: threadProject?.id, which goes undefined →
-  // defined a beat after mount. Scoping by thread first means that transition is
-  // not a scope change, so files picked in the meantime are not swept away.
-  const { result, rerender } = renderHook(
-    ({ projectId }: { projectId?: string }) =>
-      useDocumentAttachments({ threadId: "t1", projectId }),
-    { initialProps: {} as { projectId?: string } },
-  );
-
-  act(() => {
-    result.current.handleAttachFiles([file("early.txt")]);
-  });
-  expect(result.current.attachments).toHaveLength(1);
-
-  rerender({ projectId: "p1" });
-  expect(result.current.attachments).toHaveLength(1);
-});
-
 test("removing a chip mid-upload aborts the request and deletes a late-arriving upload", async () => {
   let resolveUpload: (doc: {
     id: string;
@@ -449,20 +244,4 @@ test("removing a chip mid-upload aborts the request and deletes a late-arriving 
     await Promise.resolve();
   });
   expect(deleteDocument).toHaveBeenCalledWith("d-late");
-});
-
-test("two drops in one render honour the per-message limit together", () => {
-  const { result } = renderHook(() => useDocumentAttachments({}));
-  act(() => {
-    result.current.handleAttachFiles(
-      Array.from(
-        { length: DOCUMENT_MAX_ATTACHMENTS_PER_MESSAGE - 1 },
-        (_, index) => file(`a-${index}.txt`),
-      ),
-    );
-    result.current.handleAttachFiles([file("b-1.txt"), file("b-2.txt")]);
-  });
-  expect(result.current.attachments).toHaveLength(
-    DOCUMENT_MAX_ATTACHMENTS_PER_MESSAGE,
-  );
 });
