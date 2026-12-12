@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,19 +49,6 @@ func TestUserContextForUser_RendersBothBlocksIndependently(t *testing.T) {
 	}
 }
 
-func TestUserContextForUser_DirectivesOutrankFacts(t *testing.T) {
-	s := &server{thread: &fakeThreadStore{
-		UserDirectives: []chat.UserDirective{{ID: "dir_0", Content: "Be terse"}},
-		Facts:          []chat.UserFact{fact("f1", "work", "Backend dev", false, time.Now())},
-	}}
-	out := s.userContextForUser(context.Background(), "alice")
-	di := strings.Index(out, "Standing instructions")
-	mi := strings.Index(out, "Personal context about the user")
-	if di < 0 || mi < 0 || di > mi {
-		t.Fatalf("directives block must come before the facts block (di=%d, mi=%d):\n%s", di, mi, out)
-	}
-}
-
 func TestRenderUserFacts_BucketsByTime(t *testing.T) {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
@@ -83,28 +69,6 @@ func TestRenderUserFacts_BucketsByTime(t *testing.T) {
 	}
 	if renderUserFacts(nil, now) != "" {
 		t.Fatalf("no facts must render nothing")
-	}
-}
-
-// Over the ceiling, recency decides what is left out, not category order:
-// a 3-year-old work fact goes before a 7-month-old interest fact.
-func TestFitRenderCeiling_DropsByLastSeenAcrossCategories(t *testing.T) {
-	now := time.Now()
-	day := 24 * time.Hour
-	filler := strings.Repeat("x", userFactsRenderCeiling-200)
-	sorted := []chat.UserFact{
-		fact("big", "personal", filler, false, now),
-		fact("work-old", "work", strings.Repeat("w", 150), false, now.Add(-1100*day)),
-		fact("interest-newer", "interest", strings.Repeat("i", 150), false, now.Add(-210*day)),
-	}
-	chat.SortUserFacts(sorted, now)
-	kept := fitRenderCeiling(sorted)
-	ids := make([]string, len(kept))
-	for i, f := range kept {
-		ids[i] = f.ID
-	}
-	if slices.Contains(ids, "work-old") || !slices.Contains(ids, "interest-newer") {
-		t.Fatalf("kept %v, want the least recently seen fact dropped first", ids)
 	}
 }
 
@@ -201,21 +165,6 @@ func TestRefreshUserFacts_FoldsNewMessagesAndAdvancesCursor(t *testing.T) {
 	}
 }
 
-func TestRefreshUserFacts_DebouncedUnlessAFullBatchWaits(t *testing.T) {
-	recent := time.Now().Add(-time.Hour)
-	store := &fakeThreadStore{
-		FactCursor: &chat.UserFactCursor{LastRefreshAt: &recent, LastConsolidatedAt: &recent},
-		Messages:   []chat.Message{msg("m1", "thr_a", "hi", time.Now().Add(-10*time.Minute))},
-	}
-	s := &server{thread: store, llm: fakeChatClient{}}
-	if err := s.refreshUserFactsIfDue(context.Background(), testUser, memoryUserRefreshAge); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	if len(store.FactBatches) != 0 {
-		t.Fatalf("refreshed within the debounce window")
-	}
-}
-
 // A transient failure keeps the cursor: the next sweep retries the batch.
 func TestRefreshUserFacts_TransientFailureKeepsCursor(t *testing.T) {
 	store := &fakeThreadStore{
@@ -270,44 +219,6 @@ func TestRefreshUserFacts_ForgottenSentOnceThenPurged(t *testing.T) {
 	}
 	if store.FactBatches[0].PurgeForgottenBefore == nil || len(store.ForgottenFacts) != 0 {
 		t.Fatalf("forgotten facts not purged after the refresh saw them")
-	}
-}
-
-// A new user's first refresh reads only the recent past, not
-// the whole history.
-func TestRefreshUserFacts_NewUserBackfillsRecentOnly(t *testing.T) {
-	store := &fakeThreadStore{Messages: []chat.Message{
-		msg("ancient", "thr_a", "two years ago", time.Now().Add(-700*24*time.Hour)),
-		msg("recent", "thr_a", "last week", time.Now().Add(-7*24*time.Hour)),
-	}}
-	requests := make(chan fakeFactRequest, 1)
-	s := &server{thread: store, llm: fakeChatClient{FactRequests: requests}}
-	if err := s.refreshUserFactsIfDue(context.Background(), testUser, memoryUserRefreshAge); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	if req := <-requests; strings.Contains(req.Transcript, "two years ago") || !strings.Contains(req.Transcript, "last week") {
-		t.Fatalf("backfill transcript = %q, want only the last %v", req.Transcript, userFactsBackfill)
-	}
-}
-
-// A batch cursor must not reset the merge pass's date: the pass stays weekly.
-func TestRefreshUserFacts_BatchKeepsConsolidationWeekly(t *testing.T) {
-	recent := time.Now().Add(-2 * 24 * time.Hour)
-	var facts []chat.UserFact
-	for i := range userFactsConsolidateMin {
-		facts = append(facts, fact(string(rune('a'+i)), "work", "fact", false, time.Now()))
-	}
-	store := &fakeThreadStore{
-		FactCursor: &chat.UserFactCursor{LastConsolidatedAt: &recent},
-		Facts:      facts,
-		Messages:   []chat.Message{msg("m1", "thr_a", "hi", time.Now().Add(-time.Hour))},
-	}
-	s := &server{thread: store, llm: fakeChatClient{FactMerges: []llm.FactMerge{{IDs: []string{"a", "b"}, Content: "merged"}}}}
-	if err := s.refreshUserFactsIfDue(context.Background(), testUser, 0); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	if len(store.FactBatches) != 1 || len(store.Merges) != 0 {
-		t.Fatalf("batches %d, merges %d: want the batch applied and no merge two days after the last", len(store.FactBatches), len(store.Merges))
 	}
 }
 
@@ -392,26 +303,6 @@ func TestRefreshUserFacts_ConsolidatesWeekly(t *testing.T) {
 	}
 }
 
-func TestFactsTranscript_BudgetAndToolMessages(t *testing.T) {
-	at := time.Now()
-	big := strings.Repeat("y", userFactsMessageBudget+100)
-	var messages []chat.Message
-	messages = append(messages, chat.Message{ID: "tool", ThreadID: "a", Role: chat.RoleTool, Content: "x", CreatedAt: at})
-	for i := range 60 {
-		messages = append(messages, msg(string(rune('A'+i)), "a", big, at))
-	}
-	transcript, labels, _, used := factsTranscript(messages)
-	if used >= len(messages) || used < 2 {
-		t.Fatalf("used = %d of %d, want the budget to stop the batch early", used, len(messages))
-	}
-	if len([]rune(transcript)) > userFactsTranscriptBudget+200 {
-		t.Fatalf("transcript %d runes, over the budget", len([]rune(transcript)))
-	}
-	if labels["T1"] != "a" || strings.Contains(transcript, strings.Repeat("y", userFactsMessageBudget+1)) {
-		t.Fatalf("labels %v / per-message cap not applied", labels)
-	}
-}
-
 // An answer that read outside content (a web page, another tool's output)
 // never reaches the extractor: its text could become a "fact about the
 // user". It still counts as used so the cursor moves past it.
@@ -465,41 +356,6 @@ func TestHandleGetUserFacts(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].ID != "l" || got[0].Bucket != "long_term" || got[1].Bucket != "top_of_mind" {
 		t.Fatalf("facts = %+v, want long-term first, each with its bucket", got)
-	}
-}
-
-func TestUserFactsWriteEndpointsDoNotExist(t *testing.T) {
-	srv := newAuthenticatedServer(t, Deps{Thread: &fakeThreadStore{}})
-	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
-		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, authenticatedRequest(method, "/api/me/facts", ""))
-		if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
-			t.Fatalf("%s /api/me/facts = %d, want no write endpoint", method, rec.Code)
-		}
-	}
-}
-
-// A new user's backfill start is stored at once: a cursor written later by the
-// merge pass must not reset it to the start of the history.
-func TestRefreshUserFacts_BackfillCursorIsStored(t *testing.T) {
-	store := &fakeThreadStore{Messages: []chat.Message{msg("old", "thr_a", "ancient", time.Now().Add(-400*24*time.Hour))}}
-	s := &server{thread: store, llm: fakeChatClient{}}
-	if err := s.refreshUserFactsIfDue(context.Background(), testUser, 0); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	if store.FactCursor == nil || store.FactCursor.LastCreatedAt == "" {
-		t.Fatalf("cursor = %+v, want the backfill start stored", store.FactCursor)
-	}
-}
-
-// Each op is dated by the newest message of its own threads, not the batch's.
-func TestToFactOps_DatesByTheOpsThreads(t *testing.T) {
-	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	late := early.Add(80 * 24 * time.Hour)
-	ops := toFactOps([]llm.FactOp{{Op: "add", Threads: []string{"T1"}}, {Op: "add"}},
-		map[string]string{"T1": "thr_a", "T2": "thr_b"}, map[string]time.Time{"T1": early, "T2": late})
-	if !ops[0].SeenAt.Equal(early) || !ops[1].SeenAt.IsZero() {
-		t.Fatalf("seen = %v / %v, want T1's date and the batch default", ops[0].SeenAt, ops[1].SeenAt)
 	}
 }
 

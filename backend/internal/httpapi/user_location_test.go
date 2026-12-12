@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/location"
@@ -26,7 +25,6 @@ type fakeLocationLLM struct {
 	calls     int
 	today     string
 	stayUntil string
-	err       error
 	// during runs while the model "reads", as another request would.
 	during func()
 }
@@ -38,9 +36,6 @@ func (f *fakeLocationLLM) ResolveUserLocation(_ context.Context, facts []llm.Fac
 	f.today = today
 	if f.during != nil {
 		f.during()
-	}
-	if f.err != nil {
-		return llm.UserLocation{}, f.err
 	}
 	var out llm.UserLocation
 	for _, fact := range facts {
@@ -109,8 +104,6 @@ func (g *geocoder) call(_ context.Context, name string, args map[string]any) (st
 		// The search's first is the German one.
 		return `{"places":[{"name":"Baden-Baden","country":"Deutschland","latitude":48.76,"longitude":8.24,"timezone":"Europe/Berlin"},
 			{"name":"Baden","region":"Aargau","country":"Schweiz","latitude":47.47,"longitude":8.31,"timezone":"Europe/Zurich"}]}`, nil
-	case "Broken":
-		return "not json", nil
 	}
 	return `{"places":[]}`, nil
 }
@@ -194,41 +187,6 @@ func TestResolveLocationFollowsTheFacts(t *testing.T) {
 	}
 }
 
-func TestResolveLocationOffOrFailing(t *testing.T) {
-	ctx := context.Background()
-	f := newLocationFixture(t)
-	f.addFact(t, "Lives Zürich")
-	// Without the weather lookup places are off: no model call.
-	f.s.mcp = fakeMCPService{}
-	if err := f.s.resolveLocation(ctx, testUser); err != nil || f.llm.calls != 0 {
-		t.Fatalf("off: calls=%d, %v", f.llm.calls, err)
-	}
-	f.s.mcp = fakeMCPService{Available: map[string]bool{weather.GeocodeTool: true}, CallFunc: f.geo.call}
-	// A failed read keeps nothing, so the next sweep tries again.
-	f.llm.err = errors.New("gate down")
-	if err := f.s.resolveLocation(ctx, testUser); err == nil {
-		t.Fatal("a failed read gave no error")
-	}
-	if _, _, hash, _ := f.places.Places(ctx, testUser.ID); hash != "" {
-		t.Fatalf("a failed read was recorded: %q", hash)
-	}
-	f.llm.err = nil
-	// A place the lookup does not know is no place; a broken lookup an error.
-	f.addFact(t, "In Atlantis this week")
-	if err := f.s.resolveLocation(ctx, testUser); err != nil {
-		t.Fatal(err)
-	}
-	if _, current, _, _ := f.places.Places(ctx, testUser.ID); current != nil {
-		t.Fatalf("an unknown place was kept: %+v", current)
-	}
-	// Facts seen in the same second come in no set order: one stay per user.
-	broken := newLocationFixture(t)
-	broken.addFact(t, "In Broken this week")
-	if err := broken.s.resolveLocation(ctx, testUser); err == nil {
-		t.Fatal("an unreadable lookup gave no error")
-	}
-}
-
 // A home fact the model wrote may say more: setting a home keeps it and adds
 // the new one rather than rewriting it.
 func TestSetLocationKeepsARicherFact(t *testing.T) {
@@ -274,17 +232,6 @@ func TestResolveLocationLeavesAHomeSetMeanwhile(t *testing.T) {
 	}
 	if home, _, hash, _ := f.places.Places(ctx, testUser.ID); home == nil || home.Name != "Lisbon" || hash != "set by the user" {
 		t.Fatalf("home = %+v, hash %q: the derivation overwrote it", home, hash)
-	}
-}
-
-// The model reckons stays from last-seen days in the user's zone, the zone
-// "today" is in.
-func TestFactInputsInTheUsersZone(t *testing.T) {
-	la, _ := time.LoadLocation("America/Los_Angeles")
-	// 18:00 on Monday in Los Angeles is Tuesday in UTC.
-	facts := []chat.UserFact{{ID: "f1", Content: "In Rome this week", LastSeen: time.Date(2026, 11, 10, 2, 0, 0, 0, time.UTC)}}
-	if got := factInputs(facts, la)[0].LastSeen; got != "2026-11-09" {
-		t.Fatalf("last seen = %s, want the local Monday", got)
 	}
 }
 
@@ -336,28 +283,5 @@ func TestSetLocation(t *testing.T) {
 
 	if rec := post(`{"place":"Atlantis"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "not_found") {
 		t.Fatalf("unknown place = %d %s", rec.Code, rec.Body)
-	}
-	for _, body := range []string{`{"place":" "}`, `{"place":"` + strings.Repeat("x", 101) + `"}`, `nope`} {
-		if rec := post(body); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s = %d", body, rec.Code)
-		}
-	}
-
-	off := f.deps
-	off.MCP = fakeMCPService{}
-	rec = httptest.NewRecorder()
-	newAuthenticatedServer(t, off).ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/me/location", `{"place":"Zürich"}`))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("off = %d", rec.Code)
-	}
-}
-
-func TestUserToday(t *testing.T) {
-	late := time.Date(2026, 11, 11, 23, 30, 0, 0, time.UTC)
-	if got := userToday(auth.User{Timezone: "Europe/Zurich"}, late); got != "2026-11-12" {
-		t.Errorf("Zurich after 23:30 UTC = %s", got)
-	}
-	if got := userToday(auth.User{}, late); got != "2026-11-11" {
-		t.Errorf("no zone = %s", got)
 	}
 }

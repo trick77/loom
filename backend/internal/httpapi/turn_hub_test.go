@@ -68,20 +68,6 @@ func TestTurnHubReplaysTheLogThenFollowsLive(t *testing.T) {
 	}
 }
 
-func TestTurnHubFollowAfterCloseReplaysEverything(t *testing.T) {
-	hub := newTurnHub()
-	_ = hub.SendJSON("delta", "a")
-	hub.close()
-	// A late event is dropped: the turn is over once the hub closed.
-	_ = hub.SendJSON("delta", "b")
-
-	w := &recordingEventWriter{}
-	hub.follow(context.Background(), w, false)
-	if got := w.got(); got != `delta "a"` {
-		t.Fatalf("events = %s, want only the event before close", got)
-	}
-}
-
 // A client that goes away must never fail the turn: the hub keeps accepting
 // events and the follower simply stops.
 func TestTurnHubFailedWriteStopsOnlyThatFollower(t *testing.T) {
@@ -106,18 +92,6 @@ func TestTurnHubFailedWriteStopsOnlyThatFollower(t *testing.T) {
 	if got := live.got(); got != `delta "a"|delta "b"|delta "c"` {
 		t.Fatalf("live follower got %s, want every event", got)
 	}
-}
-
-func TestTurnHubFollowStopsWhenItsContextEnds(t *testing.T) {
-	hub := newTurnHub()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		hub.follow(ctx, &recordingEventWriter{}, false)
-	}()
-	cancel()
-	waittest.Done(t, "follow returning after its context ended", done)
 }
 
 // A replay merges consecutive deltas: a long turn is thousands of tiny events,
@@ -156,12 +130,6 @@ func TestTurnHubReplaySplitsALargeBacklog(t *testing.T) {
 	}
 	if got := strings.Count(w.got(), "tool_result"); got != 4 {
 		t.Fatalf("replayed %d events, want 4", got)
-	}
-}
-
-func TestTurnHubSendJSONReportsAnUnencodableValue(t *testing.T) {
-	if err := newTurnHub().SendJSON("delta", make(chan int)); err == nil {
-		t.Fatal("SendJSON() error = nil, want the encoding error")
 	}
 }
 

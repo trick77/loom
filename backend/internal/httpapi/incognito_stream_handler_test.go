@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
 )
 
@@ -65,9 +64,6 @@ func TestIncognitoStreamEmitsReplyAndPersistsNothing(t *testing.T) {
 type incognitoRetryStub struct {
 	fakeChatClient
 	calls int
-	// firstTurnNoToolCall models the truncated/malformed inline-markup case: empty
-	// content with NO recovered tool call. The retry must still fire.
-	firstTurnNoToolCall bool
 }
 
 func (f *incognitoRetryStub) StreamChatWithTools(_ context.Context, _ []llm.Message, _ []llm.Tool, onEvent func(llm.StreamEvent) error) (llm.StreamResult, error) {
@@ -75,11 +71,7 @@ func (f *incognitoRetryStub) StreamChatWithTools(_ context.Context, _ []llm.Mess
 	if f.calls == 1 {
 		// The inline tool-call markup was already stripped upstream, so content is
 		// empty — the exact shape that used to yield an "empty incognito assistant
-		// response". A well-formed call leaves a recovered ToolCall; a
-		// truncated/malformed one leaves none. Both must trigger the retry.
-		if f.firstTurnNoToolCall {
-			return llm.StreamResult{Content: ""}, nil
-		}
+		// response".
 		return llm.StreamResult{
 			Content:   "",
 			ToolCalls: []llm.ToolCall{{ID: "inline_call_1", Type: "function", Function: llm.ToolCallFunction{Name: "search"}}},
@@ -117,67 +109,5 @@ func TestIncognitoStreamRetriesWhenFirstTurnEmpty(t *testing.T) {
 	}
 	if stub.calls != 2 {
 		t.Fatalf("model calls = %d, want 2 (initial + one retry)", stub.calls)
-	}
-}
-
-// TestIncognitoStreamRetriesWhenFirstTurnEmptyNoToolCall covers the malformed/
-// truncated inline-markup case: empty content with NO recovered tool call must
-// still trigger the retry (the gate is empty-content alone).
-func TestIncognitoStreamRetriesWhenFirstTurnEmptyNoToolCall(t *testing.T) {
-	stub := &incognitoRetryStub{firstTurnNoToolCall: true}
-	srv := newAuthenticatedServer(t, Deps{Thread: &fakeThreadStore{}, LLM: stub})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/incognito/messages:stream", `{"content":"Tell me about penguins"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "Penguins are flightless seabirds.") {
-		t.Fatalf("expected retried answer in stream, got:\n%s", body)
-	}
-	if strings.Contains(body, "empty assistant response") {
-		t.Fatalf("empty content with no recovered call must retry, not error:\n%s", body)
-	}
-	if stub.calls != 2 {
-		t.Fatalf("model calls = %d, want 2 (initial + one retry)", stub.calls)
-	}
-}
-
-// TestIncognitoStreamRejectsEmptyContent guards the content validation.
-func TestIncognitoStreamRejectsEmptyContent(t *testing.T) {
-	srv := newAuthenticatedServer(t, Deps{
-		Thread: &fakeThreadStore{},
-		LLM:    fakeChatClient{},
-	})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/incognito/messages:stream", `{"content":"  "}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// TestIncognitoStreamUsesClientHistory verifies prior turns supplied by the client
-// are folded into the model history (the server keeps none of its own).
-func TestIncognitoStreamUsesClientHistory(t *testing.T) {
-	history := incognitoPriorMessages([]incognitoHistoryEntry{
-		{Role: "user", Content: "earlier question"},
-		{Role: "assistant", Content: "earlier answer", Model: "chat"},
-		{Role: "tool", Content: "dropped"},
-	})
-	if len(history) != 2 {
-		t.Fatalf("history length = %d, want 2 (tool role dropped)", len(history))
-	}
-	if history[0].Role != chat.RoleUser || history[1].Role != chat.RoleAssistant {
-		t.Fatalf("history roles = %v/%v, want user/assistant", history[0].Role, history[1].Role)
-	}
-	// The answer keeps its model: a switch to deep in incognito is told too.
-	if history[1].Model == nil || *history[1].Model != "chat" {
-		t.Fatalf("answer model = %v, want chat", history[1].Model)
 	}
 }

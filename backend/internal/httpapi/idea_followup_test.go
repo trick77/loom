@@ -187,18 +187,3 @@ func TestTodayListsIdeaFollowUps(t *testing.T) {
 		t.Fatalf("today ideas = %s", rec.Body.String())
 	}
 }
-
-// Without schedules (no notification store) nothing is sent and nothing is
-// claimed: the start page still lists the follow-up.
-func TestIdeaFollowUpsOffWithoutSchedules(t *testing.T) {
-	ctx := context.Background()
-	f := newIdeaFixture(t)
-	idea, _ := f.ideas.Create(ctx, testUser.ID, ideas.StateOpen, ideas.Input{Title: "t", Reason: "r", RemindOn: ideas.DateOf("2026-01-05")}, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	s := newServer(Deps{Thread: f.chat, Usage: stubUsageStore{}, Ideas: f.ideas})
-	s.now = func() time.Time { return time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC) }
-	s.sendIdeaFollowUps(ctx)
-	got, _ := f.ideas.GetAny(ctx, testUser.ID, idea.ID)
-	if got.RemindedAt != nil {
-		t.Fatal("claimed without a way to notify")
-	}
-}

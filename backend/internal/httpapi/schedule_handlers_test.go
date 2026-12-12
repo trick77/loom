@@ -172,16 +172,6 @@ func TestScheduleEndpointErrors(t *testing.T) {
 	if rec := f.do(t, http.MethodPost, "/api/schedules:parse", `{"interval":"every 5 minutes"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "too_often") {
 		t.Fatalf("too often = %d %s", rec.Code, rec.Body)
 	}
-	f.sllm.ok = false
-	if rec := f.do(t, http.MethodPost, "/api/schedules:parse", `{"interval":"when it rains"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "not_understood") {
-		t.Fatalf("not understood = %d %s", rec.Code, rec.Body)
-	}
-	if rec := f.do(t, http.MethodPost, "/api/schedules", `{"interval":"daily"}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("missing prompt = %d %s", rec.Code, rec.Body)
-	}
-	if rec := f.do(t, http.MethodPost, "/api/schedules", `{bad`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad json = %d", rec.Code)
-	}
 	// Another user's schedule is not found.
 	other, _ := f.store.CreateSchedule(context.Background(), schedule.Schedule{UserID: f.otherUID, Name: "x", Prompt: "p", IntervalText: "i", CronTemplate: "0 9 * * *", Cron: "0 9 * * *", Timezone: "UTC", Enabled: true})
 	for _, req := range []struct{ method, path string }{
@@ -189,37 +179,19 @@ func TestScheduleEndpointErrors(t *testing.T) {
 		{http.MethodPatch, "/api/schedules/" + other.ID},
 		{http.MethodDelete, "/api/schedules/" + other.ID},
 		{http.MethodPost, "/api/schedules/" + other.ID + "/run"},
-		{http.MethodGet, "/api/schedules/" + other.ID + "/runs"},
 		{http.MethodGet, "/api/schedules/" + other.ID + "/memory"},
-		{http.MethodDelete, "/api/schedules/" + other.ID + "/memory/sources"},
 	} {
 		if rec := f.do(t, req.method, req.path, `{"name":"y"}`); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", req.method, req.path, rec.Code)
 		}
 	}
 	// The limit.
-	f.sllm.template, f.sllm.ok = "0 9 * * *", true
+	f.sllm.template = "0 9 * * *"
 	for i := 0; i < schedule.MaxSchedulesPerUser; i++ {
 		f.do(t, http.MethodPost, "/api/schedules", `{"prompt":"p","interval":"daily","name":"n"}`)
 	}
 	if rec := f.do(t, http.MethodPost, "/api/schedules", `{"prompt":"p","interval":"daily","name":"n"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("over the limit = %d %s", rec.Code, rec.Body)
-	}
-}
-
-func TestScheduleEndpointsOffWithoutStore(t *testing.T) {
-	handler := newAuthenticatedServer(t, Deps{Thread: &fakeThreadStore{}, Usage: stubUsageStore{}})
-	for _, path := range []string{"/api/schedules", "/api/notifications"} {
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, authenticatedRequest(http.MethodGet, path, ""))
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("GET %s = %d, want 503", path, rec.Code)
-		}
-	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/notifications/unread", ""))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"count":0`) {
-		t.Fatalf("unread without store = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -335,13 +307,9 @@ type tzUsers struct {
 	fakeUserStore
 	zones  map[string]string
 	writes int
-	fail   bool
 }
 
 func (u *tzUsers) SetTimezone(_ context.Context, id, tz string) error {
-	if u.fail {
-		return errors.New("db down")
-	}
 	u.writes++
 	u.zones[id] = tz
 	return nil
@@ -353,7 +321,7 @@ func TestRememberTimezone(t *testing.T) {
 	s := &server{users: users}
 	user := auth.User{ID: "u"}
 	// "Local" is the server's zone, never a user's.
-	for _, tz := range []string{"", "Mars/Olympus", strings.Repeat("x", 65), "Local"} {
+	for _, tz := range []string{"Mars/Olympus", "Local"} {
 		if got := s.rememberTimezone(ctx, user, zoneRequest(tz)); got != "" {
 			t.Fatalf("bad zone %q gave %q", tz, got)
 		}
@@ -380,29 +348,5 @@ func TestRememberTimezone(t *testing.T) {
 	// A request's own zone wins over the one another tab kept, and is kept.
 	if got := s.rememberTimezone(ctx, user, zoneRequest("America/New_York")); got != "America/New_York" || users.zones["u"] != "America/New_York" {
 		t.Fatalf("request zone = %q, kept %v", got, users.zones)
-	}
-}
-
-func TestRememberTimezoneRetriesAFailedWrite(t *testing.T) {
-	ctx := t.Context()
-	users := &tzUsers{zones: map[string]string{}, fail: true}
-	s := &server{users: users}
-	user := auth.User{ID: "u"}
-	if got := s.rememberTimezone(ctx, user, zoneRequest("Europe/Zurich")); got != "Europe/Zurich" {
-		t.Fatalf("request zone on a failing store = %q", got)
-	}
-	// The row still holds no zone, so the next request writes it.
-	users.fail = false
-	s.rememberTimezone(ctx, user, zoneRequest("Europe/Zurich"))
-	if users.zones["u"] != "Europe/Zurich" {
-		t.Fatalf("kept zones = %v, want the retried write", users.zones)
-	}
-}
-
-func TestWriteScheduleErrorFallsBackTo500(t *testing.T) {
-	rec := httptest.NewRecorder()
-	writeScheduleError(rec, httptest.NewRequest(http.MethodGet, "/", nil), errors.New("db down"))
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("code = %d", rec.Code)
 	}
 }

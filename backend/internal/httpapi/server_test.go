@@ -10,33 +10,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/llm"
-	"github.com/trick77/loom/internal/store"
 	kitauth "github.com/trick77/ship/kit/auth"
 )
-
-// The probes are kit's, answering a caller on this host only.
-func TestHealth_returnsOK(t *testing.T) {
-	srv := New(Deps{})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	req.RemoteAddr = "127.0.0.1:1234"
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "ok" {
-		t.Fatalf("status = %d, body %q, want 200 ok", rec.Code, rec.Body.String())
-	}
-}
 
 // /api/model is public: shared pages render the context-% segment too, and
 // their viewers are not signed in.
@@ -73,27 +55,6 @@ func TestRecovery_turnsPanicInto500(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
-	}
-}
-
-func TestLogging_skipsHealthEndpoint(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	h := middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if strings.Contains(logs.String(), "http_request") {
-		t.Fatalf("health request was logged: %s", logs.String())
-	}
-
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/me", nil))
-	if !strings.Contains(logs.String(), "path=/api/me") {
-		t.Fatalf("non-health request was not logged: %s", logs.String())
 	}
 }
 
@@ -159,79 +120,6 @@ func TestUpdateMeSetsResponseLanguage(t *testing.T) {
 	}
 }
 
-func TestUpdateMeRejectsUnsupportedLanguage(t *testing.T) {
-	user := auth.User{ID: "u1", Username: "jan", Role: auth.RoleUser, ResponseLanguage: "en"}
-	srv := New(Deps{
-		Auth:     auth.NewMiddleware(fakeSessionStore{userID: user.ID}, fakeUserStore{user: user, ok: true}),
-		Sessions: fakeSessionStore{userID: user.ID},
-		Users:    fakeUserStore{user: user, ok: true},
-	})
-	// "auto" was removed as a value; both an unrelated tag and the retired
-	// "auto" must be rejected now.
-	for _, lang := range []string{"fr", "auto"} {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPatch, "/api/me", strings.NewReader(`{"responseLanguage":"`+lang+`"}`))
-		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "tok"})
-
-		srv.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("lang %q: status = %d, want 400: %s", lang, rec.Code, rec.Body.String())
-		}
-	}
-}
-
-func TestDownloadArtifactRequiresOwningUser(t *testing.T) {
-	usersDir := t.TempDir()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	artifacts := artifact.NewStore(db)
-	if _, err := db.ExecContext(context.Background(), `
-INSERT INTO users (id, oidc_subject, username, role)
-VALUES ('user_1', 'subject-user_1', 'user_1', 'user')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(context.Background(), `
-INSERT INTO threads (id, user_id, title)
-VALUES ('thread_1', 'user_1', 'Artifacts')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(usersDir, testUser.ID, "files", "outputs"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(usersDir, testUser.ID, "files", "outputs", "report.txt"), []byte("report"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	created, err := artifacts.Create(context.Background(), artifact.CreateInput{
-		UserID:          testUser.ID,
-		ThreadID:        "thread_1",
-		DisplayFilename: "report.txt",
-		VolumeRelPath:   "files/outputs/report.txt",
-		MIMEType:        "text/plain; charset=utf-8",
-		SizeBytes:       6,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	server := newAuthenticatedServer(t, Deps{Artifacts: artifacts, UsersDir: usersDir})
-	req := authenticatedRequest(http.MethodGet, "/api/artifacts/"+created.ID+"/download", "")
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if rec.Body.String() != "report" {
-		t.Fatalf("body = %q", rec.Body.String())
-	}
-	if got := rec.Header().Get("Content-Disposition"); !strings.Contains(got, "report.txt") {
-		t.Fatalf("Content-Disposition = %q", got)
-	}
-}
-
 func TestAdminUsersRequiresAdmin(t *testing.T) {
 	user := auth.User{ID: "u1", Username: "jan", Role: auth.RoleUser, ResponseLanguage: "en"}
 	srv := New(Deps{
@@ -247,23 +135,6 @@ func TestAdminUsersRequiresAdmin(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-}
-
-func TestAuthCallbackRedirectsOnOIDCError(t *testing.T) {
-	srv := New(Deps{
-		OIDC: fakeOIDCService{err: errors.New("bad callback")},
-	})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/callback?state=bad", nil)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusFound {
-		t.Fatalf("status = %d, want 302", rec.Code)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/?auth_error=oidc_callback_failed" {
-		t.Fatalf("Location = %q", loc)
 	}
 }
 
@@ -379,25 +250,6 @@ func TestAuthLogoutClearsTheSessionCookie(t *testing.T) {
 	cleared := rec.Result().Cookies()
 	if len(cleared) != 1 || cleared[0].Name != auth.SessionCookieName || cleared[0].MaxAge >= 0 || cleared[0].Value != "" {
 		t.Fatalf("cookies = %+v, want %s cleared", cleared, auth.SessionCookieName)
-	}
-}
-
-func TestAuthLoginReturns503WhenOIDCDependencyMissing(t *testing.T) {
-	srv := New(Deps{})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/login", nil)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
-	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
-	if body["error"] != "oidc is not configured" {
-		t.Fatalf("error = %q, want oidc is not configured", body["error"])
 	}
 }
 

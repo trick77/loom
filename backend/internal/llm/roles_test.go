@@ -59,4 +59,3 @@ func TestResolved_InfoAndKeysComeFromTheProfiles(t *testing.T) {
 		t.Fatalf("answering = %+v, want the chat model once", info.Answering)
 	}
 }
-

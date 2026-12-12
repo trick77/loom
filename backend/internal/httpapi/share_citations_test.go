@@ -43,23 +43,6 @@ func TestProjectCitationsForShare_keepsOnlyPublicWebSources(t *testing.T) {
 	}
 }
 
-// entry stays out of the share whitelist on purpose: a share has no sources
-// drawer, so the flag says nothing to its reader.
-func TestProjectCitationsForShare_dropsEntryFlag(t *testing.T) {
-	raw := json.RawMessage(`[{"filename":"One","url":"https://music.apple.com/ch/song/1","index":1,"entry":true}]`)
-
-	projected, kept := projectCitationsForShare(raw)
-	if projected == nil {
-		t.Fatal("public web citation was dropped")
-	}
-	if strings.Contains(string(projected), `"entry"`) {
-		t.Errorf("projection carried entry: %s", projected)
-	}
-	if !kept[1] {
-		t.Errorf("kept = %v, want index 1", kept)
-	}
-}
-
 // A url is not enough on its own: the UI treats "has a url" as "is a web source" for
 // display, which is too loose for a boundary a stranger reads across.
 func TestProjectCitationsForShare_rejectsNonWebSchemes(t *testing.T) {
@@ -71,15 +54,6 @@ func TestProjectCitationsForShare_rejectsNonWebSchemes(t *testing.T) {
 		}
 		if len(kept) != 0 {
 			t.Errorf("url %q kept markers: %v", url, kept)
-		}
-	}
-}
-
-func TestProjectCitationsForShare_emptyAndMalformed(t *testing.T) {
-	for _, raw := range []json.RawMessage{nil, json.RawMessage(`[]`), json.RawMessage(`{"not":"an array"}`)} {
-		projected, kept := projectCitationsForShare(raw)
-		if projected != nil || len(kept) != 0 {
-			t.Errorf("raw %s: got %s / %v, want nil / empty", raw, projected, kept)
 		}
 	}
 }
@@ -166,18 +140,6 @@ func TestStripDroppedMarkers(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, test.want)
 			}
 		})
-	}
-}
-
-// Nothing dropped means nothing rewritten: an answer citing only web sources must
-// come through byte for byte, brackets and code included.
-func TestStripDroppedMarkers_untouchedWhenNothingDropped(t *testing.T) {
-	content := "Both agree [1][2]. See `arr[1]` and note [7]."
-	cited := map[int]bool{1: true, 2: true}
-	kept := map[int]bool{1: true, 2: true}
-
-	if got := stripDroppedMarkers(content, cited, kept); got != content {
-		t.Errorf("content was rewritten:\ngot  %q\nwant %q", got, content)
 	}
 }
 

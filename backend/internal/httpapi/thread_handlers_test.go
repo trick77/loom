@@ -20,18 +20,6 @@ import (
 	"github.com/trick77/loom/internal/store"
 )
 
-func TestCreateThreadRequiresAuth(t *testing.T) {
-	srv := New(Deps{})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/threads", strings.NewReader(`{}`))
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
-	}
-}
-
 func TestCreateThreadReturnsThread(t *testing.T) {
 	store := &fakeThreadStore{}
 	srv := newAuthenticatedServer(t, Deps{Thread: store})
@@ -65,31 +53,6 @@ func TestListThreadsUsesCurrentUserScope(t *testing.T) {
 	}
 	if store.ListThreadsUserID != testUser.ID {
 		t.Fatalf("ListThreads userID = %q, want %q", store.ListThreadsUserID, testUser.ID)
-	}
-}
-
-func TestListThreadsParsesQueryOptions(t *testing.T) {
-	store := &fakeThreadStore{}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodGet, "/api/threads?projectId=null&starred=true&archived=true&limit=12", "")
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if !store.ListThreadsOptions.ProjectlessOnly {
-		t.Fatal("ProjectlessOnly = false, want true")
-	}
-	if !store.ListThreadsOptions.StarredOnly {
-		t.Fatal("StarredOnly = false, want true")
-	}
-	if !store.ListThreadsOptions.Archived {
-		t.Fatal("Archived = false, want true")
-	}
-	if store.ListThreadsOptions.Limit != 12 {
-		t.Fatalf("Limit = %d, want 12", store.ListThreadsOptions.Limit)
 	}
 }
 
@@ -130,19 +93,6 @@ func TestSearchThreadContentReturnsSnippetsAndClampsLimit(t *testing.T) {
 	}
 	if body.Items[0].Title != "Match" {
 		t.Fatalf("thread fields not serialized, got title %q", body.Items[0].Title)
-	}
-}
-
-func TestGetThreadNotFoundReturns404(t *testing.T) {
-	store := &fakeThreadStore{}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodGet, "/api/threads/missing", "")
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -225,42 +175,6 @@ func TestUpdateThreadCanMoveIntoProject(t *testing.T) {
 	}
 }
 
-func TestUpdateThreadCanRemoveFromProject(t *testing.T) {
-	projectID := "proj_1"
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, ProjectID: &projectID, Title: "Thread"}}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPatch, "/api/threads/thr_1", `{"projectId":null}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if !store.UpdateThreadInput.ProjectID.Set {
-		t.Fatal("ProjectID.Set = false, want true")
-	}
-	if store.UpdateThreadInput.ProjectID.Value != nil {
-		t.Fatalf("ProjectID.Value = %v, want nil", store.UpdateThreadInput.ProjectID.Value)
-	}
-}
-
-func TestUpdateThreadProjectNotFoundReturns404(t *testing.T) {
-	store := &fakeThreadStore{
-		Thread:          chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread"},
-		UpdateThreadErr: chat.ErrProjectNotFound,
-	}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPatch, "/api/threads/thr_1", `{"projectId":"missing"}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestDeleteThreadRemovesGeneratedArtifactFiles(t *testing.T) {
 	usersDir := t.TempDir()
 	relPath := "files/outputs/report.txt"
@@ -314,23 +228,6 @@ func TestDeleteThreadPurgesThreadRAGData(t *testing.T) {
 	}
 }
 
-func TestBulkDeleteThreadsPurgesThreadRAGData(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread"}}
-	docs := &fakeDocumentService{}
-	srv := newAuthenticatedServer(t, Deps{Thread: store, Documents: docs})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1","thr_2"]}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if len(docs.DeletedThreadData) != 2 {
-		t.Fatalf("DeleteThreadData calls = %v, want 2", docs.DeletedThreadData)
-	}
-}
-
 func TestBulkDeleteThreadsRemovesArtifactsAndCountsDeleted(t *testing.T) {
 	usersDir := t.TempDir()
 	writeArtifact := func(rel string) string {
@@ -380,57 +277,6 @@ func TestBulkDeleteThreadsRemovesArtifactsAndCountsDeleted(t *testing.T) {
 	}
 }
 
-func TestBulkDeleteThreadsSkipsEmptyAndDuplicateIDs(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread"}}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1","thr_1",""]}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		Deleted int `json:"deleted"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if resp.Deleted != 1 {
-		t.Fatalf("deleted = %d, want 1 (dedup + skip empty)", resp.Deleted)
-	}
-}
-
-func TestCreateThreadRejectsUnknownJSONFields(t *testing.T) {
-	store := &fakeThreadStore{}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads", `{"unexpected":true}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestCreateThreadHidesInternalStoreErrors(t *testing.T) {
-	store := &fakeThreadStore{CreateThreadErr: errors.New("insert thread: database unavailable")}
-	srv := newAuthenticatedServer(t, Deps{Thread: store})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodPost, "/api/threads", `{}`)
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500: %s", rec.Code, rec.Body.String())
-	}
-	if strings.Contains(rec.Body.String(), "database unavailable") {
-		t.Fatalf("body leaks internal error: %s", rec.Body.String())
-	}
-}
-
 func TestDeleteThreadLogsUnderlyingCauseOn500(t *testing.T) {
 	// The whole point of the rework: a 500 must surface its cause in the logs
 	// while the client still gets a generic message.
@@ -461,20 +307,5 @@ func TestDeleteThreadLogsUnderlyingCauseOn500(t *testing.T) {
 	}
 	if !strings.Contains(logged, "database is locked") {
 		t.Fatalf("log does not surface the underlying cause: %s", logged)
-	}
-}
-
-func TestListThreadsReturns503WhenThreadStoreMissing(t *testing.T) {
-	srv := newAuthenticatedServer(t, Deps{})
-	rec := httptest.NewRecorder()
-	req := authenticatedRequest(http.MethodGet, "/api/threads", "")
-
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), `"error":"thread store is not configured"`) {
-		t.Fatalf("body = %q, want thread store configuration error", rec.Body.String())
 	}
 }

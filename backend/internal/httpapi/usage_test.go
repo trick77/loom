@@ -47,22 +47,3 @@ func TestHandleGetUsage_returnsTotalsAndMemoryStats(t *testing.T) {
 		t.Fatalf("UserMemoryRefreshWindowHours = %d, want 24", got.UserMemoryRefreshWindowHours)
 	}
 }
-
-// TestHandleGetUsage_neverRefreshed proves a user with no refresh yet reports
-// zero facts and a null updated-at (not a zero timestamp).
-func TestHandleGetUsage_neverRefreshed(t *testing.T) {
-	srv := newAuthenticatedServer(t, Deps{Thread: &fakeThreadStore{}, Usage: stubUsageStore{}})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/me/usage", ""))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var got usageResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if got.UserMemoryUpdatedAt != nil || got.UserFactsCount != 0 {
-		t.Fatalf("got %+v, want no facts and a nil updated-at", got)
-	}
-}

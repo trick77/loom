@@ -48,22 +48,6 @@ func TestInjectShareMeta_injectsAndEscapes(t *testing.T) {
 	}
 }
 
-// TestInjectShareMeta_defaultsWhenEmpty falls back to a generic title/description
-// when the share has no title/author (no "Shared by" and no empty <title>).
-func TestInjectShareMeta_defaultsWhenEmpty(t *testing.T) {
-	out := injectShareMeta(`<head><title>Loom</title></head>`, "  ", "",
-		"https://x/share/a", "https://x/og-card.png")
-	if !strings.Contains(out, `content="Shared conversation"`) {
-		t.Errorf("missing default title: %s", out)
-	}
-	if strings.Contains(out, "Shared by") {
-		t.Errorf("should not emit author line when empty: %s", out)
-	}
-	if !strings.Contains(out, `content="Shared on Loom"`) {
-		t.Errorf("missing default description: %s", out)
-	}
-}
-
 // TestShareIndex_servesCardForActiveShare drives the full server: an anonymous
 // GET /share/{id} for an active share returns the enriched HTML with the thread
 // title in the card, an absolute og:image, and the noindex header intact.

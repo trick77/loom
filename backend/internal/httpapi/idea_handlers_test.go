@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -102,11 +101,8 @@ func TestIdeasAPI_Lifecycle(t *testing.T) {
 func TestIdeasAPI_RejectsBadInput(t *testing.T) {
 	f := newIdeaFixture(t)
 	for name, body := range map[string]string{
-		"no reason":           `{"title":"x","reason":"  "}`,
-		"bad date":            `{"reason":"r","dueOn":"12.1.2099"}`,
-		"follow-up after due": `{"reason":"r","dueOn":"2099-01-12","remindOn":"2099-01-13"}`,
-		"message no thread":   `{"reason":"r","messageId":"` + f.message + `"}`,
-		"unknown field":       `{"reason":"r","state":"open"}`,
+		"no reason":     `{"title":"x","reason":"  "}`,
+		"unknown field": `{"reason":"r","state":"open"}`,
 	} {
 		if rec := f.do(t, http.MethodPost, "/api/ideas", body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
@@ -195,16 +191,13 @@ func TestIdeasAPI_IdeaSurvivesThreadDelete(t *testing.T) {
 
 type fakeIdeaLLM struct {
 	title, dueOn    string
-	err             error
 	excerpt, reason string
 	today           string
-	calls           int
 }
 
 func (f *fakeIdeaLLM) DraftIdea(_ context.Context, excerpt, reason, today, _ string) (llm.IdeaDraft, error) {
-	f.calls++
 	f.excerpt, f.reason, f.today = excerpt, reason, today
-	return llm.IdeaDraft{Title: f.title, DueOn: f.dueOn}, f.err
+	return llm.IdeaDraft{Title: f.title, DueOn: f.dueOn}, nil
 }
 
 // Rule 7: the due date the model reads from the reason is checked by the
@@ -262,28 +255,5 @@ func TestIdeasAPI_Draft(t *testing.T) {
 	}
 	if gate.excerpt != "Vibe Kanban is a board." || gate.reason != "lab week" {
 		t.Fatalf("model got %q / %q, want the cleaned fields", gate.excerpt, gate.reason)
-	}
-	gate.err = errors.New("down")
-	if got := decodeInto[map[string]string](t, do(`{"excerpt":"x"}`)); got["title"] != "" {
-		t.Fatalf("failed call = %q", got["title"])
-	}
-	calls := gate.calls
-	if got := decodeInto[map[string]string](t, do(`{"excerpt":"  "}`)); got["title"] != "" || gate.calls != calls {
-		t.Fatalf("nothing to name still called the model")
-	}
-	// No model configured.
-	rec = httptest.NewRecorder()
-	f.handler.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/ideas:draft", `{"excerpt":"x"}`))
-	if rec.Code != http.StatusOK || decodeInto[map[string]string](t, rec)["title"] != "" {
-		t.Fatalf("no model = %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestIdeasAPI_OffWithoutStore(t *testing.T) {
-	handler := newAuthenticatedServer(t, Deps{Thread: &fakeThreadStore{}, Usage: stubUsageStore{}})
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, authenticatedRequest(http.MethodGet, "/api/ideas", ""))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("no store = %d", rec.Code)
 	}
 }

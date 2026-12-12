@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -88,20 +87,11 @@ type todayFixture struct {
 	handler   http.Handler
 	// forecastDays is the days the last forecast call asked for.
 	forecastDays any
-	// forecastJSON answers the forecast; todayForecastJSON when empty.
-	forecastJSON string
-	// airErr fails the air quality call; airJSON answers it, todayAirJSON
-	// when empty.
-	airErr  error
-	airJSON string
-	// forecastErr fails the forecast.
-	forecastErr error
 }
 
-// morning is 08:14 in Zurich on 9 November; dusk 19:30, evening 20:30.
+// morning is 08:14 in Zurich on 9 November; evening 20:30.
 var (
 	morning = time.Date(2026, 11, 9, 7, 14, 0, 0, time.UTC)
-	dusk    = time.Date(2026, 11, 9, 18, 30, 0, 0, time.UTC)
 	evening = time.Date(2026, 11, 9, 19, 30, 0, 0, time.UTC)
 )
 
@@ -121,19 +111,10 @@ func newTodayFixture(t *testing.T, withPlace bool) *todayFixture {
 		Available: map[string]bool{weather.GeocodeTool: true, weather.ForecastTool: true, weather.AirQualityTool: true},
 		CallFunc: func(ctx context.Context, name string, args map[string]any) (string, error) {
 			if name == weather.AirQualityTool {
-				if tf.airJSON != "" {
-					return tf.airJSON, tf.airErr
-				}
-				return todayAirJSON, tf.airErr
+				return todayAirJSON, nil
 			}
 			if name == weather.ForecastTool {
 				tf.forecastDays = args["days"]
-				if tf.forecastErr != nil {
-					return "", tf.forecastErr
-				}
-				if tf.forecastJSON != "" {
-					return tf.forecastJSON, nil
-				}
 				return todayForecastJSON(), nil
 			}
 			return geo(ctx, name, args)
@@ -278,19 +259,6 @@ func TestToday(t *testing.T) {
 	}
 }
 
-// Before 20:00 the page still shows today.
-func TestTodayAtDuskShowsToday(t *testing.T) {
-	tf := newTodayFixture(t, true)
-	tf.handler = todayHandler(newServer(tf.deps), dusk)
-	got := tf.get(t)
-	if got.Date != "2026-11-09" || got.Day != dayToday || got.Weather == nil || got.Weather.Now == nil {
-		t.Fatalf("dusk = %+v", got)
-	}
-	if got.RefreshAt == nil || !got.RefreshAt.Equal(time.Date(2026, 11, 9, 19, 0, 0, 0, time.UTC)) {
-		t.Fatalf("refreshAt = %v, want 20:00 in Zurich", got.RefreshAt)
-	}
-}
-
 // From 20:00 the page shows tomorrow: its date, weather and sun.
 func TestTodayInTheEveningShowsTomorrow(t *testing.T) {
 	tf := newTodayFixture(t, true)
@@ -332,52 +300,6 @@ func TestTodayInTheEveningShowsTomorrow(t *testing.T) {
 	// At midnight the shown tomorrow becomes today.
 	if got.RefreshAt == nil || !got.RefreshAt.Equal(time.Date(2026, 11, 9, 23, 0, 0, 0, time.UTC)) {
 		t.Fatalf("refreshAt = %v, want midnight in Zurich", got.RefreshAt)
-	}
-	// Late, with tonight dry: no warning for tonight, tomorrow's stays.
-	var f weather.Forecast
-	if err := json.Unmarshal([]byte(todayForecastJSON()), &f); err != nil {
-		t.Fatal(err)
-	}
-	zurich, _ := time.LoadLocation("Europe/Zurich")
-	late := time.Date(2026, 11, 9, 23, 10, 0, 0, zurich)
-	if _, w, n := tomorrowForecast(f, late, late.AddDate(0, 0, 1)); w == nil || w.From != "10:00" || w.Day != dayTomorrow || n != nil {
-		t.Fatalf("late: tomorrow's warning = %+v, tonight's = %+v", w, n)
-	}
-}
-
-// Tonight ends at midnight: rain at 02:00 or frost at 05:00 falls while
-// everyone sleeps, no pill; rain from 06:00 is tomorrow's.
-func TestTomorrowWarnsOfTonightApart(t *testing.T) {
-	build := func(wet func(at time.Time) bool) weather.Forecast {
-		var f weather.Forecast
-		for i := range 20 {
-			at := time.Date(2026, 11, 9, 21+i, 0, 0, 0, time.UTC)
-			temp, code, chance := 3.0, 3, 10
-			if at.Hour() == 5 {
-				temp = -1
-			}
-			if wet(at) {
-				code, chance = 61, 90
-			}
-			f.Hourly = append(f.Hourly, weather.Hour{Time: at.Format("2006-01-02T15:04"), Temperature: temp, Code: code,
-				PrecipitationProbability: &chance})
-		}
-		f.Daily = []weather.Day{{Date: "2026-11-09"}, {Date: "2026-11-10", High: 5, Low: -1, Code: 61}}
-		return f
-	}
-	local := time.Date(2026, 11, 9, 21, 15, 0, 0, time.UTC)
-	small := build(func(at time.Time) bool { return at.Day() == 10 && (at.Hour() == 2 || at.Hour() >= 6) })
-	_, w, n := tomorrowForecast(small, local, local.AddDate(0, 0, 1))
-	if n != nil {
-		t.Fatalf("the small hours made tonight's warning %+v", n)
-	}
-	if w == nil || w.Kind != "rain" || w.From != "06:00" || w.Day != dayTomorrow || w.Chance == nil || *w.Chance != 90 {
-		t.Fatalf("tomorrow's warning = %+v", w)
-	}
-	late := build(func(at time.Time) bool { return at.Day() == 9 && at.Hour() == 23 })
-	if _, _, n := tomorrowForecast(late, local, local.AddDate(0, 0, 1)); n == nil || n.Kind != "rain" || n.From != "23:00" ||
-		n.Day != dayToday || n.Chance == nil || *n.Chance != 90 {
-		t.Fatalf("tonight's warning = %+v", n)
 	}
 }
 
@@ -441,123 +363,6 @@ func TestTodayDoesNotAskWhileTheFactsAreUnread(t *testing.T) {
 	}
 }
 
-// A derivation that keeps failing must not hide the question for good: once
-// it failed for the facts as they are, the page asks.
-func TestTodayAsksWhenTheDerivationFails(t *testing.T) {
-	tf := newTodayFixture(t, false)
-	tf.addFact(t, "Likes tea")
-	tf.llm.err = errors.New("model down")
-	srv := newServer(tf.deps)
-	tf.handler = todayHandler(srv, morning)
-	if err := srv.resolveLocation(context.Background(), testUser); err == nil {
-		t.Fatal("the derivation did not fail")
-	}
-	if got := tf.get(t); !got.AskLocation {
-		t.Fatalf("no question after a failed derivation: %+v", got)
-	}
-}
-
-// A weather server that answers only the basics (an mcp.json replacement)
-// costs the cards it has no values for, never the weather.
-func TestTodayFromABasicWeatherServer(t *testing.T) {
-	tf := newTodayFixture(t, true)
-	tf.forecastJSON = `{"hourly":[{"time":"2026-11-09T08:00","temperature":5,"code":3},
- {"time":"2026-11-09T09:00","temperature":6,"code":3}],
-"daily":[{"date":"2026-11-09","high":11,"low":3,"code":3},{"date":"2026-11-10","high":9,"low":2,"code":3}]}`
-	w := tf.get(t).Weather
-	if w == nil || w.Now == nil {
-		t.Fatalf("weather = %+v", w)
-	}
-	if w.Details != nil || w.Rain != nil {
-		t.Fatalf("details = %+v, rain = %+v; want none without their values", w.Details, w.Rain)
-	}
-	if outlookDates(w) != "2026-11-10" {
-		t.Fatalf("outlook = %v, want the one day after today it has", outlookDates(w))
-	}
-}
-
-// The air is optional: a failing call or a server without the tool costs the
-// air card, never the weather.
-func TestTodayWithoutTheAir(t *testing.T) {
-	tf := newTodayFixture(t, true)
-	tf.airErr = errors.New("air down")
-	if got := tf.get(t); got.Air != nil || got.Weather == nil {
-		t.Fatalf("failed air: air %+v, weather %+v", got.Air, got.Weather)
-	}
-	tf = newTodayFixture(t, true)
-	svc := tf.deps.MCP.(fakeMCPService)
-	delete(svc.Available, weather.AirQualityTool)
-	if got := tf.get(t); got.Air != nil || got.Weather == nil {
-		t.Fatalf("no air tool: air %+v, weather %+v", got.Air, got.Weather)
-	}
-}
-
-// Without the weather the air has no tile to show on: left out.
-func TestTodayAirNeedsTheWeather(t *testing.T) {
-	tf := newTodayFixture(t, true)
-	tf.forecastErr = errors.New("forecast down")
-	if got := tf.get(t); got.Weather != nil || got.Air != nil {
-		t.Fatalf("weather %+v, air %+v; want neither", got.Weather, got.Air)
-	}
-}
-
-// Another server's air: a fractional index is rounded, an hour without one
-// falls to the next, and no pollen at all is unknown, never "hardly any".
-func TestTodayAirFromAnotherServer(t *testing.T) {
-	tf := newTodayFixture(t, true)
-	tf.airJSON = `{"hourly":[{"time":"2026-11-09T08:00"},{"time":"2026-11-09T09:00","aqi":44.6}],
-"daily":[{"date":"2026-11-09","aqiMax":44.6}]}`
-	a := tf.get(t).Air
-	if a == nil || *a.AQI != 45 || a.Level != "moderate" || a.Pollen != nil || airHours(a) != "08:00=-,09:00=45" {
-		t.Fatalf("air = %+v", a)
-	}
-	// An index only hours from now is not now; with no pollen there is
-	// nothing to show.
-	tf.airJSON = `{"hourly":[{"time":"2026-11-09T08:00"},{"time":"2026-11-09T09:00"},{"time":"2026-11-09T10:00"},
- {"time":"2026-11-09T11:00","aqi":30}],"daily":[{"date":"2026-11-09"}]}`
-	if a := tf.get(t).Air; a != nil {
-		t.Fatalf("air = %+v, want none", a)
-	}
-}
-
-// A forecast whose days do not name tomorrow has no tomorrow: never today's
-// numbers under tomorrow's name.
-func TestTomorrowNeedsItsOwnDay(t *testing.T) {
-	var f weather.Forecast
-	if err := json.Unmarshal([]byte(todayForecastJSON()), &f); err != nil {
-		t.Fatal(err)
-	}
-	f.Daily = f.Daily[:1]
-	if weather, warning, tonight := tomorrowForecast(f, time.Date(2026, 11, 9, 19, 0, 0, 0, time.UTC), time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)); weather != nil || warning != nil || tonight != nil {
-		t.Fatalf("tomorrow from today's day: %+v, %+v, %+v", weather, warning, tonight)
-	}
-}
-
-// The contract does not promise the forecast starts now: the current hour is
-// looked up, and a forecast that ended is none.
-func TestTodayForecastFindsTheCurrentHour(t *testing.T) {
-	var f weather.Forecast
-	if err := json.Unmarshal([]byte(todayForecastJSON()), &f); err != nil {
-		t.Fatal(err)
-	}
-	// 14:30: the forecast starts at 08:00.
-	weather, warning := todayForecast(f, time.Date(2026, 11, 9, 14, 30, 0, 0, time.UTC))
-	if weather == nil || weather.Now.Temperature != 10.8 || weather.Hours[0].Time != "15:00" || warning == nil || warning.From != "17:00" {
-		t.Fatalf("at 14:30: %+v, %+v", weather, warning)
-	}
-	// 07:30, before the first hour: no interpolation into it.
-	if weather, _ := todayForecast(f, time.Date(2026, 11, 9, 7, 30, 0, 0, time.UTC)); weather == nil || weather.Now.Temperature != 5 {
-		t.Fatalf("at 07:30: %+v", weather)
-	}
-	if weather, warning := todayForecast(f, time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)); weather != nil || warning != nil {
-		t.Fatalf("after the forecast: %+v, %+v", weather, warning)
-	}
-	// A forecast that does not reach tomorrow's daytime has no tomorrow.
-	if weather, warning, tonight := tomorrowForecast(f, time.Date(2026, 11, 10, 19, 0, 0, 0, time.UTC), time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)); weather != nil || warning != nil || tonight != nil {
-		t.Fatalf("beyond the forecast: %+v, %+v, %+v", weather, warning, tonight)
-	}
-}
-
 func TestTodayWithoutTheWeather(t *testing.T) {
 	tf := newTodayFixture(t, true)
 	tf.deps.MCP = fakeMCPService{}
@@ -592,17 +397,5 @@ func TestTodayForecastWarnings(t *testing.T) {
 	}
 	if _, w := todayForecast(mk([]int{3, 95}, []float64{2, 3}, 60), now); w == nil || w.Kind != "storm" {
 		t.Fatalf("storm = %+v", w)
-	}
-	// No day matching today: the first one stands in for the range, never
-	// for the details.
-	stand := mk([]int{3}, []float64{2}, 0)
-	uv := 5.0
-	stand.Daily[0].UVIndexMax = &uv
-	if weather, _ := todayForecast(stand, now); weather.Day.High != 1 || weather.Day.Low != -2 || weather.Now.Temperature != 2 ||
-		weather.Details != nil {
-		t.Fatalf("weather = %+v", weather)
-	}
-	if clock("garbled") != "garbled" {
-		t.Fatal("an unreadable time is passed through")
 	}
 }

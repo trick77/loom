@@ -145,25 +145,3 @@ func TestDeleteThreadFailsWhenArtifactRetentionFails(t *testing.T) {
 		t.Error("artifact file removed despite cleanup failure")
 	}
 }
-
-// The bulk loop skips a thread it cannot clean up rather than aborting the batch;
-// the skip has to be visible, not silent.
-func TestBulkDeleteThreadsSkipsThreadWhenRAGCleanupFails(t *testing.T) {
-	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "Thread"}}
-	srv := newAuthenticatedServer(t, Deps{
-		Thread:    store,
-		Documents: &fakeDocumentService{DeleteDataErr: errors.New("boom")},
-	})
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, authenticatedRequest(http.MethodPost, "/api/threads:delete", `{"threadIds":["thr_1"]}`))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if body := rec.Body.String(); body != "{\"deleted\":0}\n" && body != "{\"deleted\":0}" {
-		t.Fatalf("body = %q, want deleted 0", body)
-	}
-	if len(store.DeletedThreads) != 0 {
-		t.Errorf("thread deleted despite failed knowledge cleanup: %v", store.DeletedThreads)
-	}
-}

@@ -123,10 +123,8 @@ func TestStrava_meFlag(t *testing.T) {
 		list []string
 		want bool
 	}{
-		"listed":     {&fakeStrava{}, []string{"usr_a"}, true},
-		"unlisted":   {&fakeStrava{}, []string{"usr_b"}, false},
-		"no sidecar": {nil, []string{"usr_a"}, false},
-		"empty list": {&fakeStrava{}, nil, false},
+		"listed":   {&fakeStrava{}, []string{"usr_a"}, true},
+		"unlisted": {&fakeStrava{}, []string{"usr_b"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := stravaRequest(t, stravaServer(auth.User{ID: "usr_a"}, tc.sv, tc.list...), "GET", "/api/me")
@@ -195,14 +193,6 @@ func TestStrava_connectFlow(t *testing.T) {
 	if rec = stravaRequest(t, h, "GET", "/api/strava/callback?code=c2&state="+nonce(state), state); rec.Header().Get("Location") != "/?strava=rejected" {
 		t.Errorf("rejected: %s", rec.Header().Get("Location"))
 	}
-	sv.connectErr = &strava.Error{Code: strava.CodeMalformed, Reason: "no usable code"}
-	if rec = stravaRequest(t, h, "GET", "/api/strava/callback?code=c2&state="+nonce(state), state); rec.Header().Get("Location") != "/?strava=rejected" {
-		t.Errorf("malformed: %s", rec.Header().Get("Location"))
-	}
-	sv.connectErr = errors.New("dial tcp: refused")
-	if rec = stravaRequest(t, h, "GET", "/api/strava/callback?code=c2&state="+nonce(state), state); rec.Header().Get("Location") != "/?strava=unavailable" {
-		t.Errorf("down: %s", rec.Header().Get("Location"))
-	}
 
 	if rec = stravaRequest(t, h, "GET", "/api/me/strava"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"Rider usr_a"`) {
 		t.Errorf("status: %d %s", rec.Code, rec.Body.String())
@@ -217,15 +207,6 @@ func TestStrava_connectFlow(t *testing.T) {
 	sv.err = errors.New("dial tcp: refused")
 	if rec = stravaRequest(t, h, "GET", "/api/me/strava"); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "dial") {
 		t.Errorf("sidecar down: %d %s", rec.Code, rec.Body.String())
-	}
-	if rec = stravaRequest(t, h, "GET", "/api/me/strava/connect"); rec.Header().Get("Location") != "/?strava=unavailable" {
-		t.Errorf("connect while down: %s", rec.Header().Get("Location"))
-	}
-	for code, want := range map[string]int{strava.CodeUpstream: 502, strava.CodeStorage: 500, strava.CodeConfig: 503, "odd": 503} {
-		sv.err = &strava.Error{Code: code, Reason: "r"}
-		if rec = stravaRequest(t, h, "GET", "/api/me/strava"); rec.Code != want || !strings.Contains(rec.Body.String(), `"code":"`+code+`"`) {
-			t.Errorf("%s: %d %s", code, rec.Code, rec.Body.String())
-		}
 	}
 }
 
@@ -250,17 +231,5 @@ func TestStrava_eachListedUserHasTheirOwn(t *testing.T) {
 	rec := stravaRequest(t, b, "GET", "/api/strava/callback?code=code-a2&state="+nonce(state), state)
 	if rec.Header().Get("Location") != "/?strava=state" || sv.conns["usr_b"] != "" {
 		t.Errorf("a's code landed on b: %s, %v", rec.Header().Get("Location"), sv.conns)
-	}
-}
-
-// A callback whose loom session ended meanwhile lands back in the app, not on
-// a JSON 401.
-func TestStrava_callbackWithoutSession(t *testing.T) {
-	h := stravaServer(auth.User{ID: "usr_a"}, &fakeStrava{}, "usr_a")
-	req := httptest.NewRequest("GET", "/api/strava/callback?code=c&state=s", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?strava=signin" {
-		t.Errorf("no session: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 }

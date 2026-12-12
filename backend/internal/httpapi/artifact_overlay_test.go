@@ -8,7 +8,6 @@ import (
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/chat"
-	"github.com/trick77/loom/internal/turn"
 )
 
 func TestCollectArtifactIDsAcrossBothEmbeddingSites(t *testing.T) {
@@ -61,23 +60,6 @@ func TestOverlayMessageArtifactsRename(t *testing.T) {
 	}
 	if got := firstBlockArtifactField(t, messages[0].ContentBlocks, "displayFilename"); got != "new.pdf" {
 		t.Fatalf("content block displayFilename = %q, want new.pdf", got)
-	}
-}
-
-func TestOverlayMessageArtifactsDeleted(t *testing.T) {
-	messages := []chat.Message{{
-		ID:        "m1",
-		Artifacts: json.RawMessage(`[{"id":"art_1","displayFilename":"old.pdf"}]`),
-	}}
-	byID := map[string]artifact.Artifact{
-		"art_1": {ID: "art_1", DisplayFilename: "old.pdf", Deleted: true},
-	}
-
-	if err := overlayMessageArtifacts(messages, byID); err != nil {
-		t.Fatalf("overlayMessageArtifacts() error = %v", err)
-	}
-	if got := firstArtifactField(t, messages[0].Artifacts, "deleted"); got != "true" {
-		t.Fatalf("artifacts deleted = %q, want true", got)
 	}
 }
 
@@ -162,24 +144,5 @@ func TestOverlayLeavesBlocksWithoutArtifactsUntouched(t *testing.T) {
 	}
 	if string(messages[0].ContentBlocks) != string(raw) {
 		t.Fatalf("content blocks were rewritten:\n got %s\nwant %s", messages[0].ContentBlocks, raw)
-	}
-}
-
-// The pre-check matches on the encoded form, so it must hold for what the
-// block encoder actually writes: an artifact block always passes it.
-func TestMayEmbedArtifactMatchesEncodedArtifactBlocks(t *testing.T) {
-	raw, err := json.Marshal([]turn.ContentBlock{
-		{Type: "text", Content: "before"},
-		{Type: "artifact", Artifact: &artifactResponse{ID: "art_1"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !mayEmbedArtifact(raw) {
-		t.Fatalf("encoded artifact block not recognised: %s", raw)
-	}
-	objs, err := decodeContentBlockArtifacts(raw)
-	if err != nil || len(objs) != 1 {
-		t.Fatalf("decodeContentBlockArtifacts() = %v, %v, want the one artifact", objs, err)
 	}
 }

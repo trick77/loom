@@ -166,5 +166,3 @@ func (f *blockingChatClient) ConsolidateUserFacts(context.Context, []llm.FactInp
 func (f *blockingChatClient) GenerateProjectDescription(context.Context, string, []string, string) (string, error) {
 	return "", nil
 }
-
-var errFakeTool = turntest.ErrTool
