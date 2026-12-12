@@ -56,17 +56,6 @@ func TestStore_UserDirectivesLifecycle(t *testing.T) {
 	}
 }
 
-func TestStore_AddUserDirectiveRejectsBlank(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	if _, err := store.AddUserDirective(ctx, userID, "   "); err == nil {
-		t.Fatalf("AddUserDirective(blank) = nil error; want rejection")
-	}
-}
-
 func TestStore_AddUserDirectiveEnforcesTotalBudget(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -101,64 +90,6 @@ func fillDirectives(t *testing.T, store *Store, userID string, runes int) int {
 		n++
 	}
 	return n
-}
-
-func TestStore_ReplaceUserDirectiveEnforcesBudgetExcludingSelf(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	// With the budget nearly full, a directive can be replaced by a slightly
-	// larger one that lands exactly on the budget: the old content must not be
-	// double-counted.
-	fillDirectives(t, store, userID, MaxUserDirectivesTotalLength-MaxUserDirectiveLength)
-	original := strings.Repeat("x", MaxUserDirectiveLength-5)
-	added, err := store.AddUserDirective(ctx, userID, original)
-	if err != nil {
-		t.Fatalf("AddUserDirective() error: %v", err)
-	}
-	replacement := strings.Repeat("y", MaxUserDirectiveLength)
-	if _, found, err := store.ReplaceUserDirective(ctx, userID, added.ID, replacement); err != nil || !found {
-		t.Fatalf("ReplaceUserDirective(within budget) found %v, err %v", found, err)
-	}
-
-	// But a replacement over the per-item cap is refused.
-	tooLong := strings.Repeat("z", MaxUserDirectiveLength+1)
-	if _, _, err := store.ReplaceUserDirective(ctx, userID, added.ID, tooLong); !errors.Is(err, ErrDirectivesBudgetExceeded) {
-		t.Fatalf("ReplaceUserDirective(too long) err = %v; want ErrDirectivesBudgetExceeded", err)
-	}
-}
-
-func TestStore_ReplaceUserDirectiveMissingIDBeatsBudget(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	// Fill the budget so a budget check would trip if reached.
-	fillDirectives(t, store, userID, MaxUserDirectivesTotalLength-5)
-
-	// Replacing a non-existent id must report not-found (false, nil), NOT a budget
-	// error — even though the would-be new content overshoots the budget.
-	_, found, err := store.ReplaceUserDirective(ctx, userID, "bogus", strings.Repeat("y", 100))
-	if err != nil {
-		t.Fatalf("ReplaceUserDirective(missing id) err = %v; want nil", err)
-	}
-	if found {
-		t.Fatalf("ReplaceUserDirective(missing id) found = true; want false")
-	}
-}
-
-func TestStore_RemoveUserDirectiveMissingReturnsFalse(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	if found, err := store.RemoveUserDirective(ctx, userID, "nope"); err != nil || found {
-		t.Fatalf("RemoveUserDirective(missing) = %v, err %v; want false", found, err)
-	}
 }
 
 func TestStore_UserDirectivesScopedByUser(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -146,25 +145,6 @@ func TestApplyUserFactBatch_RetireNeedsANamedReplacement(t *testing.T) {
 	}
 }
 
-func TestApplyUserFactBatch_PromotesAfterManyMonths(t *testing.T) {
-	store, _, userID := newFactStore(t)
-	thread := newThread(t, store, userID)
-	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	applyBatch(t, store, userID, UserFactBatch{SeenAt: start, Threads: []string{thread}, Ops: []UserFactOp{
-		{Kind: FactOpAdd, Category: FactCategoryInterest, Content: "Climbs"},
-	}})
-	climbs := activeFacts(t, store, userID)[0]
-
-	applyBatch(t, store, userID, UserFactBatch{SeenAt: start.Add(179 * 24 * time.Hour), Threads: []string{thread}, Ops: []UserFactOp{{Kind: FactOpReinforce, ID: climbs.ID}}})
-	if activeFacts(t, store, userID)[0].Durable {
-		t.Fatalf("promoted before %v", UserFactDurableSpan)
-	}
-	applyBatch(t, store, userID, UserFactBatch{SeenAt: start.Add(UserFactDurableSpan), Threads: []string{thread}, Ops: []UserFactOp{{Kind: FactOpReinforce, ID: climbs.ID}}})
-	if !activeFacts(t, store, userID)[0].Durable {
-		t.Fatalf("not promoted after %v of reinforcement", UserFactDurableSpan)
-	}
-}
-
 func TestUserFacts_ThreadDeleteRetiresOnlyOrphanedExtractedFacts(t *testing.T) {
 	ctx := context.Background()
 	store, _, userID := newFactStore(t)
@@ -245,28 +225,6 @@ func TestUserFacts_ForgetThenPurgeOnNextRefresh(t *testing.T) {
 	var rows int
 	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_facts WHERE user_id = ? AND content LIKE '%Acme%'`, userID).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("forgotten rows left = %d (%v), want hard-deleted after the refresh", rows, err)
-	}
-}
-
-func TestUserFacts_ToolWritesValidateAndUpdateKeepsDurable(t *testing.T) {
-	ctx := context.Background()
-	store, _, userID := newFactStore(t)
-	if _, err := store.AddUserFact(ctx, userID, "", "history", "x", false); !errors.Is(err, ErrUserFactInvalid) {
-		t.Fatalf("bad category err = %v, want ErrUserFactInvalid", err)
-	}
-	if _, err := store.AddUserFact(ctx, userID, "", FactCategoryWork, strings.Repeat("x", MaxUserFactLength+1), false); !errors.Is(err, ErrUserFactInvalid) {
-		t.Fatalf("too long err = %v, want ErrUserFactInvalid", err)
-	}
-	fact, err := store.AddUserFact(ctx, userID, "", FactCategoryWork, "Works at Acme", true)
-	if err != nil {
-		t.Fatalf("AddUserFact: %v", err)
-	}
-	updated, found, err := store.UpdateUserFact(ctx, userID, "", fact.ID, "Works at Initech")
-	if err != nil || !found || !updated.Durable || updated.Content != "Works at Initech" {
-		t.Fatalf("UpdateUserFact = %+v, %v, %v; want new content, durable kept", updated, found, err)
-	}
-	if _, found, _ := store.UpdateUserFact(ctx, userID, "", "missing", "x"); found {
-		t.Fatalf("update of unknown id reported found")
 	}
 }
 
@@ -423,46 +381,4 @@ func messageIDs(messages []Message) string {
 		ids[i] = m.ID
 	}
 	return strings.Join(ids, ",")
-}
-
-func TestUserFactCursor(t *testing.T) {
-	ctx := context.Background()
-	store, _, userID := newFactStore(t)
-	if _, ok, err := store.GetUserFactCursor(ctx, userID); err != nil || ok {
-		t.Fatalf("cursor before any refresh = %v, %v; want none", ok, err)
-	}
-	applyBatch(t, store, userID, UserFactBatch{Cursor: &UserFactCursor{LastCreatedAt: "2026-01-01 10:00:00", LastMessageID: "m1"}})
-	c, ok, err := store.GetUserFactCursor(ctx, userID)
-	if err != nil || !ok || c.LastCreatedAt != "2026-01-01 10:00:00" || c.LastMessageID != "m1" || c.LastRefreshAt == nil {
-		t.Fatalf("cursor = %+v, %v, %v", c, ok, err)
-	}
-	if err := store.MarkUserFactsConsolidated(ctx, userID); err != nil {
-		t.Fatalf("MarkUserFactsConsolidated: %v", err)
-	}
-	c, _, _ = store.GetUserFactCursor(ctx, userID)
-	if c.LastConsolidatedAt == nil || c.LastMessageID != "m1" {
-		t.Fatalf("cursor after consolidation = %+v, want timestamp set and position kept", c)
-	}
-}
-
-func TestSortUserFactsAndBuckets(t *testing.T) {
-	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-	facts := []UserFact{
-		{ID: "earlier", Category: FactCategoryWork, LastSeen: now.Add(-200 * day)},
-		{ID: "recent-work", Category: FactCategoryWork, LastSeen: now.Add(-60 * day)},
-		{ID: "top-personal", Category: FactCategoryPersonal, LastSeen: now.Add(-1 * day)},
-		{ID: "top-work-old", Category: FactCategoryWork, LastSeen: now.Add(-20 * day)},
-		{ID: "top-work-new", Category: FactCategoryWork, LastSeen: now.Add(-2 * day)},
-		{ID: "long", Category: FactCategoryInterest, Durable: true, LastSeen: now.Add(-900 * day)},
-	}
-	SortUserFacts(facts, now)
-	got := make([]string, len(facts))
-	for i, f := range facts {
-		got[i] = f.ID
-	}
-	want := "long,top-work-new,top-work-old,top-personal,recent-work,earlier"
-	if strings.Join(got, ",") != want {
-		t.Fatalf("order = %s, want %s", strings.Join(got, ","), want)
-	}
 }

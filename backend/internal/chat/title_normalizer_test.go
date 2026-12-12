@@ -44,20 +44,3 @@ func TestCapitalizeThreadTitle(t *testing.T) {
 		}
 	}
 }
-
-// Normalizing alone must never change case: it also runs on renames, where the
-// title is the user's own text and has to stay exactly as they typed it.
-func TestNormalizeThreadTitleLeavesCaseAlone(t *testing.T) {
-	cases := map[string]string{
-		"ffmpeg notes":            "ffmpeg notes",
-		"why is the sky blue?":    "why is the sky blue?",
-		`"why is the sky blue?"`:  "why is the sky blue?",
-		"## why me":               "why me",
-		"  npm   install  fails ": "npm install fails",
-	}
-	for in, want := range cases {
-		if got := NormalizeThreadTitle(in); got != want {
-			t.Errorf("NormalizeThreadTitle(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

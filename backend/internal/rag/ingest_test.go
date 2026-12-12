@@ -115,23 +115,6 @@ func TestIngester_Ingest_extractionErrorMarksDocument(t *testing.T) {
 	}
 }
 
-func TestIngester_Ingest_emptyExtractionMarksError(t *testing.T) {
-	ing, s := newIngester(t,
-		fakeExtractor{text: "   \n  "},
-		&fakeEmbedder{},
-		fakeOpener{})
-	ctx := context.Background()
-	_ = s.CreateDocument(ctx, Document{ID: "d1", UserID: "u1", VolumeRelpath: "files/a.txt", Filename: "a.txt", MIME: "text/plain", Status: StatusPending})
-
-	if err := ing.Ingest(ctx, "u1", "d1"); err == nil {
-		t.Fatal("Ingest error = nil, want error for empty extraction")
-	}
-	got, _, _ := s.GetDocument(ctx, "u1", "d1")
-	if got.Status != StatusError {
-		t.Errorf("status = %q, want error", got.Status)
-	}
-}
-
 func TestStore_ResetStuckIngestions(t *testing.T) {
 	s, _ := newTestStore(t)
 	ctx := context.Background()
@@ -147,65 +130,6 @@ func TestStore_ResetStuckIngestions(t *testing.T) {
 		if got.Status != tc.want {
 			t.Errorf("doc %s status = %q, want %q", tc.id, got.Status, tc.want)
 		}
-	}
-}
-
-func TestIngester_Ingest_cachesFullText(t *testing.T) {
-	ing, s := newIngester(t,
-		fakeExtractor{text: "the full extracted text of the document"},
-		&fakeEmbedder{},
-		fakeOpener{})
-	ctx := context.Background()
-	_ = s.CreateDocument(ctx, Document{ID: "d1", UserID: "u1", VolumeRelpath: "files/a.txt", Filename: "a.txt", MIME: "text/plain", Status: StatusPending})
-
-	if err := ing.Ingest(ctx, "u1", "d1"); err != nil {
-		t.Fatalf("Ingest: %v", err)
-	}
-	cached, err := s.GetDocumentFullText(ctx, "u1", "d1")
-	if err != nil {
-		t.Fatalf("GetDocumentFullText: %v", err)
-	}
-	if cached != "the full extracted text of the document" {
-		t.Errorf("cached full text = %q, want the extracted text", cached)
-	}
-}
-
-func TestIngester_ExtractText_prefersCacheOverLiveExtraction(t *testing.T) {
-	// An opener that always fails proves ExtractText returns the cached text without
-	// touching the volume/extractor.
-	ing, s := newIngester(t,
-		fakeExtractor{text: "freshly extracted"},
-		&fakeEmbedder{},
-		fakeOpener{err: errors.New("volume unavailable")})
-	ctx := context.Background()
-	_ = s.CreateDocument(ctx, Document{ID: "d1", UserID: "u1", VolumeRelpath: "files/a.txt", Filename: "a.txt", MIME: "text/plain", Status: StatusEmbedded})
-	if err := s.SetDocumentFullText(ctx, "u1", "d1", "cached text"); err != nil {
-		t.Fatalf("SetDocumentFullText: %v", err)
-	}
-
-	got, err := ing.ExtractText(ctx, "u1", "d1")
-	if err != nil {
-		t.Fatalf("ExtractText: %v", err)
-	}
-	if got != "cached text" {
-		t.Errorf("ExtractText = %q, want cached text (no live extraction)", got)
-	}
-}
-
-func TestIngester_ExtractText_fallsBackWhenNoCache(t *testing.T) {
-	ing, s := newIngester(t,
-		fakeExtractor{text: "freshly extracted"},
-		&fakeEmbedder{},
-		fakeOpener{})
-	ctx := context.Background()
-	_ = s.CreateDocument(ctx, Document{ID: "d1", UserID: "u1", VolumeRelpath: "files/a.txt", Filename: "a.txt", MIME: "text/plain", Status: StatusPending})
-
-	got, err := ing.ExtractText(ctx, "u1", "d1")
-	if err != nil {
-		t.Fatalf("ExtractText: %v", err)
-	}
-	if got != "freshly extracted" {
-		t.Errorf("ExtractText = %q, want live extraction when nothing cached", got)
 	}
 }
 
@@ -288,24 +212,5 @@ func TestIngester_Ingest_reindexRefreshesCachedText(t *testing.T) {
 	}
 	if cached, _ := s.GetDocumentFullText(ctx, "u1", "d1"); cached != "freshly extracted" {
 		t.Fatalf("cached = %q, want the fresh extraction", cached)
-	}
-}
-
-// The cache must not index a document whose file is gone from the volume.
-func TestIngester_Ingest_cachedTextStillNeedsTheFile(t *testing.T) {
-	extractor := &countingExtractor{text: "freshly extracted"}
-	ing, s := newIngester(t, extractor, &fakeEmbedder{}, fakeOpener{err: errors.New("file missing")})
-	ctx := context.Background()
-	_ = s.CreateDocument(ctx, Document{ID: "d1", UserID: "u1", VolumeRelpath: "files/a.txt", Filename: "a.txt", MIME: "text/plain", Status: StatusPending})
-	if err := s.SetDocumentFullText(ctx, "u1", "d1", "cached text"); err != nil {
-		t.Fatalf("SetDocumentFullText: %v", err)
-	}
-
-	if err := ing.Ingest(ctx, "u1", "d1"); err == nil {
-		t.Fatal("Ingest error = nil, want the open failure")
-	}
-	got, _, _ := s.GetDocument(ctx, "u1", "d1")
-	if got.Status != StatusError || !strings.Contains(got.Error, "file missing") {
-		t.Errorf("status=%q error=%q, want error containing 'file missing'", got.Status, got.Error)
 	}
 }

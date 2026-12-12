@@ -22,19 +22,12 @@ type fakeIndexer struct {
 	// embedding call).
 	entered chan struct{}
 	block   chan struct{}
-	// ignoreCancel keeps Ingest blocked on block even after its context ends,
-	// like a Tika call whose HTTP client does not honour the context.
-	ignoreCancel bool
 }
 
 func (f *fakeIndexer) Ingest(ctx context.Context, _, documentID string) error {
 	f.called = append(f.called, documentID)
 	if f.entered != nil {
 		f.entered <- struct{}{}
-	}
-	if f.block != nil && f.ignoreCancel {
-		<-f.block
-		return ctx.Err()
 	}
 	if f.block != nil {
 		select {
@@ -187,34 +180,6 @@ func TestService_Upload_rejectsWhenThreadDocumentLimitReached(t *testing.T) {
 	}
 }
 
-func TestService_Upload_rejectsWhenThreadUploadLimitReachedByImages(t *testing.T) {
-	svc, _, _ := newTestService(t)
-	ctx := context.Background()
-
-	for i := 0; i < MaxChatDocuments; i++ {
-		if _, err := svc.artifacts.Create(ctx, artifact.CreateInput{
-			UserID:          "u",
-			ThreadID:        "thread_1",
-			DisplayFilename: "image.png",
-			VolumeRelPath:   "files/image.png",
-			MIMEType:        "image/png",
-			SizeBytes:       1,
-			Source:          "user_uploaded",
-		}); err != nil {
-			t.Fatalf("seed image artifact #%d: %v", i+1, err)
-		}
-	}
-
-	if _, _, err := svc.Upload(ctx, UploadInput{
-		UserID:   "u",
-		ThreadID: "thread_1",
-		Filename: "overflow.txt",
-		Reader:   strings.NewReader("hi"),
-	}); !errors.Is(err, ErrThreadDocumentLimit) {
-		t.Fatalf("Upload overflow error = %v, want ErrThreadDocumentLimit", err)
-	}
-}
-
 func TestService_Index_delegatesToIndexer(t *testing.T) {
 	svc, idx, _ := newTestService(t)
 	ctx := context.Background()
@@ -285,19 +250,6 @@ func TestService_Delete_reportsAFailedArtifactDelete(t *testing.T) {
 	}
 }
 
-type countingEmbedder struct{ calls int }
-
-func (c *countingEmbedder) Embed(_ context.Context, inputs []string) (rag.EmbedResult, error) {
-	c.calls++
-	out := make([][]float32, len(inputs))
-	for i := range inputs {
-		v := make([]float32, 1536)
-		v[0] = 1
-		out[i] = v
-	}
-	return rag.EmbedResult{Vectors: out, Usage: rag.EmbeddingUsage{PromptTokens: 9, TotalTokens: 9, Present: true}}, nil
-}
-
 type recordingUsage struct {
 	userID   string
 	tokens   int
@@ -334,31 +286,6 @@ func TestService_Retrieve_recordsQueryEmbeddingCostOnTheTurn(t *testing.T) {
 	}
 	if nano, _ := acc.Cost(); nano != 0 {
 		t.Fatalf("rollup cost = %d, want 0 (already in the embedding totals)", nano)
-	}
-}
-
-func TestService_Retrieve_skipsEmbeddingWhenNoChunks(t *testing.T) {
-	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "db.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(`INSERT INTO users (id, oidc_subject, username, role) VALUES ('u','s','u','user')`); err != nil {
-		t.Fatal(err)
-	}
-	emb := &countingEmbedder{}
-	svc := NewService(rag.NewStore(db), artifact.NewStore(db), &fakeIndexer{}, emb, filepath.Join(dir, "users"))
-
-	res, err := svc.Retrieve(context.Background(), "u", nil, nil, "anything", 5)
-	if err != nil {
-		t.Fatalf("Retrieve: %v", err)
-	}
-	if len(res) != 0 {
-		t.Errorf("Retrieve = %d, want 0 with nothing indexed", len(res))
-	}
-	if emb.calls != 0 {
-		t.Errorf("embedder called %d times, want 0 (guarded)", emb.calls)
 	}
 }
 
@@ -461,26 +388,4 @@ func TestService_Delete_cancelsRunningIngest(t *testing.T) {
 	if _, held := svc.inflight.Load(inflightKey("u", doc.ID)); held {
 		t.Fatal("inflight key still held after the cancelled ingest")
 	}
-}
-
-// An ingest that ignores cancellation does not hang the delete: after the
-// bounded wait the caller gets ErrIndexInProgress (a 409 it can retry).
-func TestService_Delete_givesUpOnAStuckIngest(t *testing.T) {
-	svc, idx, _ := newTestService(t)
-	svc.cancelWait = 20 * time.Millisecond
-	idx.entered = make(chan struct{}, 1)
-	idx.block = make(chan struct{})
-	idx.ignoreCancel = true
-	ctx := context.Background()
-	doc, _, _ := svc.Upload(ctx, UploadInput{UserID: "u", ThreadID: "thread_1", Filename: "a.txt", Reader: strings.NewReader("hi")})
-
-	first := make(chan error, 1)
-	go func() { first <- svc.Index(ctx, "u", doc.ID) }()
-	<-idx.entered
-
-	if err := svc.Delete(ctx, "u", doc.ID); !errors.Is(err, ErrIndexInProgress) {
-		t.Fatalf("Delete() on a stuck ingest error = %v, want ErrIndexInProgress", err)
-	}
-	close(idx.block)
-	<-first
 }

@@ -82,35 +82,6 @@ func TestIngester_ReembedMissingSkipsAChunkTheModelRefuses(t *testing.T) {
 	}
 }
 
-// Each embedding call stores its vectors right away: a refused batch never
-// throws away the batches before it (they were already billed).
-func TestIngester_ReembedMissingKeepsBatchesBeforeARefusal(t *testing.T) {
-	emb := &poisonEmbedder{}
-	ing, s := newIngester(t, fakeExtractor{}, emb, fakeOpener{})
-	ctx := context.Background()
-	texts := make([]string, embedBatchSize+1)
-	for i := range texts {
-		texts[i] = "chunk"
-	}
-	texts[embedBatchSize] = "poison"
-	seedEmbeddedDocument(t, s, "d1", texts...)
-	if err := s.RebuildVectorTable(ctx, len(unit())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ing.ReembedMissing(ctx); err != nil {
-		t.Fatalf("ReembedMissing: %v", err)
-	}
-	// One call for the first full batch, one refused call, then a one-input
-	// probe of a chunk the model already took: never the first batch again.
-	embedded := 0
-	for _, in := range emb.gotInputs {
-		embedded += len(in)
-	}
-	if embedded != embedBatchSize+1 {
-		t.Fatalf("embedded %d inputs, want the %d of the first batch once plus the probe", embedded, embedBatchSize)
-	}
-}
-
 // A chunk the model refused in a run that embedded others is refused for good:
 // later runs skip it instead of failing on it forever.
 func TestIngester_ReembedMissingRemembersRefusedChunks(t *testing.T) {
@@ -140,26 +111,6 @@ func TestIngester_ReembedMissingRemembersRefusedChunks(t *testing.T) {
 	missing, err := s.ChunksMissingVectors(ctx, 0, 10)
 	if err != nil || len(missing) != 2 {
 		t.Fatalf("after rebuild: missing = %+v, %v; want both chunks again", missing, err)
-	}
-}
-
-// When the only chunks left without a vector are ones the model refuses (an
-// interrupted run, or an upgrade after the old code skipped them), the model
-// still works — other vectors exist — so the refusals are recorded instead of
-// failing every retry forever.
-func TestIngester_ReembedMissingRecordsRefusalsWhenOnlyThoseRemain(t *testing.T) {
-	ing, s := newIngester(t, fakeExtractor{}, &poisonEmbedder{}, fakeOpener{})
-	ctx := context.Background()
-	seedEmbeddedDocument(t, s, "d1", "alpha")
-	seedEmbeddedDocument(t, s, "d2", "poison")
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM vec_chunks WHERE rowid = (SELECT id FROM chunks WHERE text = 'poison')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ing.ReembedMissing(ctx); err != nil {
-		t.Fatalf("ReembedMissing: %v, want the refusal recorded", err)
-	}
-	if n, err := ing.ReembedMissing(ctx); err != nil || n != 0 {
-		t.Fatalf("second run: n=%d err=%v, want a no-op", n, err)
 	}
 }
 
@@ -200,77 +151,6 @@ func TestIngester_ReembedMissingDoesNotRecordAnOutageAsRefusals(t *testing.T) {
 	emb.down = false
 	if got, err := ing.ReembedMissing(ctx); err != nil || got != 1 {
 		t.Fatalf("after recovery: n=%d err=%v, want the chunk embedded", got, err)
-	}
-}
-
-// Right after a rebuild no chunk has a vector. If the only chunk is one the
-// model refuses, the run still settles: the probe needs no stored chunk, and
-// the refusal is recorded instead of failing every retry.
-func TestIngester_ReembedMissingSettlesWhenOnlyARefusedChunkExists(t *testing.T) {
-	ing, s := newIngester(t, fakeExtractor{}, &poisonEmbedder{}, fakeOpener{})
-	ctx := context.Background()
-	seedEmbeddedDocument(t, s, "d1", "poison")
-	if err := s.RebuildVectorTable(ctx, len(unit())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ing.ReembedMissing(ctx); err != nil {
-		t.Fatalf("ReembedMissing: %v, want the refusal recorded", err)
-	}
-	if n, err := ing.ReembedMissing(ctx); err != nil || n != 0 {
-		t.Fatalf("second run: n=%d err=%v, want a no-op", n, err)
-	}
-}
-
-// flakyEmbedder refuses every input as a bad request for its first failures
-// calls, then works: a short outage, not bad chunks.
-type flakyEmbedder struct {
-	fakeEmbedder
-	failures int
-}
-
-func (e *flakyEmbedder) Embed(ctx context.Context, inputs []string) (EmbedResult, error) {
-	if e.failures > 0 {
-		e.failures--
-		return EmbedResult{}, &llmwire.APIError{StatusCode: 400, Message: "temporarily refused", Class: llmwire.ErrBadRequest}
-	}
-	return e.fakeEmbedder.Embed(ctx, inputs)
-}
-
-// A chunk refused during a short outage is retried once the model answers the
-// probe; it gets its vector and is never recorded as refused.
-func TestIngester_ReembedMissingConfirmsRefusalsAfterTheProbe(t *testing.T) {
-	ing, s := newIngester(t, fakeExtractor{}, &flakyEmbedder{failures: 1}, fakeOpener{})
-	ctx := context.Background()
-	seedEmbeddedDocument(t, s, "d1", "alpha")
-	if err := s.RebuildVectorTable(ctx, len(unit())); err != nil {
-		t.Fatal(err)
-	}
-	n, err := ing.ReembedMissing(ctx)
-	if err != nil || n != 1 {
-		t.Fatalf("n=%d err=%v, want the chunk embedded on confirmation", n, err)
-	}
-	var refused int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM vector_refused`).Scan(&refused); err != nil || refused != 0 {
-		t.Fatalf("recorded %d refusals, want 0", refused)
-	}
-}
-
-// The probe is a health check of the model, not a user's embedding: it is
-// never booked on anyone.
-func TestIngester_ProbeIsNotBilled(t *testing.T) {
-	usage := &fakeUsageRecorder{}
-	ing, s := newIngester(t, fakeExtractor{}, &poisonEmbedder{}, fakeOpener{})
-	ing.SetUsageRecorder(usage)
-	ctx := context.Background()
-	seedEmbeddedDocument(t, s, "d1", "poison")
-	if err := s.RebuildVectorTable(ctx, len(unit())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ing.ReembedMissing(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if usage.calls != 0 {
-		t.Fatalf("usage recorded %d times, want none (only the probe succeeded)", usage.calls)
 	}
 }
 

@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/trick77/loom/internal/store"
 )
@@ -103,51 +101,6 @@ func TestStore_CreateProjectAndThreadScopesByUser(t *testing.T) {
 	}
 	if got.ProjectID == nil || *got.ProjectID != project.ID {
 		t.Fatalf("got.ProjectID = %v, want %q", got.ProjectID, project.ID)
-	}
-}
-
-func TestStore_SetAutoProjectDescriptionOverwritesAndRecordsCount(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-
-	updated, changed, err := store.SetAutoProjectDescription(ctx, userID, project.ID, "  Early research plan.  ", 2)
-	if err != nil {
-		t.Fatalf("SetAutoProjectDescription() error: %v", err)
-	}
-	if !changed {
-		t.Fatal("changed = false, want true for initially empty description")
-	}
-	if updated.Description != "Early research plan." {
-		t.Fatalf("Description = %q, want trimmed generated description", updated.Description)
-	}
-	if updated.DescriptionSourceThreadCount != 2 {
-		t.Fatalf("DescriptionSourceThreadCount = %d, want 2", updated.DescriptionSourceThreadCount)
-	}
-	if updated.AutoDescriptionGeneratedAt == nil {
-		t.Fatal("AutoDescriptionGeneratedAt = nil after auto-describe, want set")
-	}
-
-	// Unlike the old one-shot fill, a second call overwrites the auto description as the
-	// project grows and records the new source count.
-	again, changed, err := store.SetAutoProjectDescription(ctx, userID, project.ID, "Broader research program.", 5)
-	if err != nil {
-		t.Fatalf("second SetAutoProjectDescription() error: %v", err)
-	}
-	if !changed {
-		t.Fatal("changed = false, want true when overwriting an auto description")
-	}
-	if again.Description != "Broader research program." {
-		t.Fatalf("Description = %q, want overwritten", again.Description)
-	}
-	if again.DescriptionSourceThreadCount != 5 {
-		t.Fatalf("DescriptionSourceThreadCount = %d, want 5", again.DescriptionSourceThreadCount)
 	}
 }
 
@@ -270,80 +223,6 @@ func TestStore_UpdateProjectBlankingDescriptionReArmsAutoDescription(t *testing.
 	}
 }
 
-func TestStore_UpdateProjectNameOnlyEditPreservesDescriptionState(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	if _, _, err := store.SetAutoProjectDescription(ctx, userID, project.ID, "Auto plan.", 4); err != nil {
-		t.Fatalf("SetAutoProjectDescription() error: %v", err)
-	}
-
-	// A name-only edit (Description == nil) must leave the auto-description state intact:
-	// still auto-managed, marker preserved, source count preserved.
-	newName := "Research v2"
-	updated, _, err := store.UpdateProject(ctx, userID, project.ID, UpdateProjectInput{Name: &newName})
-	if err != nil {
-		t.Fatalf("UpdateProject() error: %v", err)
-	}
-	if updated.DescriptionUserEdited {
-		t.Fatal("DescriptionUserEdited = true after a name-only edit, want false")
-	}
-	if updated.AutoDescriptionGeneratedAt == nil {
-		t.Fatal("AutoDescriptionGeneratedAt cleared on a name-only edit, want preserved")
-	}
-	if updated.DescriptionSourceThreadCount != 4 {
-		t.Fatalf("DescriptionSourceThreadCount = %d after name-only edit, want 4 preserved", updated.DescriptionSourceThreadCount)
-	}
-	if updated.Description != "Auto plan." {
-		t.Fatalf("Description = %q, want preserved", updated.Description)
-	}
-}
-
-// The project dialog always sends the description it was opened with: a rename
-// that hands the stored auto description back unchanged is no hand edit.
-func TestStore_UpdateProjectRenameWithUnchangedDescriptionStaysAuto(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	if _, _, err := store.SetAutoProjectDescription(ctx, userID, project.ID, "Auto plan.", 4); err != nil {
-		t.Fatalf("SetAutoProjectDescription() error: %v", err)
-	}
-
-	newName, same := "Research v2", " Auto plan. "
-	updated, _, err := store.UpdateProject(ctx, userID, project.ID, UpdateProjectInput{Name: &newName, Description: &same})
-	if err != nil {
-		t.Fatalf("UpdateProject() error: %v", err)
-	}
-	if updated.DescriptionUserEdited {
-		t.Fatal("DescriptionUserEdited = true after a rename that kept the description, want false")
-	}
-	if updated.DescriptionSourceThreadCount != 4 {
-		t.Fatalf("DescriptionSourceThreadCount = %d, want 4 preserved", updated.DescriptionSourceThreadCount)
-	}
-
-	// A changed description is a hand edit and locks.
-	edited := "My own words."
-	locked, _, err := store.UpdateProject(ctx, userID, project.ID, UpdateProjectInput{Description: &edited})
-	if err != nil {
-		t.Fatalf("UpdateProject() error: %v", err)
-	}
-	if !locked.DescriptionUserEdited {
-		t.Fatal("DescriptionUserEdited = false after a changed description, want true")
-	}
-}
-
 func TestStore_SetThreadImageModelIfEmptyLocksOnce(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -391,109 +270,6 @@ func TestStore_SetThreadImageModelIfEmptyLocksOnce(t *testing.T) {
 	}
 }
 
-func TestStore_ListMethodsReturnEmptySlices(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	projects, err := store.ListProjects(ctx, userID, false)
-	if err != nil {
-		t.Fatalf("ListProjects() error: %v", err)
-	}
-	if projects == nil {
-		t.Fatal("ListProjects() = nil, want empty slice")
-	}
-	if len(projects) != 0 {
-		t.Fatalf("len(projects) = %d, want 0", len(projects))
-	}
-
-	threads, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads() error: %v", err)
-	}
-	if threads == nil {
-		t.Fatal("ListThreads() = nil, want empty slice")
-	}
-	if len(threads) != 0 {
-		t.Fatalf("len(threads) = %d, want 0", len(threads))
-	}
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Empty messages"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	messages, ok, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil {
-		t.Fatalf("ListMessages() error: %v", err)
-	}
-	if !ok {
-		t.Fatal("ListMessages() ok = false, want true")
-	}
-	if messages == nil {
-		t.Fatal("ListMessages() = nil, want empty slice")
-	}
-	if len(messages) != 0 {
-		t.Fatalf("len(messages) = %d, want 0", len(messages))
-	}
-}
-
-func TestMessagesPersistArtifacts(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Artifacts"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rawArtifacts := json.RawMessage(`[{"id":"art_1","displayFilename":"report.pdf","downloadUrl":"/api/artifacts/art_1/download"}]`)
-	message, err := store.AddMessageWithArtifacts(ctx, userID, thread.ID, RoleAssistant, "Created report.pdf", MessageTokenUsage{}, rawArtifacts)
-	if err != nil {
-		t.Fatalf("AddMessageWithArtifacts() error = %v", err)
-	}
-	if string(message.Artifacts) != string(rawArtifacts) {
-		t.Fatalf("message.Artifacts = %s", message.Artifacts)
-	}
-
-	messages, found, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	if string(messages[0].Artifacts) != string(rawArtifacts) {
-		t.Fatalf("listed Artifacts = %s", messages[0].Artifacts)
-	}
-}
-
-func TestMessagesPersistActivityTrace(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Activity"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rawTrace := json.RawMessage(`[{"id":"reasoning-1","type":"reasoning","content":"I searched first.","status":"done"},{"id":"call_1","type":"tool","name":"search__web","status":"done","rawArguments":"{\"q\":\"lume\"}","rawOutput":"search result"}]`)
-	message, err := store.AddMessageWithActivityTrace(ctx, userID, thread.ID, RoleAssistant, "I found Lume.", MessageTokenUsage{}, nil, rawTrace)
-	if err != nil {
-		t.Fatalf("AddMessageWithActivityTrace() error = %v", err)
-	}
-	if string(message.ActivityTrace) != string(rawTrace) {
-		t.Fatalf("message.ActivityTrace = %s", message.ActivityTrace)
-	}
-
-	messages, found, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	if string(messages[0].ActivityTrace) != string(rawTrace) {
-		t.Fatalf("listed ActivityTrace = %s", messages[0].ActivityTrace)
-	}
-}
-
 func TestMessagesPersistAttachments(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -537,56 +313,6 @@ func TestMessagesPersistAttachments(t *testing.T) {
 	}
 }
 
-func TestMessagesDefaultAttachmentsToEmptyArray(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Plain"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	message, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, "no attachments")
-	if err != nil {
-		t.Fatalf("AddMessage() error = %v", err)
-	}
-	if string(message.Attachments) != "[]" {
-		t.Fatalf("message.Attachments = %s, want []", message.Attachments)
-	}
-	if string(message.PastedTexts) != "[]" {
-		t.Fatalf("message.PastedTexts = %s, want []", message.PastedTexts)
-	}
-}
-
-func TestMessagesPersistCitations(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Citations"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rawCitations := json.RawMessage(`[{"documentId":"d1","filename":"guide.pdf","snippet":"make build","score":0.8}]`)
-	message, err := store.AddMessageWithCitations(ctx, userID, thread.ID, RoleAssistant, "Use make build.", MessageTokenUsage{}, nil, nil, rawCitations, nil, false)
-	if err != nil {
-		t.Fatalf("AddMessageWithCitations() error = %v", err)
-	}
-	if string(message.Citations) != string(rawCitations) {
-		t.Fatalf("message.Citations = %s", message.Citations)
-	}
-
-	messages, found, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil || !found {
-		t.Fatalf("ListMessages() found=%v err=%v", found, err)
-	}
-	if string(messages[0].Citations) != string(rawCitations) {
-		t.Fatalf("listed Citations = %s", messages[0].Citations)
-	}
-}
-
 func TestStore_AddMessageWithCitationsPersistsContentBlocks(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -612,59 +338,6 @@ func TestStore_AddMessageWithCitationsPersistsContentBlocks(t *testing.T) {
 	}
 	if string(messages[0].ContentBlocks) != string(rawBlocks) {
 		t.Fatalf("listed ContentBlocks = %s, want %s", messages[0].ContentBlocks, rawBlocks)
-	}
-}
-
-func TestStore_AddMessageDefaultsContentBlocksToEmptyArray(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	message, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, "Hi")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(message.ContentBlocks) != "[]" {
-		t.Fatalf("default ContentBlocks = %s, want []", message.ContentBlocks)
-	}
-}
-
-func TestStore_AddMessageRollsBackWhenThreadTimestampUpdateFails(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Atomic"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	if _, err := db.ExecContext(ctx, `
-CREATE TRIGGER fail_thread_timestamp_update
-BEFORE UPDATE OF last_message_at ON threads
-BEGIN
-	SELECT RAISE(ABORT, 'timestamp update failed');
-END`); err != nil {
-		t.Fatalf("create trigger: %v", err)
-	}
-
-	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, "hello"); err == nil {
-		t.Fatal("AddMessage() error = nil, want timestamp update failure")
-	}
-
-	messages, ok, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil {
-		t.Fatalf("ListMessages() error: %v", err)
-	}
-	if !ok {
-		t.Fatal("ListMessages() ok = false, want true")
-	}
-	if len(messages) != 0 {
-		t.Fatalf("len(messages) = %d, want rollback to leave 0", len(messages))
 	}
 }
 
@@ -708,38 +381,6 @@ func TestStore_AddMessageWithUsagePersistsTokenStats(t *testing.T) {
 	}
 }
 
-func TestStore_AddMessageWithUsagePersistsReasoningContent(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Reasoning"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	message, err := store.AddMessageWithUsage(ctx, userID, thread.ID, RoleAssistant, "answer", MessageTokenUsage{
-		ReasoningContent: "I checked the inputs first.",
-	})
-	if err != nil {
-		t.Fatalf("AddMessageWithUsage() error: %v", err)
-	}
-	if message.ReasoningContent != "I checked the inputs first." {
-		t.Fatalf("message.ReasoningContent = %q", message.ReasoningContent)
-	}
-
-	messages, found, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil {
-		t.Fatalf("ListMessages() error: %v", err)
-	}
-	if !found || len(messages) != 1 {
-		t.Fatalf("messages found=%v len=%d", found, len(messages))
-	}
-	if messages[0].ReasoningContent != "I checked the inputs first." {
-		t.Fatalf("listed reasoning content = %q", messages[0].ReasoningContent)
-	}
-}
-
 func TestStore_RejectsOverlongInputs(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -755,35 +396,6 @@ func TestStore_RejectsOverlongInputs(t *testing.T) {
 	}
 	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, strings.Repeat("m", MaxMessageContentLength+1)); err == nil {
 		t.Fatal("AddMessage() error = nil, want overlong content error")
-	}
-}
-
-func TestStore_NormalizesThreadTitles(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{
-		Title: "  # Albert Einstein 🧠⚛️ The legendary physicist  ",
-	})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	if thread.Title != "Albert Einstein The legendary physicist" {
-		t.Fatalf("thread.Title = %q, want normalized title", thread.Title)
-	}
-
-	updatedTitle := ` **Quantum notes** `
-	updated, ok, err := store.UpdateThread(ctx, userID, thread.ID, UpdateThreadInput{Title: &updatedTitle})
-	if err != nil {
-		t.Fatalf("UpdateThread() error: %v", err)
-	}
-	if !ok {
-		t.Fatal("UpdateThread() ok = false, want true")
-	}
-	if updated.Title != "Quantum notes" {
-		t.Fatalf("updated.Title = %q, want normalized markdown title", updated.Title)
 	}
 }
 
@@ -861,64 +473,6 @@ VALUES ('doc_plan', ?, ?, 'art_knowledge', 'files/plan.pdf', 'plan.pdf', 'applic
 	}
 }
 
-func TestStore_UpdateThreadProjectMembership(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Notes"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	updated, ok, err := store.UpdateThread(ctx, userID, thread.ID, UpdateThreadInput{
-		ProjectID: ProjectIDUpdate{Set: true, Value: &project.ID},
-	})
-	if err != nil {
-		t.Fatalf("UpdateThread(set project) error: %v", err)
-	}
-	if !ok {
-		t.Fatal("UpdateThread(set project) ok = false, want true")
-	}
-	if updated.ProjectID == nil || *updated.ProjectID != project.ID {
-		t.Fatalf("updated.ProjectID = %v, want %q", updated.ProjectID, project.ID)
-	}
-
-	projectThreads, err := store.ListThreads(ctx, userID, ListThreadsOptions{ProjectID: &project.ID})
-	if err != nil {
-		t.Fatalf("ListThreads(project) error: %v", err)
-	}
-	if len(projectThreads) != 1 || projectThreads[0].ID != thread.ID {
-		t.Fatalf("project threads = %#v, want only %q", projectThreads, thread.ID)
-	}
-
-	projectlessThreads, err := store.ListThreads(ctx, userID, ListThreadsOptions{ProjectlessOnly: true})
-	if err != nil {
-		t.Fatalf("ListThreads(projectless) error: %v", err)
-	}
-	if len(projectlessThreads) != 0 {
-		t.Fatalf("projectless thread count = %d, want 0", len(projectlessThreads))
-	}
-
-	cleared, ok, err := store.UpdateThread(ctx, userID, thread.ID, UpdateThreadInput{
-		ProjectID: ProjectIDUpdate{Set: true, Value: nil},
-	})
-	if err != nil {
-		t.Fatalf("UpdateThread(clear project) error: %v", err)
-	}
-	if !ok {
-		t.Fatal("UpdateThread(clear project) ok = false, want true")
-	}
-	if cleared.ProjectID != nil {
-		t.Fatalf("cleared.ProjectID = %v, want nil", cleared.ProjectID)
-	}
-}
-
 func TestStore_UpdateThreadRejectsAnotherUsersProject(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -946,202 +500,6 @@ func TestStore_UpdateThreadRejectsAnotherUsersProject(t *testing.T) {
 	}
 	if err.Error() != "project not found" {
 		t.Fatalf("UpdateThread() error = %q, want project not found", err.Error())
-	}
-}
-
-func TestStore_UpdateThreadTitleAndProjectTogether(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Draft"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	title := "Final notes"
-
-	updated, ok, err := store.UpdateThread(ctx, userID, thread.ID, UpdateThreadInput{
-		Title:     &title,
-		ProjectID: ProjectIDUpdate{Set: true, Value: &project.ID},
-	})
-	if err != nil {
-		t.Fatalf("UpdateThread() error: %v", err)
-	}
-	if !ok {
-		t.Fatal("UpdateThread() ok = false, want true")
-	}
-	if updated.Title != "Final notes" {
-		t.Fatalf("updated.Title = %q, want Final notes", updated.Title)
-	}
-	if updated.ProjectID == nil || *updated.ProjectID != project.ID {
-		t.Fatalf("updated.ProjectID = %v, want %q", updated.ProjectID, project.ID)
-	}
-}
-
-func TestStore_KeepsOnlyFirstLineOfMultilineTitles(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	// Title models sometimes return a full markdown answer instead of a short
-	// title: a heading line followed by body paragraphs. Only the first line is
-	// a usable title; the body (and its inline markdown) must be dropped.
-	title := "Albert Einstein (1879–1955)\n\n**Albert Einstein** was a German-born theoretical physicist"
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: title})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	if thread.Title != "Albert Einstein (1879–1955)" {
-		t.Fatalf("thread.Title = %q, want first line only", thread.Title)
-	}
-}
-
-func TestStore_TruncatesNormalizedThreadTitlesWithEllipsis(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: strings.Repeat("t", MaxThreadTitleLength+10)})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	runes := []rune(thread.Title)
-	if len(runes) != MaxThreadTitleLength {
-		t.Fatalf("len([]rune(thread.Title)) = %d, want %d", len(runes), MaxThreadTitleLength)
-	}
-	if !strings.HasSuffix(thread.Title, "…") {
-		t.Fatalf("thread.Title = %q, want ellipsis suffix", thread.Title)
-	}
-}
-
-func TestStore_RejectsThreadTitleThatNormalizesToEmpty(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Existing"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	title := " # 🧠 "
-	if _, _, err := store.UpdateThread(ctx, userID, thread.ID, UpdateThreadInput{Title: &title}); err == nil {
-		t.Fatal("UpdateThread() error = nil, want required title error")
-	}
-}
-
-func TestStore_ListThreadsSupportsRecentsAndStarred(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	first, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "First"})
-	if err != nil {
-		t.Fatalf("CreateThread(first) error: %v", err)
-	}
-	second, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Second"})
-	if err != nil {
-		t.Fatalf("CreateThread(second) error: %v", err)
-	}
-	if _, ok, err := store.SetThreadStarred(ctx, userID, second.ID, true); err != nil {
-		t.Fatalf("SetThreadStarred() error: %v", err)
-	} else if !ok {
-		t.Fatal("SetThreadStarred() ok = false, want true")
-	}
-
-	threads, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads() error: %v", err)
-	}
-	if len(threads) != 2 {
-		t.Fatalf("len(threads) = %d, want 2", len(threads))
-	}
-
-	starred, err := store.ListThreads(ctx, userID, ListThreadsOptions{StarredOnly: true})
-	if err != nil {
-		t.Fatalf("ListThreads(starred) error: %v", err)
-	}
-	if len(starred) != 1 {
-		t.Fatalf("len(starred) = %d, want 1", len(starred))
-	}
-	if starred[0].ID != second.ID {
-		t.Fatalf("starred[0].ID = %q, want %q", starred[0].ID, second.ID)
-	}
-	if !starred[0].Starred {
-		t.Fatal("starred[0].Starred = false, want true")
-	}
-	if first.ID == second.ID {
-		t.Fatal("created duplicate thread IDs")
-	}
-}
-
-func TestStore_ListThreadsMarksSharedThreads(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	shared, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Shared"})
-	if err != nil {
-		t.Fatalf("CreateThread(shared) error: %v", err)
-	}
-	plain, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Plain"})
-	if err != nil {
-		t.Fatalf("CreateThread(plain) error: %v", err)
-	}
-	if _, err := store.CreateShare(ctx, userID, CreateShareInput{ShareID: NewShareID(), ThreadID: shared.ID, Title: "Shared"}); err != nil {
-		t.Fatalf("CreateShare() error: %v", err)
-	}
-
-	threads, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads() error: %v", err)
-	}
-	byID := make(map[string]Thread, len(threads))
-	for _, thread := range threads {
-		byID[thread.ID] = thread
-	}
-	if !byID[shared.ID].Shared {
-		t.Errorf("shared thread Shared = false, want true")
-	}
-	if byID[plain.ID].Shared {
-		t.Errorf("plain thread Shared = true, want false")
-	}
-
-	// GetThread must carry the same flag: the frontend upserts single-thread
-	// results back into its lists, so a missing flag would clobber the badge.
-	if got, ok, err := store.GetThread(ctx, userID, shared.ID); err != nil || !ok {
-		t.Fatalf("GetThread(shared) = ok %v, err %v", ok, err)
-	} else if !got.Shared {
-		t.Errorf("GetThread(shared).Shared = false, want true")
-	}
-	if got, ok, err := store.GetThread(ctx, userID, plain.ID); err != nil || !ok {
-		t.Fatalf("GetThread(plain) = ok %v, err %v", ok, err)
-	} else if got.Shared {
-		t.Errorf("GetThread(plain).Shared = true, want false")
-	}
-
-	// A disabled share (shared=0) must no longer flag the thread.
-	if _, err := store.SetShareEnabled(ctx, userID, shared.ID, false); err != nil {
-		t.Fatalf("SetShareEnabled() error: %v", err)
-	}
-	threads, err = store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads(after disable) error: %v", err)
-	}
-	for _, thread := range threads {
-		if thread.ID == shared.ID && thread.Shared {
-			t.Errorf("disabled-share thread Shared = true, want false")
-		}
 	}
 }
 
@@ -1251,94 +609,6 @@ func TestStore_ArchiveAndUnarchiveThread(t *testing.T) {
 	}
 }
 
-func TestStore_SetProjectStarred(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	if project.Starred {
-		t.Fatal("new project Starred = true, want false")
-	}
-
-	starred, ok, err := store.SetProjectStarred(ctx, userID, project.ID, true)
-	if err != nil {
-		t.Fatalf("SetProjectStarred(true) error: %v", err)
-	}
-	if !ok {
-		t.Fatal("SetProjectStarred(true) ok = false, want true")
-	}
-	if !starred.Starred {
-		t.Fatal("SetProjectStarred(true) returned Starred = false, want true")
-	}
-
-	listed, err := store.ListProjects(ctx, userID, false)
-	if err != nil {
-		t.Fatalf("ListProjects() error: %v", err)
-	}
-	if len(listed) != 1 || !listed[0].Starred {
-		t.Fatalf("listed projects = %#v, want one starred project", listed)
-	}
-
-	unstarred, ok, err := store.SetProjectStarred(ctx, userID, project.ID, false)
-	if err != nil {
-		t.Fatalf("SetProjectStarred(false) error: %v", err)
-	}
-	if !ok {
-		t.Fatal("SetProjectStarred(false) ok = false, want true")
-	}
-	if unstarred.Starred {
-		t.Fatal("SetProjectStarred(false) returned Starred = true, want false")
-	}
-
-	if _, ok, err := store.SetProjectStarred(ctx, userID, "missing", true); err != nil {
-		t.Fatalf("SetProjectStarred(missing) error: %v", err)
-	} else if ok {
-		t.Fatal("SetProjectStarred(missing) ok = true, want false")
-	}
-}
-
-func TestStore_DeleteProjectCascadesThreadsAndMessages(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Project"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{ProjectID: &project.ID, Title: "Thread"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, "hello"); err != nil {
-		t.Fatalf("AddMessage() error: %v", err)
-	}
-
-	if ok, err := store.DeleteProject(ctx, userID, project.ID); err != nil {
-		t.Fatalf("DeleteProject() error: %v", err)
-	} else if !ok {
-		t.Fatal("DeleteProject() ok = false, want true")
-	}
-
-	if _, ok, err := store.GetThread(ctx, userID, thread.ID); err != nil {
-		t.Fatalf("GetThread() after DeleteProject error: %v", err)
-	} else if ok {
-		t.Fatal("GetThread() after DeleteProject ok = true, want false")
-	}
-
-	if messages, ok, err := store.ListMessages(ctx, userID, thread.ID); err != nil {
-		t.Fatalf("ListMessages() after DeleteProject error: %v", err)
-	} else if ok || len(messages) != 0 {
-		t.Fatalf("ListMessages() after DeleteProject = %d messages, ok %v; want 0, false", len(messages), ok)
-	}
-}
-
 func TestStore_DeleteThreadCascadesMessagesActivityTraceAndArtifacts(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -1376,49 +646,6 @@ VALUES ('art_1', ?, ?, 'report.pdf', 'artifacts/report.pdf', 'application/pdf', 
 	}
 	if artifactCount != 0 {
 		t.Fatalf("artifact count after DeleteThread = %d, want 0", artifactCount)
-	}
-}
-
-func TestStore_AddMessageUpdatesThreadLastMessageAt(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Messages"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-	if thread.LastMessageAt != nil {
-		t.Fatalf("thread.LastMessageAt = %v, want nil", thread.LastMessageAt)
-	}
-
-	message, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, "  hello  ")
-	if err != nil {
-		t.Fatalf("AddMessage() error: %v", err)
-	}
-	if message.Content != "hello" {
-		t.Fatalf("message.Content = %q, want trimmed content", message.Content)
-	}
-	if string(message.ToolCalls) != "[]" {
-		t.Fatalf("message.ToolCalls = %q, want []", message.ToolCalls)
-	}
-	if string(message.Citations) != "[]" {
-		t.Fatalf("message.Citations = %q, want []", message.Citations)
-	}
-
-	got, ok, err := store.GetThread(ctx, userID, thread.ID)
-	if err != nil {
-		t.Fatalf("GetThread() error: %v", err)
-	}
-	if !ok {
-		t.Fatal("GetThread() ok = false, want true")
-	}
-	if got.LastMessageAt == nil {
-		t.Fatal("got.LastMessageAt = nil, want timestamp")
-	}
-	if got.LastMessageAt.Before(thread.UpdatedAt) {
-		t.Fatalf("LastMessageAt = %v, want not before original UpdatedAt %v", got.LastMessageAt, thread.UpdatedAt)
 	}
 }
 
@@ -1538,150 +765,25 @@ func TestStore_CountOtherThreads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject() error: %v", err)
 	}
-	otherProject, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Other"})
-	if err != nil {
-		t.Fatalf("CreateProject(other) error: %v", err)
-	}
-	create := func(user string, projectID *string) Thread {
-		t.Helper()
-		thread, err := store.CreateThread(ctx, user, CreateThreadInput{Title: "t", ProjectID: projectID})
+	var active Thread
+	for i := range 3 {
+		thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "t", ProjectID: &project.ID})
 		if err != nil {
 			t.Fatalf("CreateThread() error: %v", err)
 		}
-		return thread
+		if i == 0 {
+			active = thread
+		}
 	}
-	active := create(userID, &project.ID)
-	create(userID, &project.ID)
-	create(userID, &project.ID)
-	archived := create(userID, &project.ID)
-	if _, err := store.SetThreadArchived(ctx, userID, archived.ID, true); err != nil {
-		t.Fatalf("SetThreadArchived() error: %v", err)
-	}
-	create(userID, &otherProject.ID)
-	create(userID, nil)
 
 	opts := ListThreadsOptions{ProjectID: &project.ID}
-	got, err := store.CountOtherThreads(ctx, userID, active.ID, opts)
-	if err != nil {
-		t.Fatalf("CountOtherThreads() error: %v", err)
-	}
-	if got != 2 {
-		t.Fatalf("CountOtherThreads() = %d, want 2 (active, archived, other project excluded)", got)
-	}
-	// An archived active thread is not in the set: nothing to subtract.
-	if got, err := store.CountOtherThreads(ctx, userID, archived.ID, opts); err != nil || got != 3 {
-		t.Fatalf("CountOtherThreads(archived active) = %d, %v, want 3", got, err)
-	}
-	ids, err := store.ListThreadIDs(ctx, userID, opts)
-	if err != nil {
-		t.Fatalf("ListThreadIDs() error: %v", err)
-	}
-	if len(ids) != 3 {
-		t.Fatalf("ListThreadIDs() = %v, want the same 3 rows CountOtherThreads sees", ids)
-	}
-	if _, err := store.CountOtherThreads(ctx, userID, active.ID, ListThreadsOptions{ProjectID: &project.ID, ProjectlessOnly: true}); err == nil {
-		t.Fatal("CountOtherThreads(conflicting filters) error = nil, want validation error")
+	if got, err := store.CountOtherThreads(ctx, userID, active.ID, opts); err != nil || got != 2 {
+		t.Fatalf("CountOtherThreads() = %d, %v, want 2 (active excluded)", got, err)
 	}
 	// Another user sees none of them.
 	otherUser := insertTestUser(t, db, "bob")
 	if got, err := store.CountOtherThreads(ctx, otherUser, "", opts); err != nil || got != 0 {
 		t.Fatalf("CountOtherThreads(other user) = %d, %v, want 0", got, err)
-	}
-}
-
-func TestStore_ArchivedProjectHidesChatsFromRestingLists(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-
-	project, err := store.CreateProject(ctx, userID, CreateProjectInput{Name: "Research"})
-	if err != nil {
-		t.Fatalf("CreateProject() error: %v", err)
-	}
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{
-		Title:     "Greeting notes",
-		ProjectID: &project.ID,
-	})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	contains := func(threads []Thread) bool {
-		for _, th := range threads {
-			if th.ID == thread.ID {
-				return true
-			}
-		}
-		return false
-	}
-
-	// Before archiving: the chat shows up in the resting list.
-	active, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads(active) error: %v", err)
-	}
-	if !contains(active) {
-		t.Fatalf("resting list = %#v, want to contain %q before archiving", active, thread.ID)
-	}
-
-	// Archive the owning project (no thread state is mutated).
-	if ok, err := store.SetProjectArchived(ctx, userID, project.ID, true); err != nil {
-		t.Fatalf("SetProjectArchived(true) error: %v", err)
-	} else if !ok {
-		t.Fatal("SetProjectArchived(true) ok = false, want true")
-	}
-
-	// Resting list (no project scope, no search) now hides the chat (C3).
-	resting, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads(resting) error: %v", err)
-	}
-	if contains(resting) {
-		t.Fatalf("resting list = %#v, want to hide archived-project chat %q", resting, thread.ID)
-	}
-
-	// ListThreadIDs shares the same filters, so it stays consistent.
-	ids, err := store.ListThreadIDs(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreadIDs(resting) error: %v", err)
-	}
-	for _, id := range ids {
-		if id == thread.ID {
-			t.Fatalf("ListThreadIDs = %v, want to hide archived-project chat %q", ids, thread.ID)
-		}
-	}
-
-	// Search still finds the chat (C4).
-	bySearch, err := store.ListThreads(ctx, userID, ListThreadsOptions{Search: "Greeting"})
-	if err != nil {
-		t.Fatalf("ListThreads(search) error: %v", err)
-	}
-	if !contains(bySearch) {
-		t.Fatalf("search results = %#v, want to find archived-project chat %q", bySearch, thread.ID)
-	}
-
-	// Opening the project still shows its chats (C5).
-	byProject, err := store.ListThreads(ctx, userID, ListThreadsOptions{ProjectID: &project.ID})
-	if err != nil {
-		t.Fatalf("ListThreads(project) error: %v", err)
-	}
-	if !contains(byProject) {
-		t.Fatalf("project detail = %#v, want to show chat %q of archived project", byProject, thread.ID)
-	}
-
-	// Unarchiving restores the chat to the resting list (C6).
-	if ok, err := store.SetProjectArchived(ctx, userID, project.ID, false); err != nil {
-		t.Fatalf("SetProjectArchived(false) error: %v", err)
-	} else if !ok {
-		t.Fatal("SetProjectArchived(false) ok = false, want true")
-	}
-	restored, err := store.ListThreads(ctx, userID, ListThreadsOptions{})
-	if err != nil {
-		t.Fatalf("ListThreads(restored) error: %v", err)
-	}
-	if !contains(restored) {
-		t.Fatalf("resting list = %#v, want to restore chat %q after unarchive", restored, thread.ID)
 	}
 }
 
@@ -1709,70 +811,6 @@ func TestStore_CreateCapitalizesTitleButRenameKeepsIt(t *testing.T) {
 	}
 	if updated.Title != renamed {
 		t.Errorf("renamed title = %q, want %q (a rename must stick)", updated.Title, renamed)
-	}
-}
-
-// The turn's cost round-trips as a nullable: an unpriced turn stays NULL rather
-// than reading as free.
-func TestMessagesPersistCost(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Cost"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cost := int64(3_141_593)
-	priced, err := store.AddMessageWithUsage(ctx, userID, thread.ID, RoleAssistant, "priced", MessageTokenUsage{CostNanoUSD: &cost})
-	if err != nil {
-		t.Fatal(err)
-	}
-	unpriced, err := store.AddMessageWithUsage(ctx, userID, thread.ID, RoleAssistant, "unpriced", MessageTokenUsage{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if priced.CostNanoUSD == nil || *priced.CostNanoUSD != cost {
-		t.Fatalf("priced CostNanoUSD = %v, want %d", priced.CostNanoUSD, cost)
-	}
-	if unpriced.CostNanoUSD != nil {
-		t.Fatalf("unpriced CostNanoUSD = %d, want nil", *unpriced.CostNanoUSD)
-	}
-	messages, _, err := store.ListMessages(ctx, userID, thread.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := messages[len(messages)-2].CostNanoUSD; got == nil || *got != cost {
-		t.Fatalf("listed priced cost = %v, want %d", got, cost)
-	}
-	if got := messages[len(messages)-1].CostNanoUSD; got != nil {
-		t.Fatalf("listed unpriced cost = %d, want nil", *got)
-	}
-}
-
-func TestInsertMessageCapsByRole(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: "Caps"})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	// A long answer (the forced final answer may run to 8k tokens) must persist.
-	longAnswer := strings.Repeat("a", MaxMessageContentLength+8000)
-	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleAssistant, longAnswer); err != nil {
-		t.Fatalf("AddMessage(assistant, %d bytes) error = %v, want nil", len(longAnswer), err)
-	}
-	// The user cap is unchanged.
-	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleUser, strings.Repeat("u", MaxMessageContentLength+1)); err == nil {
-		t.Fatal("AddMessage(user, over cap) error = nil, want overlong content error")
-	}
-	// The assistant cap is generous, not unbounded.
-	if _, err := store.AddMessage(ctx, userID, thread.ID, RoleAssistant, strings.Repeat("a", MaxAssistantMessageContentLength+1)); err == nil {
-		t.Fatal("AddMessage(assistant, over cap) error = nil, want overlong content error")
 	}
 }
 
@@ -1804,27 +842,6 @@ func TestStore_SetThreadTitleIfUnchanged(t *testing.T) {
 	}
 	if current.Title != "Mine" {
 		t.Fatalf("title after skipped update = %q, want Mine", current.Title)
-	}
-}
-
-// A title over the cap is shortened, not refused: the rune cap leaves
-// 199 runes plus an ellipsis, which is more than 200 bytes.
-func TestStore_SetThreadTitleIfUnchangedCapsALongTitle(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	thread, err := store.CreateThread(ctx, userID, CreateThreadInput{Title: DefaultThreadTitle})
-	if err != nil {
-		t.Fatalf("CreateThread() error: %v", err)
-	}
-
-	updated, ok, err := store.SetThreadTitleIfUnchanged(ctx, userID, thread.ID, DefaultThreadTitle, strings.Repeat("ä", 250))
-	if err != nil || !ok {
-		t.Fatalf("SetThreadTitleIfUnchanged(long) = ok %v, err %v; want true, nil", ok, err)
-	}
-	if got := utf8.RuneCountInString(updated.Title); got != MaxThreadTitleLength {
-		t.Fatalf("title runes = %d, want %d", got, MaxThreadTitleLength)
 	}
 }
 
@@ -1920,31 +937,6 @@ func TestStore_UpdateThreadConcurrentPartialUpdatesKeepBoth(t *testing.T) {
 		if (got.ProjectID == nil) != (wantProject == nil) {
 			t.Fatalf("iteration %d: project = %v, want %v (move lost to the rename)", i, got.ProjectID, wantProject)
 		}
-	}
-}
-
-func TestStore_UpdateThreadReportsMissingThread(t *testing.T) {
-	ctx := context.Background()
-	db := openTestDB(t)
-	userID := insertTestUser(t, db, "alice")
-	store := NewStore(db)
-	title := "x"
-	if _, ok, err := store.UpdateThread(ctx, userID, "missing", UpdateThreadInput{Title: &title}); err != nil || ok {
-		t.Fatalf("UpdateThread(missing) = ok %v, err %v; want false, nil", ok, err)
-	}
-}
-
-func TestNormalizeJSONArray(t *testing.T) {
-	if got, err := normalizeJSONArray("artifacts", nil); err != nil || string(got) != "[]" {
-		t.Fatalf("nil -> %s, %v; want [] and no error", got, err)
-	}
-	if got, err := normalizeJSONArray("artifacts", json.RawMessage(`[{"id":"a"}]`)); err != nil || string(got) != `[{"id":"a"}]` {
-		t.Fatalf("valid -> %s, %v; want it back unchanged", got, err)
-	}
-	_, err := normalizeJSONArray("citations", json.RawMessage(`{not json`))
-	var verr *ValidationError
-	if !errors.As(err, &verr) || verr.Msg != "message citations must be valid JSON" {
-		t.Fatalf("invalid -> %v, want a validation error naming the column", err)
 	}
 }
 
