@@ -16,8 +16,8 @@ github.com/andybalholm/cascadia v1.3.5 h1:RLjq12WJy58dN6eCIQrz0bAGZkztHWsEPFxP53
 github.com/andybalholm/cascadia v1.3.5/go.mod h1:BLRmbRjpEtNKieZOCCvYj4RqN+KRA41GBe/5O+G93kM=
 github.com/asg017/sqlite-vec-go-bindings v0.1.7-alpha.2 h1:fcFx6wn4XA6JU6ePUCUluyR3ugA7uwaWicaIQ9JFhB0=
 github.com/asg017/sqlite-vec-go-bindings v0.1.7-alpha.2/go.mod h1:A8+cTt/nKFsYCQF6OgzSNpKZrzNo5gQsXBTfsXHXY0Q=
-github.com/coreos/go-oidc/v3 v3.21.0 h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=
-github.com/coreos/go-oidc/v3 v3.21.0/go.mod h1:DYCf24+ncYi+XkIH97GY1+dqoRlbaSI26KVTCI9SrY4=
+github.com/coreos/go-oidc/v3 v3.22.0 h1:y8M77qLxyngarwgF2GyM8BNksxlcvofh5o/47cZNA+s=
+github.com/coreos/go-oidc/v3 v3.22.0/go.mod h1:hXahH/nlbP1Mi2E5FvVsIQVa6ZM2UlLSDizduhbtoDw=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dlclark/regexp2 v1.4.0/go.mod h1:2pZnwuY/m+8K6iRw6wQdMtk+rH5tNGR1i55kozfMjCc=
@@ -50,10 +50,10 @@ github.com/stretchr/testify v1.4.0/go.mod h1:j7eGeouHqKxXV5pUuKE4zz7dFj8WfuZ+81P
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/tetratelabs/wazero v1.12.0 h1:DuWcpNu/FzgEXgGBDp8J1Spc+CWOvvtvVyjKlaZopYU=
 github.com/tetratelabs/wazero v1.12.0/go.mod h1:LvKtzl2RqO4gyF27BiXU+nKAjcV8f38U+kP/q2vgxh0=
-github.com/trick77/ship/kit v0.24.1 h1:n5rUa7TMqzx2rIPItGdCuEOtJFERhwp9MZEDfkWOOEU=
-github.com/trick77/ship/kit v0.24.1/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
-github.com/trick77/ship/kit/auth v0.4.4 h1:rlhY5UZvOH+iqIw023tNVIiXRk203U2BIJz8obRYW54=
-github.com/trick77/ship/kit/auth v0.4.4/go.mod h1:6bTBWGfkO9/kvep3Xm+J4ExMYbWNbsQeIcKc9r8A3Ec=
+github.com/trick77/ship/kit v0.24.2 h1:Q/ookLh7LWZLQjhlctnl52KRZBOcnWnhGXS/wkMLz2U=
+github.com/trick77/ship/kit v0.24.2/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
+github.com/trick77/ship/kit/auth v0.4.6 h1:q3WVm1xs2QFnwnqWb2HElURMcotKfjb8SlnH4q+7he4=
+github.com/trick77/ship/kit/auth v0.4.6/go.mod h1:BR/P6rwNLNNCJCIBFj1eQJnCbjNjAw4akiz5/IBImZc=
 github.com/trick77/toolkit v0.15.0 h1:h/F4BMQb/4YfnsOc8sajgxxNR0PhOgg3CYJ7VdcK1ec=
 github.com/trick77/toolkit v0.15.0/go.mod h1:Nn9AYdxVVuDBfeW5cx3QK+E57FDToq3frAUyf5ftMQ0=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
