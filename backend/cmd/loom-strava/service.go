@@ -228,7 +228,9 @@ func (s *service) conn(user string) (connection, bool) {
 	return c, ok
 }
 
-func (s *service) apiURL(path string) string { return s.base.JoinPath("/api/v3", path).String() }
+func (s *service) apiURL(path string) string {
+	return s.base.JoinPath("/api/v3", path).String() //nolint:gosec // path is a constant or one built from numeric ids, never user text
+}
 
 // status is what loom's settings page shows. No token ever leaves.
 type status struct {
@@ -536,7 +538,7 @@ func (s *service) revoke(ctx context.Context, c connection) error {
 }
 
 func (s *service) postOAuth(ctx context.Context, path string, form url.Values, basic bool) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base.JoinPath(path).String(), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base.JoinPath(path).String(), strings.NewReader(form.Encode())) //nolint:gosec // path is a constant OAuth endpoint
 	if err != nil {
 		return err
 	}
