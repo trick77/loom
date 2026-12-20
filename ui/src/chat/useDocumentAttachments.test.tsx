@@ -150,6 +150,10 @@ test("removeAttachment deletes a composer-uploaded image server-side", async () 
     sizeBytes: 3,
     downloadUrl: "/api/artifacts/art_up/download",
   });
+  // Vitest's own createObjectURL cannot read jsdom >= 31.3 Blobs; the preview URL is not under test.
+  const createObjectURL = vi
+    .spyOn(URL, "createObjectURL")
+    .mockReturnValue("blob:preview");
   const { result } = renderHook(() =>
     useDocumentAttachments({ threadId: "t1" }),
   );
@@ -159,6 +163,7 @@ test("removeAttachment deletes a composer-uploaded image server-side", async () 
       new File(["png"], "p.png", { type: "image/png" }),
     ]);
   });
+  createObjectURL.mockRestore();
   const uploaded = result.current.attachments[0];
   expect(uploaded?.artifactId).toBe("art_up");
   expect(uploaded?.uploadedByComposer).toBe(true);
