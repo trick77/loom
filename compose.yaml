@@ -140,7 +140,7 @@ services:
 
   tika:
     # -full bundles Tesseract for OCR (pin a concrete version in real deployments)
-    image: apache/tika:4.2.0-2-full
+    image: apache/tika:4.3.0-1-full
     restart: unless-stopped
     # JVM heap, plus ~600 MB outside it for the forked server's watchdog JVM,
     # non-heap memory and Tesseract OCR on large scans.
@@ -188,7 +188,7 @@ services:
     # 0.0.0.0, so no local wrapper or stdio bridge is needed.
     # Loom reaches it via BACKEND_OBSCURA_MCP_URL; tools are
     # surfaced to the LLM as obscura__<tool>.
-    image: h4ckf0r0day/obscura:0.2.8
+    image: h4ckf0r0day/obscura:0.2.9
     restart: unless-stopped
     # Headless browser.
     mem_limit: 1g
