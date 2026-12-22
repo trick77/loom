@@ -6,7 +6,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -52,7 +52,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -105,7 +105,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -130,7 +130,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -155,7 +155,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -180,7 +180,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
@@ -204,7 +204,7 @@ updates:
     schedule:
       interval: weekly
       day: sunday
-      time: "07:00"
+      time: "09:00"
       timezone: Europe/Zurich
     cooldown:
       default-days: 7
