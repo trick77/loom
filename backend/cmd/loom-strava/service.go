@@ -342,12 +342,14 @@ type tokenResponse struct {
 	} `json:"athlete"`
 }
 
+const oauthPath = "/oauth/token"
+
 // postToken calls Strava's token endpoint. status is Strava's HTTP status
 // (0 when it was not reached).
 func (s *service) postToken(ctx context.Context, form url.Values) (tokenResponse, int, error) {
 	form.Set("client_id", s.clientID)
 	form.Set("client_secret", s.clientSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.apiURL("/oauth/token"), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.apiURL(oauthPath), strings.NewReader(form.Encode()))
 	if err != nil {
 		return tokenResponse{}, 0, err
 	}
@@ -362,7 +364,7 @@ func (s *service) postToken(ctx context.Context, form url.Values) (tokenResponse
 		return tokenResponse{}, resp.StatusCode, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return tokenResponse{}, resp.StatusCode, &apiError{status: resp.StatusCode, path: "/oauth/token", msg: stravaMessage(body)}
+		return tokenResponse{}, resp.StatusCode, &apiError{status: resp.StatusCode, path: oauthPath, msg: stravaMessage(body)}
 	}
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {

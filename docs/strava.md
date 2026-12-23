@@ -202,7 +202,9 @@ Activities barely change after upload, so every activity read is kept per user i
   not reach back 30 days and to the newest one listed, or the stretch between would never be read) and stores what is
   missing of the last 30 days: detail, streams and Strava's zones, once settled (streams read at once would stay
   uncropped when the user crops right after the upload). So an activity is there one to two hours after its upload.
-  What is missing is read off the disk each round, so an outage of up to 30 days loses nothing. A refusal (no streams, no
+  The detail is read a second time a day after the activity: description, private note and perceived exertion come later
+  and show in no list. Any list read that shows a changed name, sport, gear or track drops the stored detail, a changed
+  track the streams and metrics too. What is missing is read off the disk each round, so an outage of up to 30 days loses nothing. A refusal (no streams, no
   subscription) is asked for again after a day, a failed read after 3 h. The background stops at a quarter of the
   15-minute budget (cold reads of a question stop at half: at the same mark a backlog cut the user's analysis short) and
   half the day's. Only for `STRAVA_USERS` (compose: `BACKEND_STRAVA_USERS`): a user taken off the list keeps the
