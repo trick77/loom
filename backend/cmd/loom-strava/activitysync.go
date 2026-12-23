@@ -346,6 +346,29 @@ func (s *service) forget(user string, id int64) {
 	sl := s.slot(user)
 	sl.dataMu.Lock()
 	defer sl.dataMu.Unlock()
+	s.forgetLocked(user, sl, id)
+}
+
+// forgetChangedLocked drops what a list read shows to be out of date: the
+// detail when old and a differ in what the user edits, everything derived
+// from the streams too when the track itself changed (a crop). Caller holds
+// dataMu.
+func (s *service) forgetChangedLocked(user string, sl *slot, old, a summaryActivity) {
+	track := old.Distance != a.Distance || old.ElapsedTime != a.ElapsedTime || old.MovingTime != a.MovingTime || old.StartDate != a.StartDate
+	if !track && old.Name == a.Name && old.SportType == a.SportType && old.GearID == a.GearID {
+		return
+	}
+	key := strconv.FormatInt(a.ID, 10)
+	s.store.removeBodies(user, a.ID, kindDetail)
+	s.cache(user).detail.remove(kindDetail + "/" + key)
+	if track {
+		s.forgetLocked(user, sl, a.ID)
+		s.dropSideLocked(user, []string{key}, true)
+	}
+}
+
+// forgetLocked is forget; caller holds dataMu.
+func (s *service) forgetLocked(user string, sl *slot, id int64) {
 	key := strconv.FormatInt(id, 10)
 	s.store.removeBodies(user, id, kindStreams, kindZones)
 	x := s.indexLocked(user, sl)
@@ -567,7 +590,9 @@ func (s *service) mergeHead(user string, athlete int64, x *activityIndex, got []
 	for _, a := range got {
 		key := strconv.FormatInt(a.ID, 10)
 		seen[key] = true
-		if _, had := x.Activities[key]; !had {
+		if old, had := x.Activities[key]; had {
+			s.forgetChangedLocked(user, sl, old, a)
+		} else {
 			x.Seen[key] = now
 		}
 		x.Activities[key] = a

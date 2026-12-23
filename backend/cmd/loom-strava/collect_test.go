@@ -56,6 +56,79 @@ func TestCollect_storesNewActivitiesUnasked(t *testing.T) {
 	}
 }
 
+// What the user changes after the upload reaches the store: a crop drops the
+// streams from before it, whenever they were read, and a note written later
+// in the day is read a day after.
+func TestCollect_followsEdits(t *testing.T) {
+	f, svc, dir := analysisFixture(t)
+	ctx := context.Background()
+	later := func(d time.Duration) { // a new 15-minute window with it
+		f.advance(d)
+		f.mu.Lock()
+		f.rateUsed15 = 0
+		f.mu.Unlock()
+	}
+	h := newServer(config{token: testToken}, svc, "test")
+	svc.collectAll(ctx) // the list is known: what comes now is new
+	st := synthRideWith(1, 1, 0, false)
+	f.addActivity(1, 1010, "Fresh ride", "Ride", local(2026, 11, 3, 9), &st, nil)
+	svc.collectAll(ctx)
+	// Asked before it settled: the streams are stored at once.
+	if r := callTool(t, h, userA, "activity_analysis", `{"id":1010}`); r.IsError || !exists(storedFile(dir, 1010, kindStreams)) {
+		t.Fatal(r.Text)
+	}
+	later(collectEvery)
+	svc.collectAll(ctx)
+	if f.count("/activities/1010/streams") != 2 {
+		t.Error("streams from before settling kept next to the settled detail")
+	}
+
+	// Written while its day lasts, so the file's time is the fake's.
+	stamp := f.clock()
+	if err := os.Chtimes(storedFile(dir, 1010, kindDetail), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	details := f.count("/activities/1010")
+	f.setField(1010, "private_note", "knee hurt")
+	later(editDay)
+	svc.collectAll(ctx)
+	if d, err := svc.activity(ctx, userA, 1010, false); err != nil || d.PrivateNote != "knee hurt" {
+		t.Errorf("the note did not arrive: %q %v", d.PrivateNote, err)
+	}
+	later(collectEvery)
+	svc.collectAll(ctx)
+	if n := f.count("/activities/1010"); n != details+1 {
+		t.Errorf("%d reads for the second look, want 1", n-details)
+	}
+
+	// Cropped days later: the list shows it.
+	streams := f.count("/activities/1010/streams")
+	f.setField(1010, "distance", 8000.0)
+	later(collectEvery)
+	svc.collectAll(ctx)
+	if d, _ := svc.activity(ctx, userA, 1010, false); d.Distance != 8000 || f.count("/activities/1010/streams") != streams+1 {
+		t.Error("the crop did not reach the store")
+	}
+}
+
+// The token endpoint refusing says nothing about the activity read next.
+func TestCollect_tokenRefusalIsNotTheActivitys(t *testing.T) {
+	_, svc, _ := analysisFixture(t)
+	reads := 0
+	refuse := func(context.Context) error {
+		reads++
+		return &apiError{status: 429, path: oauthPath}
+	}
+	for range 2 {
+		if err := svc.collectRead(context.Background(), userA, 1001, kindDetail, refuse); err == nil {
+			t.Error("the round goes on")
+		}
+	}
+	if reads != 2 {
+		t.Error("the activity is passed over")
+	}
+}
+
 // More new activities than one page: merging the page alone would move the
 // newest one past a stretch no later read covers.
 func TestCollect_leavesNoGapInTheList(t *testing.T) {

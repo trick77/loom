@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -163,10 +164,14 @@ func (s *service) collectActivity(ctx context.Context, user string, x summaryAct
 		return nil
 	}
 	uc := s.cache(user)
-	if !s.onDisk(user, x.ID, kindDetail) {
+	had := s.onDisk(user, x.ID, kindDetail)
+	if !had || s.firstDayDetail(user, x) {
 		err := s.collectRead(ctx, user, x.ID, kindDetail, func(ctx context.Context) error {
 			// Past the memory: a copy there was read before it settled.
 			_, err := s.activity(ctx, user, x.ID, true)
+			if err == nil && had && s.firstDayDetail(user, x) {
+				return errors.New("the second detail read was not stored")
+			}
 			return err
 		})
 		if err != nil {
@@ -174,6 +179,9 @@ func (s *service) collectActivity(ctx context.Context, user string, x summaryAct
 		}
 		if !s.onDisk(user, x.ID, kindDetail) {
 			return nil // gone from Strava, or refused: the rest is too
+		}
+		if !had && s.earlyStreams(user, x) {
+			s.forget(user, x.ID)
 		}
 	}
 	if !x.Manual && !s.streamsKept(user, x.ID) {
@@ -199,6 +207,44 @@ func (s *service) collectActivity(ctx context.Context, user string, x summaryAct
 		})
 	}
 	return nil
+}
+
+// editDay is how long after an activity its user still writes on it: the
+// description, private note and perceived exertion show in no list, so its
+// detail is read a second time once this has passed.
+const editDay = 24 * time.Hour
+
+func endOf(x summaryActivity) time.Time {
+	return x.utcStart().Add(time.Duration(x.ElapsedTime) * time.Second)
+}
+
+// firstDayDetail says x's stored detail is from its editDay, now over.
+func (s *service) firstDayDetail(user string, x summaryActivity) bool {
+	at, ok := s.storedAt(user, x.ID, kindDetail)
+	over := endOf(x).Add(editDay)
+	return ok && at.Before(over) && !s.now().Before(over)
+}
+
+// earlyStreams says x's stored streams may be from before it settled: a
+// question asked right after the upload stores them at once, and a crop
+// since then would leave them next to the cropped detail. A late upload's
+// settling is not known any more, so any of the last day count.
+func (s *service) earlyStreams(user string, x summaryActivity) bool {
+	at, ok := s.storedAt(user, x.ID, kindStreams)
+	return ok && (at.Before(endOf(x).Add(settleTime)) || s.now().Sub(at) < editDay)
+}
+
+// storedAt is when id's answer of kind was written.
+func (s *service) storedAt(user string, id int64, kind string) (time.Time, bool) {
+	p, err := s.store.bodyPath(user, id, kind)
+	if err != nil {
+		return time.Time{}, false
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return fi.ModTime(), true
 }
 
 var (
@@ -234,10 +280,10 @@ func (s *service) collectRead(ctx context.Context, user string, id int64, kind s
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, errNothingToKeep), errors.As(err, &ae) && ae.status/100 == 4:
+	case errors.Is(err, errNothingToKeep), errors.As(err, &ae) && ae.status/100 == 4 && ae.path != oauthPath:
 		uc.detail.put(tried, s.now().Add(detailTTL), s.now())
 		return nil
-	case ctx.Err() != nil, errors.As(err, &rl), errors.Is(err, errNotConnected), errors.Is(err, errExpired), errors.Is(err, errPermission):
+	case ctx.Err() != nil, ae != nil && ae.path == oauthPath, errors.As(err, &rl), errors.Is(err, errNotConnected), errors.Is(err, errExpired), errors.Is(err, errPermission):
 		return err // nothing about this activity
 	}
 	uc.detail.put(tried, s.now().Add(collectRetry), s.now())
