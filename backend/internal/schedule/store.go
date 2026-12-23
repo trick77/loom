@@ -46,6 +46,8 @@ const (
 	KindScheduleDisabled = "schedule_disabled"
 	// KindIdeaDue is an idea's follow-up before its due date (IdeaID set).
 	KindIdeaDue = "idea_due"
+	// KindCommute is what disturbs the way to work now; a click only clears it.
+	KindCommute = "commute"
 )
 
 // ErrNotFound is a schedule that does not exist for the user.
@@ -576,6 +578,15 @@ INSERT INTO notifications (id, user_id, kind, schedule_id, thread_id, message_id
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, sqlutil.NewID(), userID, n.Kind, n.ScheduleID, n.ThreadID, n.MessageID, n.IdeaID, n.Title, n.Body)
 	if err != nil {
 		return fmt.Errorf("create notification: %w", err)
+	}
+	return nil
+}
+
+// ReadKind marks all of the user's notifications of a kind read.
+func (st *Store) ReadKind(ctx context.Context, userID, kind string) error {
+	if _, err := st.db.ExecContext(ctx, `
+UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND kind = ? AND read_at IS NULL`, userID, kind); err != nil {
+		return fmt.Errorf("read notifications: %w", err)
 	}
 	return nil
 }

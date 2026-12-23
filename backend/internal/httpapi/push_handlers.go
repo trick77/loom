@@ -42,6 +42,11 @@ type pushPayload struct {
 	Body  string `json:"body"`
 	URL   string `json:"url"`
 	Tag   string `json:"tag,omitempty"`
+	// Sticky stays until clicked, and the click only clears it: no page opens.
+	Sticky bool `json:"sticky,omitempty"`
+	// ttl and urgent are for the push service, not the device.
+	ttl    time.Duration
+	urgent bool
 }
 
 func (s *server) pushEnabled() bool { return s.push != nil && s.pushStore != nil }
@@ -175,7 +180,7 @@ func (s *server) pushTo(ctx context.Context, userID string, sub webpush.Stored, 
 		if merr != nil {
 			return merr
 		}
-		err = s.push.Send(ctx, sub.Subscription, webpush.Message{Payload: payload})
+		err = s.push.Send(ctx, sub.Subscription, webpush.Message{Payload: payload, TTL: p.ttl, Urgent: p.urgent})
 	}
 	store := context.WithoutCancel(ctx)
 	switch {
@@ -205,6 +210,11 @@ func (s *server) pushNotification(ctx context.Context, userID string, n schedule
 	}
 	if n.IdeaID != nil {
 		p.Tag = "idea-" + *n.IdeaID
+	}
+	if n.Kind == schedule.KindCommute {
+		// The way's newer message replaces its older one. Urgent: a phone
+		// asleep must not hold it back until the user is on the road.
+		p.Tag, p.Sticky, p.ttl, p.urgent = "commute", true, commutePushTTL, true
 	}
 	s.background.Spawn(context.WithoutCancel(ctx), "push:"+userID, func(ctx context.Context) {
 		subs, err := s.pushStore.List(ctx, userID)

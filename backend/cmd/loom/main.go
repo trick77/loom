@@ -25,6 +25,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/loom/internal/commute"
 	"github.com/trick77/loom/internal/config"
 	"github.com/trick77/loom/internal/documents"
 	"github.com/trick77/loom/internal/httpapi"
@@ -290,6 +291,8 @@ func runServer() error {
 		// the weather sidecar: off while either is.
 		deps.Locations = location.NewStore(db)
 		deps.LocationLLM = llmClient
+		deps.Commutes = commute.NewStore(db)
+		deps.CommuteLLM = llmClient
 		// Push carries the schedules' notifications to the users' devices.
 		vapid, err := webpush.DeriveVAPID(cfg.SessionSecret, pushSubject(cfg.PublicURL))
 		if err != nil {
@@ -298,7 +301,7 @@ func runServer() error {
 		deps.Push = webpush.NewSender(vapid)
 		deps.PushStore = webpush.NewStore(db)
 	}
-	handler, memoryWorker, scheduleWorker := httpapi.NewWithWorkers(deps)
+	handler, memoryWorker, scheduleWorker, commuteWorker := httpapi.NewWithWorkers(deps)
 
 	srv := httpx.NewServer(cfg.Addr, handler)
 	srv.BaseContext = func(net.Listener) context.Context { return base }
@@ -311,7 +314,7 @@ func runServer() error {
 
 	ctx, stop := run.Context(context.Background())
 	defer stop()
-	return serve(ctx, srv, ln, bg, cancelBase, memoryWorker.Run, memoryWorker.ResumeQueuedTurns, scheduleWorker.Run, sandboxWatch, reembed, mcpRefresh)
+	return serve(ctx, srv, ln, bg, cancelBase, memoryWorker.Run, memoryWorker.ResumeQueuedTurns, scheduleWorker.Run, commuteWorker.Run, sandboxWatch, reembed, mcpRefresh)
 }
 
 // sandboxProbeInterval is how quickly run_python follows the sidecar going

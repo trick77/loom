@@ -1,0 +1,236 @@
+package commute
+
+import (
+	"math"
+	"slices"
+	"time"
+)
+
+// How slow the traffic is.
+const (
+	Clear = ""
+	Slow  = "slow"
+	Jam   = "jam"
+)
+
+// Start values of 2026-12-23, to be checked against the speeds collected.
+const (
+	// slowShare and jamShare are of a station's free speed; a way that was
+	// slow is clear again only above clearShare, or it would flicker.
+	slowShare  = 0.65
+	jamShare   = 0.40
+	clearShare = 0.75
+	// slowSpeed, jamSpeed and clearSpeed (km/h) hold until a station's free
+	// speed is known.
+	slowSpeed, jamSpeed, clearSpeed = 60, 35, 70
+
+	// freeShare is the percentile of the collected speeds that is the free
+	// speed, minFree how many it takes: some 13 hours at one every 4 minutes.
+	freeShare = 0.85
+	minFree   = 200
+	// freeWithin is how far back they count, so a long roadworks limit
+	// becomes the free speed.
+	freeWithin = 14 * 24 * time.Hour
+
+	// The usual speed is the median around this time on the same weekday,
+	// known once that many of them were seen.
+	usualAround = 15 * time.Minute
+	usualDays   = 4
+	// A way is unusually slow this far below the usual speed, both.
+	unusualShare = 0.70
+	unusualGap   = 15
+
+	// recent is how many of the last measurements make the speed now: one
+	// minute alone is a lorry overtaking.
+	recent       = 3
+	recentWithin = 15 * time.Minute
+)
+
+// Incident is a message on the way as the traffic server gives it.
+type Incident struct {
+	ID    string    `json:"id"`
+	Kind  string    `json:"kind"`
+	From  string    `json:"from"`
+	To    string    `json:"to"`
+	Start time.Time `json:"start"`
+}
+
+// pushed are the kinds of incident worth a push whatever the speed: they come
+// unannounced. Roadworks are announced, and a queue is what the A14 is every
+// morning.
+var pushed = []string{"accident", "closure", "obstruction", "breakdown", "lane", "weather"}
+
+// Station is a counter on the way: the point ahead and its speeds, oldest
+// first.
+type Station struct {
+	Key    string
+	Ahead  string
+	Speeds []Speed
+}
+
+// Stretch is how slow a way is between two of its points.
+type Stretch struct {
+	Level string `json:"level"`
+	// Normal is the usual speed where Usual is set, else the free speed; 0
+	// while neither is known.
+	Speed  int    `json:"speed"`
+	Normal int    `json:"normal"`
+	Usual  bool   `json:"usual"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+}
+
+// Status is the traffic on a way now: its slowest stretch and its gravest
+// incident.
+type Status struct {
+	Stretch
+	Incident *Incident `json:"incident"`
+
+	pushes []Push
+}
+
+// Shown reports whether the start page has a line for it.
+func (s Status) Shown() bool { return s.Level != Clear || s.Disrupted() }
+
+// Disrupted reports whether an unannounced incident is on the way.
+func (s Status) Disrupted() bool { return s.Incident != nil && s.Incident.unannounced() }
+
+func (i Incident) unannounced() bool { return slices.Contains(pushed, i.Kind) }
+
+// PushSlow is the push key of unusually slow traffic without an incident.
+const PushSlow = "slow"
+
+// Push is one thing worth telling, each key once a way.
+type Push struct {
+	Key    string
+	Status Status
+}
+
+// Pushes is what is worth a push, the gravest first: every unannounced
+// incident, whatever stands beside it, or without one the stretch that is
+// clearly slower than this weekday at this time, even where the daily jam
+// elsewhere is slower still.
+func (s Status) Pushes() []Push { return s.pushes }
+
+// Judge reads the traffic on a way. before is each station's level the last
+// time; the levels now are returned for the next.
+func Judge(leg Leg, stations []Station, incidents []Incident, before map[string]string, now time.Time) (Status, map[string]string) {
+	var out Status
+	levels := map[string]string{}
+	worst, worstUnusual := math.Inf(1), math.Inf(1)
+	var unusual *Stretch
+	for _, st := range stations {
+		speed, ok := speedNow(st.Speeds, now)
+		if !ok {
+			continue
+		}
+		free := freeSpeed(st.Speeds, now)
+		level := levelOf(speed, free, before[st.Key])
+		levels[st.Key] = level
+		if level == Clear {
+			continue
+		}
+		share := float64(speed) / float64(max(free, 1))
+		if free == 0 {
+			share = float64(speed) / 100
+		}
+		stretch := Stretch{Level: level, Speed: speed, Normal: free, From: leg.before(st.Ahead), To: leg.pointName(st.Ahead)}
+		usual, ok := usualSpeed(st.Speeds, now)
+		if ok && usual > speed {
+			stretch.Normal, stretch.Usual = usual, true
+		}
+		if share < worst {
+			worst, out.Stretch = share, stretch
+		}
+		if ok && share < worstUnusual && float64(speed) <= unusualShare*float64(usual) && usual-speed >= unusualGap {
+			worstUnusual, unusual = share, &stretch
+		}
+	}
+	// The server lists the gravest first.
+	for i := range incidents {
+		if out.Incident == nil {
+			out.Incident = &incidents[i]
+		}
+		if incidents[i].unannounced() {
+			out.pushes = append(out.pushes, Push{incidents[i].ID, Status{Stretch: out.Stretch, Incident: &incidents[i]}})
+		}
+	}
+	if len(out.pushes) == 0 && unusual != nil {
+		out.pushes = []Push{{PushSlow, Status{Stretch: *unusual}}}
+	}
+	return out, levels
+}
+
+func levelOf(speed, free int, before string) string {
+	jam, slow, clear := float64(jamSpeed), float64(slowSpeed), float64(clearSpeed)
+	if free > 0 {
+		jam, slow, clear = jamShare*float64(free), slowShare*float64(free), clearShare*float64(free)
+	}
+	switch v := float64(speed); {
+	case v < jam:
+		return Jam
+	case v < slow, before != Clear && v < clear:
+		return Slow
+	}
+	return Clear
+}
+
+// speedNow is the median of the last measurements.
+func speedNow(speeds []Speed, now time.Time) (int, bool) {
+	var last []int
+	for _, s := range slices.Backward(speeds) {
+		if len(last) == recent || now.Sub(s.At) > recentWithin {
+			break
+		}
+		last = append(last, s.Speed)
+	}
+	if len(last) == 0 {
+		return 0, false
+	}
+	return percentile(last, 0.5), true
+}
+
+// freeSpeed is how fast the station is driven past without traffic; 0 while
+// too little was collected.
+func freeSpeed(speeds []Speed, now time.Time) int {
+	var all []int
+	for _, s := range speeds {
+		if now.Sub(s.At) <= freeWithin {
+			all = append(all, s.Speed)
+		}
+	}
+	if len(all) < minFree {
+		return 0
+	}
+	return percentile(all, freeShare)
+}
+
+// usualSpeed is the station's speed at this time on this weekday; false until
+// enough such days were seen. Today does not count.
+func usualSpeed(speeds []Speed, now time.Time) (int, bool) {
+	minute := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
+	var all []int
+	days := map[string]bool{}
+	for _, s := range speeds {
+		at := s.At.In(now.Location())
+		day := at.Format(time.DateOnly)
+		if at.Weekday() != now.Weekday() || day == now.Format(time.DateOnly) {
+			continue
+		}
+		if d := minute(at) - minute(now); d < -int(usualAround.Minutes()) || d > int(usualAround.Minutes()) {
+			continue
+		}
+		all = append(all, s.Speed)
+		days[day] = true
+	}
+	if len(days) < usualDays {
+		return 0, false
+	}
+	return percentile(all, 0.5), true
+}
+
+// percentile sorts values and returns the one at share.
+func percentile(values []int, share float64) int {
+	slices.Sort(values)
+	return values[min(int(share*float64(len(values))), len(values)-1)]
+}

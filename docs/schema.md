@@ -2,7 +2,7 @@
 
 # Database schema
 
-31 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
+35 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
 
 ## artifacts
 
@@ -67,6 +67,82 @@ Indexes:
 
 - `idx_chunks_document` (`document_id`, `ordinal`)
 - `idx_chunks_user_document` (`user_id`, `document_id`, `ordinal`)
+
+## commute_legs
+
+Go types:
+
+- `commute.Leg` (internal/commute): Leg is one way of the day: the motorway from one junction to another, on which weekdays and between which times.
+
+| Column | Type | Null | Default | PK |
+| --- | --- | --- | --- | --- |
+| `user_id` | TEXT | no |  | 1 |
+| `leg` | TEXT | no |  | 2 |
+| `road` | TEXT | no |  |  |
+| `from_name` | TEXT | no |  |  |
+| `to_name` | TEXT | no |  |  |
+| `points` | TEXT | no |  |  |
+| `days` | TEXT | no |  |  |
+| `start_time` | TEXT | no |  |  |
+| `end_time` | TEXT | no |  |  |
+
+Foreign keys:
+
+- `user_id` → `commutes` (`user_id`), on delete CASCADE
+
+Checks:
+
+- `CHECK (leg IN ('out', 'back'))`
+
+## commute_trips
+
+Go types:
+
+- `commute.Trip` (internal/commute): Trip is one day's way: what was pushed, and whether its line was clicked away.
+
+| Column | Type | Null | Default | PK |
+| --- | --- | --- | --- | --- |
+| `user_id` | TEXT | no |  | 1 |
+| `day` | TEXT | no |  | 2 |
+| `leg` | TEXT | no |  | 3 |
+| `pushed` | TEXT | no | `'[]'` |  |
+| `hidden` | INTEGER | no | `0` |  |
+
+Foreign keys:
+
+- `user_id` → `users` (`id`), on delete CASCADE
+
+Checks:
+
+- `CHECK (leg IN ('out', 'back'))`
+- `CHECK (hidden IN (0, 1))`
+
+## commutes
+
+Go types:
+
+- `commute.Commute` (internal/commute): Commute is what the memory says of the way to work, and the user's switches.
+
+| Column | Type | Null | Default | PK |
+| --- | --- | --- | --- | --- |
+| `user_id` | TEXT | no |  | 1 |
+| `facts_hash` | TEXT | no |  |  |
+| `fact_id` | TEXT | no | `''` |  |
+| `problem` | TEXT | no | `''` |  |
+| `roads` | TEXT | no | `'[]'` |  |
+| `paused` | INTEGER | no | `0` |  |
+| `push` | INTEGER | no | `1` |  |
+| `resolved_at` | TEXT | no | `datetime('now')` |  |
+
+Foreign keys:
+
+- `user_id` → `users` (`id`), on delete CASCADE
+
+Checks:
+
+- `CHECK (problem IN ('', 'road', 'route'))`
+- `CHECK (paused IN (0, 1))`
+- `CHECK (push IN (0, 1))`
 
 ## documents
 
@@ -261,7 +337,7 @@ Indexes:
 
 Checks:
 
-- `CHECK (kind IN ('schedule_run', 'schedule_disabled', 'idea_due'))`
+- `CHECK (kind IN ('schedule_run', 'schedule_disabled', 'idea_due', 'commute'))`
 
 ## project_memory
 
@@ -609,6 +685,22 @@ Indexes:
 Checks:
 
 - `CHECK (state IN ('proposed', 'running', 'done', 'failed', 'dismissed'))`
+
+## traffic_speeds
+
+Go types:
+
+- `commute.Speed` (internal/commute): Speed is what one station measured in one minute. Station names the counter and the point ahead: a counter has one number for both directions.
+
+| Column | Type | Null | Default | PK |
+| --- | --- | --- | --- | --- |
+| `station` | TEXT | no |  | 1 |
+| `at` | TEXT | no |  | 2 |
+| `speed` | INTEGER | no |  |  |
+
+Indexes:
+
+- `idx_traffic_speeds_at` (`at`)
 
 ## user_directives
 
@@ -1092,6 +1184,15 @@ In `internal/chat`. UpdateThreadInput holds the optional fields for updating a t
 | `ProjectID` | `ProjectIDUpdate` |  |
 | `ChatSlot` | `*string` | ChatSlot, when non-nil, switches the thread's chat slot. Validated by the caller against the configured slots. |
 
+### commute.Point
+
+In `internal/commute`. Point is a junction on a way; its code is the traffic server's.
+
+| Field | Type | Doc |
+| --- | --- | --- |
+| `Code` | `string` |  |
+| `Name` | `string` |  |
+
 ### ideas.Input
 
 In `internal/ideas`. Input is a new idea or proposal. ThreadID and MessageID are optional; a MessageID needs its ThreadID.
@@ -1186,6 +1287,34 @@ erDiagram
         INTEGER ordinal
         TEXT text
         INTEGER token_count
+    }
+    commute_legs {
+        TEXT user_id PK, FK
+        TEXT leg PK
+        TEXT road
+        TEXT from_name
+        TEXT to_name
+        TEXT points
+        TEXT days
+        TEXT start_time
+        TEXT end_time
+    }
+    commute_trips {
+        TEXT user_id PK, FK
+        TEXT day PK
+        TEXT leg PK
+        TEXT pushed
+        INTEGER hidden
+    }
+    commutes {
+        TEXT user_id PK, FK
+        TEXT facts_hash
+        TEXT fact_id
+        TEXT problem
+        TEXT roads
+        INTEGER paused
+        INTEGER push
+        TEXT resolved_at
     }
     documents {
         TEXT id PK
@@ -1410,6 +1539,11 @@ erDiagram
         TEXT created_at
         TEXT decided_at
     }
+    traffic_speeds {
+        TEXT station PK
+        TEXT at PK
+        INTEGER speed
+    }
     user_directives {
         TEXT id PK
         TEXT user_id FK
@@ -1525,6 +1659,9 @@ erDiagram
     artifacts }o--o| threads : "user_id, thread_id"
     artifacts }o--|| users : "user_id"
     chunks }o--|| documents : "user_id, document_id"
+    commute_legs }o--|| commutes : "user_id"
+    commute_trips }o--|| users : "user_id"
+    commutes |o--|| users : "user_id"
     documents }o--o| projects : "user_id, project_id"
     documents }o--o| artifacts : "artifact_id"
     documents }o--|| users : "user_id"

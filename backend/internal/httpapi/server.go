@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/loom/internal/commute"
 	"github.com/trick77/loom/internal/ideas"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/location"
@@ -104,6 +105,11 @@ type Deps struct {
 	// Either nil, or no weather lookup, keeps places off.
 	Locations   *location.Store
 	LocationLLM LocationLLM
+	// Commutes keeps the ways to work and the speeds along them, CommuteLLM
+	// reads a way from the facts. Either nil, or no traffic server, keeps
+	// them off.
+	Commutes   *commute.Store
+	CommuteLLM CommuteLLM
 }
 
 // ScheduleLLM is the model work scheduled tasks need beyond a chat turn;
@@ -171,6 +177,11 @@ type server struct {
 	// locationFailed holds, by user id, the facts hash whose derivation last
 	// failed: the start page still asks where the user lives then.
 	locationFailed sync.Map
+	// commutes and commuteLLM are nil while ways to work are off; commuteNow
+	// is their traffic as CommuteWorker last read it.
+	commutes   *commute.Store
+	commuteLLM CommuteLLM
+	commuteNow commuteStates
 	// push and pushStore are nil while push notifications are off.
 	push      PushSender
 	pushStore *webpush.Store
@@ -403,6 +414,9 @@ func newServer(d Deps) *server {
 	if d.Locations != nil && d.LocationLLM != nil {
 		s.locations, s.locationLLM = d.Locations, d.LocationLLM
 	}
+	if d.Commutes != nil && d.CommuteLLM != nil {
+		s.commutes, s.commuteLLM = d.Commutes, d.CommuteLLM
+	}
 	var scheduleTools turn.ScheduleTools
 	if d.Schedules != nil && d.ScheduleLLM != nil {
 		s.schedules, s.scheduleLLM = d.Schedules, d.ScheduleLLM
@@ -455,13 +469,14 @@ func newServer(d Deps) *server {
 // on one shared server, so the worker's sweep and the request path's refreshes
 // hold the same single-flight guard.
 func NewWithMemoryWorker(d Deps) (http.Handler, *MemoryWorker) {
-	handler, memory, _ := NewWithWorkers(d)
+	handler, memory, _, _ := NewWithWorkers(d)
 	return handler, memory
 }
 
 // NewWithWorkers is NewWithMemoryWorker plus the worker that starts due
-// scheduled runs, on the same server.
-func NewWithWorkers(d Deps) (http.Handler, *MemoryWorker, *ScheduleWorker) {
+// scheduled runs and the one that watches the ways to work, on the same
+// server.
+func NewWithWorkers(d Deps) (http.Handler, *MemoryWorker, *ScheduleWorker, *CommuteWorker) {
 	s := newServer(d)
 
 	mux := http.NewServeMux()
@@ -477,6 +492,9 @@ func NewWithWorkers(d Deps) (http.Handler, *MemoryWorker, *ScheduleWorker) {
 	mux.Handle("POST /api/me/location", s.requireAuth(http.HandlerFunc(s.handleSetLocation)))
 	mux.Handle("POST /api/me/location:locate", s.requireAuth(http.HandlerFunc(s.handleLocate)))
 	mux.Handle("DELETE /api/me/location:locate", s.requireAuth(http.HandlerFunc(s.handleDropLocated)))
+	mux.Handle("GET /api/me/commute", s.requireAuth(http.HandlerFunc(s.handleGetCommute)))
+	mux.Handle("PATCH /api/me/commute", s.requireAuth(http.HandlerFunc(s.handleUpdateCommute)))
+	mux.Handle("POST /api/me/commute:hide", s.requireAuth(http.HandlerFunc(s.handleHideCommute)))
 	mux.Handle("GET /api/today", s.requireAuth(http.HandlerFunc(s.handleToday)))
 	mux.Handle("GET /api/me/directives", s.requireAuth(http.HandlerFunc(s.handleGetUserDirectives)))
 	mux.Handle("GET /api/me/apple-music", s.requireAuth(http.HandlerFunc(s.handleAppleMusicStatus)))
@@ -586,7 +604,7 @@ func NewWithWorkers(d Deps) (http.Handler, *MemoryWorker, *ScheduleWorker) {
 		mux.Handle("/", d.Static)
 	}
 
-	return middleware(mux), &MemoryWorker{s: s}, &ScheduleWorker{s: s}
+	return middleware(mux), &MemoryWorker{s: s}, &ScheduleWorker{s: s}, &CommuteWorker{s: s}
 }
 
 type activeStreamRegistry struct {
