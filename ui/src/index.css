@@ -1849,6 +1849,132 @@ a.ui-activity-tool-url:hover {
   font-weight: 500;
 }
 
+/* On a phone an answer's own code and tables run to the screen's edges, over
+   the transcript's px-4; one in a list stays indented with it. A wide table
+   scrolls by itself: it used to make the whole conversation slide sideways. */
+@media (width < 48rem) {
+  .ui-transcript .ui-markdown > :is(.ui-codeblock, table) {
+    margin-inline: -1rem;
+  }
+
+  .ui-transcript .ui-markdown > .ui-codeblock > pre {
+    border-inline-width: 0;
+    border-radius: 0;
+  }
+
+  .ui-transcript .ui-markdown > table {
+    display: block;
+    width: auto;
+    overflow-x: auto;
+    padding-inline: 1rem;
+  }
+}
+
+/* A schedule's runs and what it remembers, in a narrow column. Asked of the
+   column, not the window: the sidebar takes its share of that. */
+@container (width < 35rem) {
+  /* A run: when and how long, below it what came of it and the way there. */
+  .ui-runs,
+  .ui-runs tbody {
+    display: block;
+  }
+
+  .ui-runs thead,
+  .ui-runs .ui-run-tokens {
+    display: none;
+  }
+
+  .ui-runs tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 12px;
+    border-bottom: 1px solid #2a2a28;
+    padding-block: 12px;
+  }
+
+  .ui-runs td {
+    border: 0;
+    padding: 0;
+  }
+
+  .ui-runs .ui-run-result,
+  .ui-runs .ui-run-result > span {
+    display: contents;
+  }
+
+  .ui-runs .ui-run-duration {
+    grid-area: 1 / 2;
+  }
+
+  .ui-runs .ui-run-status {
+    grid-area: 2 / 1;
+    justify-self: start;
+  }
+
+  .ui-runs .ui-run-open {
+    grid-area: 2 / 2;
+  }
+
+  .ui-runs .ui-run-error {
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  /* A source or search: itself in full, below it what is known about it. */
+  .ui-memory-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 12px;
+    padding-block: 12px;
+  }
+
+  .ui-memory-row .ui-memory-item {
+    flex-wrap: wrap;
+  }
+
+  .ui-memory-row .ui-memory-name {
+    flex: 1 0 calc(100% - 22px);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .ui-memory-row .ui-memory-facts {
+    grid-area: 2 / 1 / auto / -1;
+    white-space: normal;
+  }
+
+  .ui-memory-row > button {
+    grid-area: 1 / 2;
+  }
+
+  .ui-memory-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 12px;
+  }
+
+  .ui-memory-head > div {
+    display: contents;
+  }
+
+  .ui-memory-head p {
+    grid-area: 2 / 1 / auto / -1;
+    margin: 0;
+  }
+}
+
+/* iOS zooms the page into a focused field whose text is under 16px, whatever
+   size its form gives it. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 16px) !important;
+  }
+}
+
 /* A weather card's time until the carousel turns on by itself. */
 @keyframes card-progress {
   from {

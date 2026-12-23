@@ -131,12 +131,13 @@ export function ScheduleDetailPage({
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
-      <div className="relative mx-auto w-full max-w-[802px] px-4 pb-16 pt-8 md:px-6">
+      <div className="relative mx-auto w-full max-w-[802px] px-4 pb-16 pt-3 md:px-6 md:pt-8">
         <SidebarOpenButton variant="floating" onClick={onOpenSidebar} />
+        {/* Beside the sidebar's button on a phone, not under it. */}
         <button
           type="button"
           onClick={onBack}
-          className="ui-meta-text flex items-center gap-1.5 text-[#8f8b82] hover:text-white"
+          className="ui-meta-text flex max-md:ml-8 max-md:h-7 items-center gap-1.5 text-[#8f8b82] hover:text-white"
         >
           {t("schedules.title")} <Icon name="chevronRight" size="12px" />
         </button>
@@ -237,50 +238,54 @@ export function ScheduleDetailPage({
               {t("schedules.detail.noRuns")}
             </div>
           ) : (
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full border-collapse text-[14px]">
+            <div className="@container mt-2">
+              <table className="ui-runs w-full border-collapse text-[14px]">
                 <thead>
                   <tr className="text-left text-[12px] text-[#8f8b82]">
-                    <th className="border-b border-[#343432] px-2 py-1.5 font-normal">
+                    <th className="border-b border-[#343432] py-1.5 pr-2 font-normal">
                       {t("schedules.detail.colWhen")}
                     </th>
                     <th className="border-b border-[#343432] px-2 py-1.5 font-normal">
                       {t("schedules.detail.colResult")}
                     </th>
-                    <th className="border-b border-[#343432] px-2 py-1.5 font-normal">
+                    <th className="border-b border-[#343432] px-2 py-1.5 text-right font-normal">
                       {t("schedules.detail.colTokens")}
                     </th>
-                    <th className="border-b border-[#343432] px-2 py-1.5 font-normal">
+                    <th className="border-b border-[#343432] py-1.5 pl-4 pr-2 text-right font-normal">
                       {t("schedules.detail.colDuration")}
                     </th>
-                    <th className="border-b border-[#343432] px-2 py-1.5" />
+                    <th className="border-b border-[#343432] py-1.5 pl-5" />
                   </tr>
                 </thead>
                 <tbody>
                   {runs.map((run) => (
                     <tr key={run.id} className="text-[#d8d5cc]">
-                      <td className="whitespace-nowrap border-b border-[#2a2a28] px-2 py-2.5">
+                      <td className="whitespace-nowrap border-b border-[#2a2a28] py-2.5 pr-2">
                         {formatRunDate(
                           run.startedAt,
                           i18n.language,
                           schedule.timezone,
                         )}
                       </td>
-                      <td className="border-b border-[#2a2a28] px-2 py-2.5">
+                      <td className="ui-run-result border-b border-[#2a2a28] px-2 py-2.5">
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <StatusPill status={run.status} />
-                          <span className="text-[13px] text-[#908e85]">
-                            {run.error}
+                          <span className="ui-run-status inline-flex">
+                            <StatusPill status={run.status} />
                           </span>
+                          {run.error !== "" && (
+                            <span className="ui-run-error text-[13px] text-[#908e85]">
+                              {run.error}
+                            </span>
+                          )}
                         </span>
                       </td>
-                      <td className="border-b border-[#2a2a28] px-2 py-2.5 tabular-nums text-[#a8a59c]">
+                      <td className="ui-run-tokens whitespace-nowrap border-b border-[#2a2a28] px-2 py-2.5 text-right tabular-nums text-[#a8a59c]">
                         {formatTokens(run.tokens)}
                       </td>
-                      <td className="border-b border-[#2a2a28] px-2 py-2.5 tabular-nums text-[#a8a59c]">
+                      <td className="ui-run-duration whitespace-nowrap border-b border-[#2a2a28] py-2.5 pl-4 pr-2 text-right tabular-nums text-[#a8a59c]">
                         {formatDuration(run.durationMs)}
                       </td>
-                      <td className="whitespace-nowrap border-b border-[#2a2a28] px-2 py-2.5">
+                      <td className="ui-run-open whitespace-nowrap border-b border-[#2a2a28] py-2.5 pl-5 text-right">
                         {run.threadId !== null && (
                           <button
                             type="button"
@@ -298,7 +303,7 @@ export function ScheduleDetailPage({
             </div>
           )
         ) : (
-          <div>
+          <div className="@container">
             {memoryCount === 0 && (
               <div className="py-8 text-center text-[14px] text-muted">
                 {t("schedules.memory.empty")}
@@ -315,8 +320,8 @@ export function ScheduleDetailPage({
                     key={s.url}
                     onForget={() => forget("sources", s.url)}
                   >
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                      <span className="truncate font-mono text-[13px] text-[#d8d5cc]">
+                    <span className="ui-memory-item flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <span className="ui-memory-name truncate font-mono text-[13px] text-[#d8d5cc]">
                         {s.url}
                       </span>
                       {i === 0 && s.finds > 0 ? (
@@ -336,7 +341,7 @@ export function ScheduleDetailPage({
                         </Chip>
                       )}
                     </span>
-                    <span className="whitespace-nowrap text-[13px] text-[#8a887f]">
+                    <span className="ui-memory-facts whitespace-nowrap text-[13px] text-[#8a887f]">
                       {[
                         i === 0 && s.finds > 0
                           ? t("schedules.memory.finds", { count: s.finds })
@@ -370,13 +375,13 @@ export function ScheduleDetailPage({
                     key={q.query}
                     onForget={() => forget("queries", q.query)}
                   >
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="ui-memory-item flex min-w-0 flex-1 items-center gap-2">
                       <Icon
                         name="search"
                         size="14px"
                         className="shrink-0 text-[#8f8b82]"
                       />
-                      <span className="truncate font-mono text-[13px] text-[#d8d5cc]">
+                      <span className="ui-memory-name truncate font-mono text-[13px] text-[#d8d5cc]">
                         {q.query}
                       </span>
                       {q.finds > 0 ? (
@@ -391,7 +396,7 @@ export function ScheduleDetailPage({
                         </Chip>
                       )}
                     </span>
-                    <span className="whitespace-nowrap text-[13px] text-[#8a887f]">
+                    <span className="ui-memory-facts whitespace-nowrap text-[13px] text-[#8a887f]">
                       {t("schedules.memory.runs", { count: q.runs })} ·{" "}
                       {t("schedules.memory.lastUsed", {
                         date: formatDay(q.lastUsedAt, i18n.language),
@@ -449,7 +454,7 @@ function MemorySection({
   const { t } = useTranslation();
   return (
     <section className="mt-6">
-      <div className="flex items-end justify-between gap-3">
+      <div className="ui-memory-head flex items-end justify-between gap-3">
         <div>
           <h3 className="font-serif text-[18px] font-medium leading-6 text-[#f4f0e8]">
             {title}
@@ -464,9 +469,7 @@ function MemorySection({
           {t("schedules.memory.forgetAll")}
         </button>
       </div>
-      <div className="mt-2.5 rounded-[10px] border border-[#343432] bg-[#181817]">
-        {children}
-      </div>
+      <div className="mt-2.5 border-t border-[#343432]">{children}</div>
     </section>
   );
 }
@@ -480,7 +483,7 @@ function MemoryRow({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center gap-3 border-t border-[#2a2a28] px-3.5 py-2.5 text-[14px] first:border-t-0">
+    <div className="ui-memory-row flex items-center gap-3 border-t border-[#2a2a28] py-2.5 text-[14px] first:border-t-0">
       {children}
       <button
         type="button"
