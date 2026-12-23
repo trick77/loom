@@ -89,6 +89,7 @@ describe("tool call descriptions and labels", () => {
     expect(toolSourceLabel("peeq__search")).toBe("peeq");
     expect(toolSourceLabel("search__web")).toBe("Web search");
     expect(toolSourceLabel("docgen__create_pdf_file")).toBe("File generator");
+    expect(toolSourceLabel("transit__connections")).toBe("Swiss transit");
     expect(toolSourceLabel("user_facts")).toBe("Memory");
     expect(toolSourceLabel("something_new")).toBe("loom");
   });

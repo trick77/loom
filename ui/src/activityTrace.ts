@@ -613,6 +613,7 @@ const KNOWN_TOOL_SOURCES: Record<string, string> = {
   obscura: "sources.browser",
   imagegen: "sources.imageGenerator",
   shop: "sources.shop",
+  transit: "sources.transit",
   [DOCUMENT_SERVER]: "sources.files",
   run_python: "sources.python",
   conversation_search: "sources.conversations",

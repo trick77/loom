@@ -192,6 +192,7 @@ export const de = {
       ideas: "Ideen",
       files: "Dateigenerator",
       shop: "Shop",
+      transit: "ÖV Schweiz",
       loom: "loom",
     },
   },

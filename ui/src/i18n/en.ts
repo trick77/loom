@@ -190,6 +190,7 @@ export const en = {
       ideas: "Ideas",
       files: "File generator",
       shop: "Shop",
+      transit: "Swiss transit",
       loom: "loom",
     },
   },
