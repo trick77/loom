@@ -146,7 +146,7 @@ export function FollowUpRow({
           ) : dueOn !== null && dueAhead === null ? (
             // The due date passed: no follow-up can lie before it (the
             // server refuses one after it). Dropping the date frees the row.
-            <span className="text-[#807d74]">{t("ideas.duePassed")}</span>
+            <span className="text-muted">{t("ideas.duePassed")}</span>
           ) : (
             <button
               type="button"

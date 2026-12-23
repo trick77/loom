@@ -372,7 +372,7 @@ export function NotificationBell({
                   <div className="mt-2.5 text-[#d8d5cc]">
                     {t("notifications.empty")}
                   </div>
-                  <div className="mt-0.5 text-[13px] text-[#807d74]">
+                  <div className="mt-0.5 text-[13px] text-muted">
                     {t("notifications.emptyHint")}
                   </div>
                 </div>
@@ -397,7 +397,7 @@ export function NotificationBell({
                 <Icon name="clock" size="13px" />
                 {t("notifications.manage")}
               </button>
-              <span className="text-[#7f7c74]">{t("notifications.kept")}</span>
+              <span className="text-muted">{t("notifications.kept")}</span>
             </div>
           </div>,
           document.body,
@@ -558,7 +558,7 @@ function NotificationItem({
     >
       <div className={`min-w-0 flex-1 ${unread ? "" : "opacity-80"}`}>
         <NotificationText notification={notification} />
-        <div className="ml-[42px] mt-1 text-[12px] text-[#7f7c74]">
+        <div className="ml-[42px] mt-1 text-[12px] text-muted">
           {formatTimeAgo(notification.createdAt)}
         </div>
       </div>

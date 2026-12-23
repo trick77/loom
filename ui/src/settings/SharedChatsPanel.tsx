@@ -59,9 +59,7 @@ export function SharedChatsPanel() {
       {error !== null && <p className="mt-4 text-sm text-[#d98278]">{error}</p>}
 
       {shares !== null && shares.length === 0 && (
-        <p className="mt-6 text-sm text-[#807d74]">
-          {t("settings.noSharedChats")}
-        </p>
+        <p className="mt-6 text-sm text-muted">{t("settings.noSharedChats")}</p>
       )}
 
       <div className="mt-4 divide-y divide-[#343432] border-y border-[#343432]">
@@ -71,7 +69,7 @@ export function SharedChatsPanel() {
               <div className="truncate text-sm text-[#f3f0e8]">
                 {item.title || t("settings.untitled")}
               </div>
-              <div className="mt-0.5 flex items-center gap-2 text-xs text-[#807d74]">
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
                 <span>
                   {t("settings.snapshot", {
                     date: formatDate(item.snapshotAt),

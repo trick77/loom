@@ -386,7 +386,7 @@ export function ProjectKnowledgePanel({
             className={`flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-2.5 text-[13px] transition-colors ${
               dragging
                 ? "border-accent bg-[#2a2a28] text-[#c7c5bd]"
-                : "border-[#3f3f3c] text-[#807d74] hover:bg-[#2a2a28] hover:text-[#c7c5bd]"
+                : "border-[#3f3f3c] text-muted hover:bg-[#2a2a28] hover:text-[#c7c5bd]"
             }`}
           >
             <Icon name="upload" size="18px" />

@@ -19,7 +19,7 @@ import { useIdeaDraft } from "./useIdeaDraft";
 
 // 16px on touch: iOS zooms the page into a smaller input.
 export const ideaInputClass =
-  "w-full rounded-[10px] border border-[#3f3f3d] bg-[#262624] px-2.5 py-2 text-base text-ink outline-none placeholder:text-[#807d74] focus:border-[#69665f] md:text-[15px]";
+  "w-full rounded-[10px] border border-[#3f3f3d] bg-[#262624] px-2.5 py-2 text-base text-ink outline-none placeholder:text-muted focus:border-[#69665f] md:text-[15px]";
 
 /** A hover device gets the reason focused; a touch one keeps its keyboard down. */
 export function canHover(): boolean {
@@ -147,7 +147,7 @@ export function IdeaEditDialog({
         <label className="mt-4 block">
           <span className="mb-1.5 flex justify-between text-[12px] text-[#a8a59c]">
             {t("ideas.form.reason")}
-            <span className="text-[#807d74]">{t("ideas.form.required")}</span>
+            <span className="text-muted">{t("ideas.form.required")}</span>
           </span>
           <textarea
             autoFocus={canHover()}
@@ -182,7 +182,7 @@ export function IdeaEditDialog({
         <label className="mt-3 block">
           <span className="mb-1.5 flex justify-between text-[12px] text-[#a8a59c]">
             {t("ideas.form.excerpt")}
-            <span className="text-[#807d74]">{t("ideas.form.optional")}</span>
+            <span className="text-muted">{t("ideas.form.optional")}</span>
           </span>
           <textarea
             className={`${ideaInputClass} resize-none font-serif font-[360] leading-[22px]`}

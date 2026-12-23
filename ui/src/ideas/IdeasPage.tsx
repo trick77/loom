@@ -241,7 +241,7 @@ export function IdeasPage({
           <div className="py-[72px] text-center">
             <Icon name="bulb" size="34px" className="text-[#5f5d57]" />
             <div className="mt-3 text-[#d8d5cc]">{t("ideas.empty")}</div>
-            <div className="mx-auto mt-1 max-w-[420px] text-[14px] text-[#807d74]">
+            <div className="mx-auto mt-1 max-w-[420px] text-[14px] text-muted">
               {t("ideas.emptyHint")}
             </div>
           </div>
@@ -271,7 +271,7 @@ export function IdeasPage({
               ))}
             </div>
             {empty && (
-              <div className="py-10 text-center text-[14px] text-[#807d74]">
+              <div className="py-10 text-center text-[14px] text-muted">
                 {t(tab === "open" ? "ideas.empty" : "ideas.emptyDone")}
               </div>
             )}
@@ -392,7 +392,7 @@ function IdeaRow({
         <span
           className={`mt-1 block whitespace-pre-wrap font-serif font-[360] ${open ? "text-[16px] leading-6 text-ink-soft" : "line-clamp-2 text-[15px] leading-[22px] text-ink-dim"}`}
         >
-          <span className="mr-1.5 font-sans text-[12px] font-normal tracking-[0.01em] text-[#807d74]">
+          <span className="mr-1.5 font-sans text-[12px] font-normal tracking-[0.01em] text-muted">
             {t("ideas.why")}
           </span>
           {idea.reason}
@@ -436,7 +436,7 @@ function IdeaRow({
         <div className="prompt-panel-in px-3 pb-3.5">
           {idea.question !== "" && (
             <>
-              <div className="mb-1.5 mt-3.5 text-[12px] text-[#807d74]">
+              <div className="mb-1.5 mt-3.5 text-[12px] text-muted">
                 {t("ideas.question")}
               </div>
               <p className="whitespace-pre-wrap text-[15px] leading-[22px] text-ink-dim">
@@ -446,7 +446,7 @@ function IdeaRow({
           )}
           {idea.excerpt !== "" && (
             <>
-              <div className="mb-1.5 mt-3.5 text-[12px] text-[#807d74]">
+              <div className="mb-1.5 mt-3.5 text-[12px] text-muted">
                 {t("ideas.passage")}
               </div>
               <blockquote className="whitespace-pre-wrap border-l-2 border-border-strong py-0.5 pl-3.5 font-serif text-[15px] font-[360] leading-[23px] text-[#a8a59c]">

@@ -96,7 +96,7 @@ export function CommutePanel() {
                   )}
                   , {t("commute.time", { start: leg.start, end: leg.end })}
                 </div>
-                <div className="text-xs leading-5 text-[#807d74]">
+                <div className="text-xs leading-5 text-muted">
                   {leg.points.map((point) => point.name).join(", ")}
                 </div>
               </li>
@@ -115,7 +115,7 @@ export function CommutePanel() {
             <div className="flex items-center justify-between gap-4">
               <span>
                 {t("commute.push")}
-                <span className="block text-xs leading-5 text-[#807d74]">
+                <span className="block text-xs leading-5 text-muted">
                   {t("commute.pushHint")}
                 </span>
               </span>
@@ -134,9 +134,7 @@ export function CommutePanel() {
           )}
         </>
       )}
-      <p className="mt-4 text-xs leading-5 text-[#807d74]">
-        {t("commute.credit")}
-      </p>
+      <p className="mt-4 text-xs leading-5 text-muted">{t("commute.credit")}</p>
     </section>
   );
 }

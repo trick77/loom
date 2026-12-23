@@ -97,7 +97,7 @@ export function SettingsModal({
         onClick={(event) => event.stopPropagation()}
       >
         <nav className="w-[220px] shrink-0 border-r border-[#343432] bg-[#21211f] p-3">
-          <div className="px-2 pb-2 pt-1 text-xs font-medium uppercase tracking-wide text-[#807d74]">
+          <div className="px-2 pb-2 pt-1 text-xs font-medium uppercase tracking-wide text-muted">
             {t("settings.title")}
           </div>
           {sections.map((entry) => (

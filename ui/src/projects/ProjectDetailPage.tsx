@@ -252,7 +252,7 @@ export function ProjectDetailPage({
             )}
             <ul className="mt-6">
               {threads.length === 0 ? (
-                <li className="py-10 text-center text-[#807d74]">
+                <li className="py-10 text-center text-muted">
                   {t("projects.detail.noThreads")}
                 </li>
               ) : (

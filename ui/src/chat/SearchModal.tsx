@@ -115,7 +115,7 @@ export function SearchModal({
           {t("search.searchChats")}
         </h2>
         <div className="flex h-[52px] shrink-0 items-center gap-3 px-4">
-          <Icon name="search" size="18px" className="shrink-0 text-[#807d74]" />
+          <Icon name="search" size="18px" className="shrink-0 text-muted" />
           <input
             ref={inputRef}
             type="text"
@@ -123,7 +123,7 @@ export function SearchModal({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("search.placeholder")}
             aria-label={t("search.searchChats")}
-            className="ui-composer-text min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-[#807d74]"
+            className="ui-composer-text min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
           />
           <button
             type="button"
@@ -148,7 +148,7 @@ export function SearchModal({
               </div>
             )}
             {results.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[14px] text-[#807d74]">
+              <div className="px-3 py-6 text-center text-[14px] text-muted">
                 {hasQuery ? t("search.noMatch") : t("search.empty")}
               </div>
             ) : (

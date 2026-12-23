@@ -162,7 +162,7 @@ type PreviewState =
   | { kind: "error"; code: "too_often" | "not_understood" | "failed" };
 
 const inputClass =
-  "w-full rounded-xl border border-[#3f3f3d] bg-[#343433] px-3 py-2 text-[14px] text-ink outline-none placeholder:text-[#807d74] focus:border-[#69665f]";
+  "w-full rounded-xl border border-[#3f3f3d] bg-[#343433] px-3 py-2 text-[14px] text-ink outline-none placeholder:text-muted focus:border-[#69665f]";
 
 // ScheduleEditDialog creates a schedule (schedule null) or edits one. The
 // interval is read as the user types; Save keeps exactly the slot shown.
@@ -337,7 +337,7 @@ export function ScheduleEditDialog({
           <label className="block">
             <span className="mb-1.5 block text-[13px] text-[#d5d2c9]">
               {t("schedules.form.name")}{" "}
-              <span className="text-[#807d74]">
+              <span className="text-muted">
                 · {t("schedules.form.optional")}
               </span>
             </span>
@@ -347,7 +347,7 @@ export function ScheduleEditDialog({
               maxLength={120}
               onChange={(event) => setName(event.target.value)}
             />
-            <span className="mt-1.5 block text-[12px] text-[#807d74]">
+            <span className="mt-1.5 block text-[12px] text-muted">
               {t("schedules.form.nameHint")}
             </span>
           </label>
@@ -362,7 +362,7 @@ export function ScheduleEditDialog({
               placeholder={t("schedules.form.promptPlaceholder")}
               onChange={(event) => setPrompt(event.target.value)}
             />
-            <span className="mt-1.5 flex justify-between gap-3 text-[12px] text-[#807d74]">
+            <span className="mt-1.5 flex justify-between gap-3 text-[12px] text-muted">
               <span>{t("schedules.form.promptHint")}</span>
               <span
                 className={`shrink-0 tabular-nums ${promptTooLong ? "text-[#ec8f8b]" : ""}`}
@@ -457,7 +457,7 @@ export function ScheduleEditDialog({
                 </button>
               </div>
             )}
-            <div className="mt-1.5 text-[12px] text-[#807d74]">
+            <div className="mt-1.5 text-[12px] text-muted">
               {t("schedules.form.whenHint")}
             </div>
           </div>
