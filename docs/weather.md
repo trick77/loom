@@ -128,7 +128,8 @@ The sun is `internal/sun`. `day` is `today`, `tomorrow` or `week` (the next 7 da
   stays worse), sun notwithstanding, and among cold ones the warmest leads. A week day reads it off its high
   (sunny: sun 3/4 of daylight; the warmest cold day leads), today and tomorrow too: judged by their windows' stricter feels-like they would
   sink below a later day as warm.
-- A week day is dry under 0.5 mm and 40 %, wet from 3 mm (or 70 % with 1 mm), showers between; ranked: a day
+- A week day is dry under 0.5 mm and 40 %, wet from 3 mm (or 70 % with 1 mm), showers between; ranked: the
+  good ones first (below; else the chart would mark a day as best that the answer advises against), then a day
   without time for the activity (polar night, too short, today already over) last, then strong wind, then cold,
   then drier, calmer, sunnier, milder (the high stands in for feels-like). Today and tomorrow take their time left,
   rain and wind from their own windows, so the week never contradicts the day there. Times are planned for today and
