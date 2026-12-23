@@ -9,7 +9,7 @@ require (
 	github.com/trick77/ship/kit v0.26.0
 	github.com/trick77/ship/kit/auth v0.4.7
 	github.com/trick77/toolkit v0.19.0
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark-highlighting/v2 v2.0.0-20230729083705-37449abec8cc
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
@@ -28,6 +28,6 @@ require (
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 )
