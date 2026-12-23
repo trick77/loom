@@ -56,6 +56,11 @@ services:
       # Product search sidecar, published on a localhost port.
       BACKEND_SHOP_URL: "${BACKEND_SHOP_URL:-http://localhost:8110}"
       BACKEND_SHOP_TOKEN: dev-shop-token-please-change-0123456789ab
+      # Public transport sidecar, published on a localhost port. Its provider
+      # key, BACKEND_TRANSIT_OJP_KEY in .env, is the sidecar's alone.
+      BACKEND_TRANSIT_URL: "${BACKEND_TRANSIT_URL:-http://localhost:8120}"
+      BACKEND_TRANSIT_TOKEN: dev-transit-token-please-change-01234567
+      BACKEND_TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:+set}"
       # The Tavily key is the sidecar's alone: over what env_file loads, loom
       # sees only whether one is set (it warns when the sidecar is not configured).
       BACKEND_TAVILY_API_KEY: "${BACKEND_TAVILY_API_KEY:+set}"
@@ -110,6 +115,8 @@ services:
       weather:
         condition: service_healthy
       shop:
+        condition: service_healthy
+      transit:
         condition: service_healthy
       imagegen:
         # Opt-in profile, so not required; discovered at boot once healthy.
@@ -279,6 +286,29 @@ services:
       - "127.0.0.1:8110:8110"
     healthcheck:
       test: ["CMD", "/loom-shop", "healthcheck"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 5s
+      retries: 3
+
+  transit:
+    # Public transport sidecar, built from source, published on a localhost port.
+    <<: *sidecar-image
+    command: ["/loom-transit", "serve"]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Same value as loom's BACKEND_TRANSIT_TOKEN above.
+      TRANSIT_TOKEN: dev-transit-token-please-change-01234567
+      TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:-}"
+    ports:
+      - "127.0.0.1:8120:8120"
+    healthcheck:
+      test: ["CMD", "/loom-transit", "healthcheck"]
       interval: 60s
       timeout: 5s
       start_period: 30s

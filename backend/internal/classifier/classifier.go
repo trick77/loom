@@ -36,6 +36,7 @@ const (
 	Brainstorming      Category = "brainstorming"
 	Planning           Category = "planning"
 	Weather            Category = "weather"
+	Transit            Category = "transit"
 	Translation        Category = "translation"
 	Health             Category = "health"
 	Training           Category = "training"
@@ -133,6 +134,10 @@ var catalog = []struct {
 	{Weather, entry{
 		gloss: "weather forecasts, air quality, pollen levels, and when the weather suits going out for a run or a ride",
 		block: "Keep it very short — give only the forecast, air or pollen reading, or say so if the data isn't available. When the user asks without naming a place and their location is known, use it. For when to go out for a run or a ride, when the outdoor_windows tool is offered, give only the windows it returns.",
+	}},
+	{Transit, entry{
+		gloss: "public transport: train, tram, bus or boat connections, departures, delays, platforms and disruptions, or when to leave to be somewhere by public transport",
+		block: "Keep it short. When public transport tools are available, look the connection up instead of answering from memory; never invent a time, line or platform. Lead with the connection that fits best: departure, arrival, platform and transfers, then at most a few alternatives in a compact table. Always name delays, platform changes, cancellations and every disruption notice that applies to a connection you show, with what it means for the trip. When the user names no starting point and their location is known, start from there and say so.",
 	}},
 	{Translation, entry{
 		gloss: "translating text between languages",

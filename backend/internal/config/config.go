@@ -134,6 +134,11 @@ type Config struct {
 	// its SHOP_TOKEN; without one product search is off.
 	ShopURL   string
 	ShopToken string
+	// TransitURL is the loom-transit sidecar (docs/transit.md); empty keeps
+	// public transport off unless an mcp.json server named transit serves it.
+	// TransitToken is its TRANSIT_TOKEN; without one public transport is off.
+	TransitURL   string
+	TransitToken string
 	// DocgenURL is the loom-docgen sidecar (docs/docgen.md); empty keeps the
 	// document tools off unless an mcp.json server named docgen serves them.
 	// DocgenToken is its DOCGEN_TOKEN (sidecar.TokenProblem), required with
@@ -318,6 +323,8 @@ func Load() (Config, error) {
 		WeatherToken:            r.String("BACKEND_WEATHER_TOKEN", ""),
 		ShopURL:                 optional(r, "BACKEND_SHOP_URL", ""),
 		ShopToken:               r.String("BACKEND_SHOP_TOKEN", ""),
+		TransitURL:              optional(r, "BACKEND_TRANSIT_URL", ""),
+		TransitToken:            r.String("BACKEND_TRANSIT_TOKEN", ""),
 		DocgenURL:               optional(r, "BACKEND_DOCGEN_URL", ""),
 		DocgenToken:             r.String("BACKEND_DOCGEN_TOKEN", ""),
 		ObscuraMCPURL:           r.String("BACKEND_OBSCURA_MCP_URL", ""),
@@ -404,6 +411,9 @@ func Load() (Config, error) {
 		r.Fail("%s", msg)
 	}
 	if msg := shopProblem(cfg); msg != "" {
+		r.Fail("%s", msg)
+	}
+	if msg := transitProblem(cfg); msg != "" {
 		r.Fail("%s", msg)
 	}
 	if msg := docgenProblem(cfg); msg != "" {
@@ -632,6 +642,20 @@ func shopProblem(cfg Config) string {
 // both set.
 func (c Config) ShopOn() bool {
 	return strings.TrimSpace(c.ShopURL) != "" && c.ShopToken != ""
+}
+
+// transitProblem says what is wrong with a configured transit sidecar. Public
+// transport is optional like the weather: without a token it is off
+// (TransitOn).
+func transitProblem(cfg Config) string {
+	return sidecarProblem("BACKEND_TRANSIT_URL", cfg.TransitURL, "BACKEND_TRANSIT_TOKEN", cfg.TransitToken,
+		"public transport runs in the loom-transit sidecar, which shares it and refuses every call without it; leave it empty to keep public transport off", "docs/transit.md", true)
+}
+
+// TransitOn reports whether the transit sidecar is configured: a URL and a
+// token both set.
+func (c Config) TransitOn() bool {
+	return strings.TrimSpace(c.TransitURL) != "" && c.TransitToken != ""
 }
 
 // docgenProblem says what is wrong with a configured docgen sidecar.

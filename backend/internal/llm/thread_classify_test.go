@@ -82,6 +82,9 @@ func TestClassifyThread_eval(t *testing.T) {
 		{msg: "how was my ride on Sunday?", want: []classifier.Category{classifier.Training}},
 		{msg: "wie viele Kilometer bin ich diesen Monat gefahren?", want: []classifier.Category{classifier.Training}},
 		{msg: "où bien manger une fondue à Fribourg?", want: []classifier.Category{classifier.LocalInfo}},
+		{msg: "Wann fährt der nächste Zug von Baden nach Bern?", want: []classifier.Category{classifier.Transit}},
+		{msg: "Ich muss um 9 in Lausanne sein, wann muss ich los?", want: []classifier.Category{classifier.Transit}},
+		{msg: "y a-t-il des perturbations entre Genève et Lausanne?", want: []classifier.Category{classifier.Transit}},
 		{msg: "Lohnt sich ein ETF-Sparplan bei den aktuellen Zinsen?", want: []classifier.Category{classifier.FinanceInvesting}},
 	}
 

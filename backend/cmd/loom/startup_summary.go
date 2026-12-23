@@ -27,6 +27,10 @@ type startupRuntime struct {
 	// server answered, with or without the tool (SHOP_UPSTREAM_URL=off).
 	ShopToolUp   bool
 	ShopServerUp bool
+	// TransitToolUp: discovery found the connections tool. TransitServerUp:
+	// its server answered, with or without the tool (no provider key).
+	TransitToolUp   bool
+	TransitServerUp bool
 }
 
 type startupCapability struct {
@@ -63,6 +67,7 @@ func startupCapabilities(cfg config.Config, mcpConfig mcp.Config, runtime startu
 		searchCapability(mcpConfig, runtime),
 		weatherCapability(cfg, mcpConfig, runtime),
 		shopCapability(cfg, mcpConfig, runtime),
+		transitCapability(cfg, mcpConfig, runtime),
 		imageGenCapability(mcpConfig, runtime),
 		sandboxCapability(cfg),
 		responseLoggingCapability(cfg),
@@ -213,6 +218,11 @@ func weatherCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupR
 func shopCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupRuntime) startupCapability {
 	return sidecarCapability(optionalSidecar{name: "product search", server: mcp.ShopServer, tool: mcp.ShopSearchTool,
 		sidecar: "loom-shop", env: "SHOP", url: cfg.ShopURL, toolUp: runtime.ShopToolUp, serverUp: runtime.ShopServerUp}, mcpConfig)
+}
+
+func transitCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupRuntime) startupCapability {
+	return sidecarCapability(optionalSidecar{name: "public transport", server: mcp.TransitServer, tool: mcp.TransitConnectionsTool,
+		sidecar: "loom-transit", env: "TRANSIT", url: cfg.TransitURL, toolUp: runtime.TransitToolUp, serverUp: runtime.TransitServerUp}, mcpConfig)
 }
 
 // imageGenCapability says who serves the image tool: the loom-imagegen

@@ -42,6 +42,12 @@ services:
       # Product search sidecar (docs/shop.md), always started; on once
       # BACKEND_SHOP_TOKEN is set (it comes in through env_file).
       BACKEND_SHOP_URL: "${BACKEND_SHOP_URL:-http://shop:8110}"
+      # Public transport sidecar (docs/transit.md), always started; on once
+      # BACKEND_TRANSIT_TOKEN and BACKEND_TRANSIT_OJP_KEY are set. The key is
+      # the sidecar's alone: over what env_file loads, loom sees only whether
+      # one is set.
+      BACKEND_TRANSIT_URL: "${BACKEND_TRANSIT_URL:-http://transit:8120}"
+      BACKEND_TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:+set}"
       # The Tavily key is the sidecar's alone: over what env_file loads, loom
       # sees only whether one is set (it warns when the sidecar is not configured).
       BACKEND_TAVILY_API_KEY: "${BACKEND_TAVILY_API_KEY:+set}"
@@ -121,6 +127,10 @@ services:
       shop:
         # Discovered at boot: waiting keeps product search from missing until
         # the next refresh. Healthy without a token too (it then refuses calls).
+        condition: service_healthy
+      transit:
+        # Discovered at boot: waiting keeps public transport from missing until
+        # the next refresh. Healthy without a token or key too.
         condition: service_healthy
       imagegen:
         # Discovered at boot like the rest: waiting keeps the image tool from
@@ -454,6 +464,41 @@ services:
       start_interval: 5s
       retries: 3
     # The loom network: reachable from loom only, with egress to mcp.galaxus.ch.
+    networks:
+      - loom
+    labels:
+      traefik.enable: "false"
+      ship.deploy: "true"
+
+  transit:
+    # loom's Swiss public transport over MCP (docs/transit.md):
+    # opentransportdata.swiss answers, with a free API key. Every route needs
+    # TRANSIT_TOKEN; unset, it refuses every call; without the key it serves no
+    # tool. Keeps stops 7 days, live answers 30 s, in memory. Stateless: no volume.
+    image: ghcr.io/trick77/loom-sidecars:latest
+    command: ["/loom-transit", "serve"]
+    restart: unless-stopped
+    # Small Go service turning XML into text.
+    mem_limit: 128m
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TIMEZONE}
+      GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
+      TRANSIT_TOKEN: "${BACKEND_TRANSIT_TOKEN:-}"
+      TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:-}"
+    healthcheck:
+      test: ["CMD", "/loom-transit", "healthcheck"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 5s
+      retries: 3
+    # The loom network: reachable from loom only, with egress to
+    # api.opentransportdata.swiss.
     networks:
       - loom
     labels:

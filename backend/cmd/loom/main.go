@@ -179,12 +179,14 @@ func runServer() error {
 		slog.Info("tools discovered", "count", len(discovered.Tools()))
 	}
 	discoveredTools, imageToolUp, searchToolUp, searchServerUp, docgenTools := 0, false, false, false, 0
-	weatherToolUp, shopToolUp, shopServerUp := false, false, false
+	weatherToolUp, shopToolUp, shopServerUp, transitToolUp, transitServerUp := false, false, false, false, false
 	if toolService != nil {
 		discoveredTools = len(toolService.Tools())
 		weatherToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.WeatherServer, mcp.WeatherForecastTool))
 		shopToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.ShopServer, mcp.ShopSearchTool))
 		shopServerUp = mcpService.Answered(mcp.ShopServer)
+		transitToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.TransitServer, mcp.TransitConnectionsTool))
+		transitServerUp = mcpService.Answered(mcp.TransitServer)
 		imageToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.ImagegenServer, mcp.ImagegenTool))
 		searchToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.SearchServer, mcp.SearchTool))
 		searchServerUp = mcpService.Answered(mcp.SearchServer)
@@ -231,6 +233,8 @@ func runServer() error {
 		WeatherToolUp:       weatherToolUp,
 		ShopToolUp:          shopToolUp,
 		ShopServerUp:        shopServerUp,
+		TransitToolUp:       transitToolUp,
+		TransitServerUp:     transitServerUp,
 	})
 
 	// Post-turn refreshes outlive their request; serve() drains this group before
@@ -563,6 +567,12 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 	if cfg.ShopOn() {
 		out.FileServers.Servers[mcp.ShopServer] = mcp.ShopServerConfig(cfg.ShopURL, cfg.ShopToken)
 	}
+	// loom-transit likewise (docs/transit.md): a dead sidecar costs public
+	// transport. An mcp.json server named transit replaces it. compose sets
+	// the URL; without a token public transport is simply off.
+	if cfg.TransitOn() {
+		out.FileServers.Servers[mcp.TransitServer] = mcp.TransitServerConfig(cfg.TransitURL, cfg.TransitToken)
+	}
 	// loom-docgen likewise (docs/docgen.md): a dead sidecar costs the
 	// document tools. An mcp.json server named docgen replaces it.
 	if docgenConfigured(cfg) {
@@ -637,9 +647,10 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 
 // readingContracts are the built-in servers whose every tool only reads;
 // actingContracts the ones that make files and images, acting by design. Not
-// shop: an existing mcp.json server of that common name may place orders, and
-// forcing it read-only would let outside content call it; a replacement says
-// "readOnly": true itself (docs/shop.md).
+// shop or transit: an existing mcp.json server of such a common name may place
+// orders or book tickets, and forcing it read-only would let outside content
+// call it; a replacement says "readOnly": true itself (docs/shop.md,
+// docs/transit.md).
 var (
 	readingContracts = map[string]bool{
 		"fetch": true, "obscura": true, mcp.SearchServer: true, mcp.WeatherServer: true,
