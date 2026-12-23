@@ -12,10 +12,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/run"
 	"github.com/trick77/ship/kit/version"
 )
 
@@ -37,7 +39,16 @@ func serve() error {
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, svc, version.Version))
 	slog.Info("strava listening", "addr", cfg.addr, "connections", svc.connections())
-	return httpx.Serve(context.Background(), srv, shutdownTimeout)
+	// Its own signal context: the collector stops as the drain begins, not
+	// after it.
+	ctx, cancel := run.Context(context.Background())
+	var collector sync.WaitGroup
+	collector.Go(func() { svc.runCollector(ctx) })
+	err = httpx.Serve(context.Background(), srv, shutdownTimeout)
+	// Waited for: a token refresh under way must reach the disk.
+	cancel()
+	collector.Wait()
+	return err
 }
 
 // httpTimeout bounds one Strava request, under mcpserver's 25 s tool

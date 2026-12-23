@@ -60,6 +60,8 @@ type fakeStrava struct {
 	onAPI                     func(r *http.Request, bearer string)
 	// onRotate runs once the old refresh token is dead, before the answer.
 	onRotate func()
+	// broken paths answer with this status; 200 is a body that does not decode.
+	broken map[string]int
 }
 
 type tokenInfo struct {
@@ -215,6 +217,10 @@ func (f *fakeStrava) api(w http.ResponseWriter, r *http.Request) {
 	}
 	me := tok.athlete
 	f.seen = append(f.seen, fmt.Sprintf("%d:%s", me, path))
+	if status, ok := f.broken[path]; ok {
+		writeJSON(w, status, "broken")
+		return
+	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	q := r.URL.Query()
 	switch {
@@ -384,7 +390,8 @@ func newTestService(t *testing.T, f *fakeStrava) (*service, http.Handler, string
 	t.Helper()
 	dir := t.TempDir()
 	base, _ := url.Parse(f.srv.URL)
-	cfg := config{token: testToken, clientID: testClientID, clientSecret: testSecret, data: dir, base: base}
+	cfg := config{token: testToken, clientID: testClientID, clientSecret: testSecret, data: dir, base: base,
+		users: []string{userA, userB}}
 	svc, err := newService(cfg, f.srv.Client(), fileStore{dir: dir})
 	if err != nil {
 		t.Fatal(err)

@@ -130,6 +130,8 @@ type service struct {
 	beforeSave func()
 	// weather is loom-weather's history tool; nil when not configured.
 	weather *weatherClient
+	// collectFor are the users the collector reads for (config.users).
+	collectFor []string
 }
 
 // snapshotLocked copies the state for a save outside s.mu. Caller holds
@@ -180,7 +182,7 @@ func newService(cfg config, client *http.Client, store fileStore) (*service, err
 	s := &service{
 		clientID: cfg.clientID, clientSecret: cfg.clientSecret, base: cfg.base,
 		http: client, store: store, now: time.Now, rate: newRateBook(),
-		st: st, slots: map[string]*slot{},
+		st: st, slots: map[string]*slot{}, collectFor: cfg.users,
 	}
 	if cfg.weatherURL != "" && cfg.weatherToken != "" {
 		s.weather = &weatherClient{url: cfg.weatherURL + "/mcp", token: cfg.weatherToken,

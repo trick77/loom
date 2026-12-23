@@ -353,6 +353,7 @@ services:
     environment:
       # Same value as loom's BACKEND_STRAVA_TOKEN above.
       STRAVA_TOKEN: dev-strava-token-please-change-0123456789
+      STRAVA_USERS: "${BACKEND_STRAVA_USERS:-}"
       STRAVA_CLIENT_ID: "${STRAVA_CLIENT_ID:-}"
       STRAVA_CLIENT_SECRET: "${STRAVA_CLIENT_SECRET:-}"
       # The weather sidecar's history tool (docs/strava.md, Heat).

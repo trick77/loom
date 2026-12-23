@@ -320,6 +320,9 @@ services:
     command: ["/loom-strava", "serve"]
     profiles: ["strava"]
     restart: unless-stopped
+    # Over the 30 s drain plus a 20 s token refresh: killed in between, a user's
+    # connection is lost (Strava has already rotated the token).
+    stop_grace_period: 60s
     # Per-user caches: up to 40 parsed streams (~1 MB each) and 300 details,
     # plus Strava answers read whole.
     mem_limit: 512m
@@ -332,6 +335,8 @@ services:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
       STRAVA_TOKEN: "${BACKEND_STRAVA_TOKEN:-}"
+      # Whose new activities are read in the background; empty: nobody's.
+      STRAVA_USERS: "${BACKEND_STRAVA_USERS:-}"
       STRAVA_CLIENT_ID: "${STRAVA_CLIENT_ID:-}"
       STRAVA_CLIENT_SECRET: "${STRAVA_CLIENT_SECRET:-}"
       # The weather sidecar's history tool, for an activity's temperature when
