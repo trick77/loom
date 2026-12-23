@@ -89,3 +89,26 @@ test("source snapshots replace only their own kind", () => {
     "https://b",
   ]);
 });
+
+test("the run shows it is locating until this page has answered", async () => {
+  let run = { locating: false } as RunState;
+  let done = () => {};
+  const answerPosition = vi
+    .fn()
+    .mockReturnValueOnce(null)
+    .mockReturnValueOnce(new Promise<void>((resolve) => (done = resolve)));
+  const { handlers } = createTurnHandlers({
+    patch: (next) =>
+      (run = { ...run, ...(typeof next === "function" ? next(run) : next) }),
+    onAssistantMessage: vi.fn(),
+    answerPosition,
+  });
+  // Another device's request leaves the page as it is.
+  handlers.onPositionRequest?.({ id: "r1", sendId: "phone" });
+  expect(run.locating).toBe(false);
+
+  handlers.onPositionRequest?.({ id: "r2", sendId: "s1" });
+  expect(run.locating).toBe(true);
+  done();
+  await vi.waitFor(() => expect(run.locating).toBe(false), { timeout: 30_000 });
+});

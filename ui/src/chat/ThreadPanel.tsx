@@ -118,6 +118,7 @@ export function ThreadPanel({
   streamingBlocks,
   streamingSources,
   toolPending,
+  locating = false,
   workingTitle = "",
   sendError,
   isSending,
@@ -169,6 +170,8 @@ export function ThreadPanel({
   /** Web/RAG sources gathered so far in the live turn, pushed as the tools run. */
   streamingSources: Citation[];
   toolPending: boolean;
+  /** The turn waits for the browser's position. */
+  locating?: boolean;
   /** The live turn's first sweep line, from the user's message; "" until it arrives. */
   workingTitle?: string;
   sendError: string;
@@ -859,6 +862,11 @@ export function ThreadPanel({
                 the reader mid-sentence. The prose still carries live numbered
                 markers, each a working link, so no source is unreachable; the row
                 and its sidebar arrive once, with the settled message. */}
+            {locating && (
+              <p className="text-sm text-muted" role="status">
+                {t("thread.locating")}
+              </p>
+            )}
             {working && <WorkingDot />}
             {sendError !== "" && <ErrorText>{sendError}</ErrorText>}
             <QueuedMessages

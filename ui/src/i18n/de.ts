@@ -98,6 +98,7 @@ export const de = {
     useIncognito: "Inkognito verwenden",
   },
   thread: {
+    locating: "Standort wird ermittelt…",
     sendFailed: "Nachricht konnte nicht gesendet werden.",
     header: "Thread-Kopfzeile",
     manageSharing: "Freigabe verwalten",
@@ -151,6 +152,7 @@ export const de = {
       lookupIp: "{{ip}} wird nachgeschlagen",
       lookupIpAddress: "IP-Adresse wird nachgeschlagen",
       roadTraffic: "Verkehr {{way}}",
+      here: "aktueller Standort",
       roadTrafficToWork: "Verkehr auf deinem Arbeitsweg",
       searchWeb: "Web wird durchsucht",
       usingWebSearch: "Websuche wird verwendet",

@@ -1,4 +1,5 @@
 import type {
+  PositionRequest,
   Citation,
   Message,
   MessageCostEvent,
@@ -66,6 +67,8 @@ export function createTurnHandlers(opts: {
   onMessageCost?: (event: MessageCostEvent) => void;
   onThread?: (thread: Thread) => void;
   onQueueReturned?: (queued: QueuedMessage[]) => void;
+  // answerPosition is null when the request is not this page's to answer.
+  answerPosition?: (request: PositionRequest) => Promise<void> | null;
 }): { handlers: StreamHandlers; liveBlocks: () => ContentBlock[] } {
   let liveBlocks: ContentBlock[] = [];
   // One network chunk dispatches many events; every one used to write the run,
@@ -110,6 +113,12 @@ export function createTurnHandlers(opts: {
       applyBlocks((current) => [...current, { type: "idea", idea }]),
     onActionCard: (action) =>
       applyBlocks((current) => [...current, { type: "action", action }]),
+    onPositionRequest: (request) => {
+      const answer = opts.answerPosition?.(request);
+      if (!answer) return;
+      opts.patch({ locating: true });
+      void answer.finally(() => opts.patch({ locating: false }));
+    },
     onWebSources: (sources: Citation[]) =>
       opts.patch((run) => ({
         sources: mergeSourceSnapshot(run.sources, sources, true),

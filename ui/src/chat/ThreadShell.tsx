@@ -22,6 +22,7 @@ import {
   markThreadNotificationsRead,
   NOTIFICATIONS_CHANGED,
   THREAD_NEWS_CHANGED,
+  answerPositionRequest,
   queueMessage,
   setProjectStarred,
   setThreadStarred,
@@ -1453,6 +1454,8 @@ export function ThreadShell({
             // between chunks, so waiting would flash the turn twice.
           },
           onQueueReturned: (queued) => returnQueued(threadIDForRun, queued),
+          answerPosition: (request) =>
+            answerPositionRequest(threadIDForRun, request),
           onMessageCost: (event) => {
             if (isCurrentThread()) {
               setMessages((current) => applyMessageCost(current, event));
@@ -1720,6 +1723,7 @@ export function ThreadShell({
           confirmQueuedMessage(thread.id, message, isCurrentThread());
         },
         onQueueReturned: (queued) => returnQueued(thread.id, queued),
+        answerPosition: (request) => answerPositionRequest(thread.id, request),
         onAssistantMessage: (message, liveBlocks) => {
           if (isCurrentThread())
             setMessages((current) =>
@@ -2081,6 +2085,7 @@ export function ThreadShell({
             streamingBlocks={activeRun.blocks}
             streamingSources={activeRun.sources}
             toolPending={activeRun.toolPending}
+            locating={activeRun.locating}
             workingTitle={activeRun.workingTitle}
             sendError={visibleSendError}
             isSending={activeThreadIsStreaming}

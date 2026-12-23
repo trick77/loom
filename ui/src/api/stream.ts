@@ -1,5 +1,6 @@
 import { STANDARD_SLOT } from "./model";
 import { AuthExpiredError, readErrorBody, UserFacingError } from "./http";
+import { locateHeaders, type PositionRequest } from "./position";
 import { browserTimezone } from "./schedules";
 import type {
   ActionCardData,
@@ -46,6 +47,8 @@ export type StreamHandlers = {
   onIdeaCard?(card: IdeaCardData): void;
   /** A confirm server's tool call waits for the user's click on its card. */
   onActionCard?(card: ActionCardData): void;
+  /** The turn wants the browser's position for a trip that starts here. */
+  onPositionRequest?(request: PositionRequest): void;
   onKnowledgeSources?(sources: Citation[]): void;
   // Web sources gathered so far this turn, re-sent after every tool round so
   // inline [n] markers resolve while the answer is still streaming. Always a full
@@ -148,6 +151,7 @@ export async function streamMessage(
           headers: {
             "Content-Type": "application/json",
             "X-Loom-Timezone": browserTimezone(),
+            ...locateHeaders(opts.clientMessageId),
           },
           body: JSON.stringify(requestBody),
           signal: watch.signal,
@@ -646,6 +650,9 @@ function dispatchEvent(
       break;
     case "action_card":
       handlers.onActionCard?.(payload as ActionCardData);
+      break;
+    case "position_request":
+      handlers.onPositionRequest?.(payload as PositionRequest);
       break;
     case "knowledge_sources":
       handlers.onKnowledgeSources?.(
