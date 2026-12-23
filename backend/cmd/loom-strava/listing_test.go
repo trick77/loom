@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -24,17 +23,20 @@ func TestListActivities_query(t *testing.T) {
 		t.Errorf("a blank query filters:\n%s", r.Text)
 	}
 
-	// Older than the first page: a name is looked for further back.
-	for i := range activitiesPerPage {
+	// Older than the pages a filter reads: a name is looked for on, with a
+	// before too, although its window is full of other names.
+	for i := range (filterPages + 1) * activitiesPerPage {
 		f.addActivity(1, int64(5000+i), "Commute", "Ride", local(2026, 8, 30, 9).AddDate(0, 0, -i), nil, nil)
 	}
-	f.addActivity(1, 9000, "Gotthard", "Ride", local(2026, 1, 1, 9), nil, nil)
-	svc2, h2, _ := newTestService(t, f)
-	f.mu.Lock()
-	f.codes["code-again"] = 1
-	f.mu.Unlock()
-	connect(t, h2, userA, "code-again")
-	if r = callTool(t, h2, userA, "list_activities", `{"query":"gotthard"}`); !strings.Contains(r.Text, "id 9000") {
-		t.Errorf("not found past the first page (%s indexed):\n%s", fmt.Sprint(svc2.indexed(userA)), r.Text)
+	f.addActivity(1, 9000, "Gotthard", "Ride", local(2024, 1, 1, 9), nil, nil)
+	for _, args := range []string{`{"query":"gotthard"}`, `{"query":"gotthard","before":"2026-10-01"}`} {
+		svc2, h2, _ := newTestService(t, f)
+		f.mu.Lock()
+		f.codes["code-again"] = 1
+		f.mu.Unlock()
+		connect(t, h2, userA, "code-again")
+		if r = callTool(t, h2, userA, "list_activities", args); !strings.Contains(r.Text, "id 9000") || strings.Contains(r.Text, "still being read") {
+			t.Errorf("%s: not found that far back (%d indexed):\n%s", args, svc2.indexed(userA), r.Text)
+		}
 	}
 }
