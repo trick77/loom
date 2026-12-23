@@ -298,6 +298,26 @@ func TestRefresh_rotatesAndPersistsBeforeUse(t *testing.T) {
 	}
 }
 
+// Strava kills the old refresh token as it answers: a caller gone by then
+// must not lose the new pair.
+func TestRefresh_survivesTheCallerGivingUp(t *testing.T) {
+	f := newFakeStrava(t)
+	f.addAthlete(1, "Anna", "code-a", 265)
+	svc, h, _ := newTestService(t, f)
+	connect(t, h, userA, "code-a")
+	f.advance(7 * time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.onRotate = cancel
+	_, _ = svc.accessToken(ctx, userA)
+	if ctx.Err() == nil {
+		t.Fatal("the token was not refreshed")
+	}
+	if r := callTool(t, h, userA, "profile", `{}`); r.IsError {
+		t.Errorf("connection lost: %s", r.Text)
+	}
+}
+
 func TestRefresh_concurrentCallsRefreshOnce(t *testing.T) {
 	f := newFakeStrava(t)
 	f.addAthlete(1, "Anna", "code-a", 265)

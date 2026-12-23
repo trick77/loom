@@ -58,6 +58,8 @@ type fakeStrava struct {
 	rateUsed15, rateUsedDay   int
 	slowToken                 time.Duration
 	onAPI                     func(r *http.Request, bearer string)
+	// onRotate runs once the old refresh token is dead, before the answer.
+	onRotate func()
 }
 
 type tokenInfo struct {
@@ -178,6 +180,9 @@ func (f *fakeStrava) token(w http.ResponseWriter, r *http.Request) {
 		delete(f.refresh, ref)
 		f.dead[ref] = true
 		acc, nref, exp := f.issue(athlete)
+		if f.onRotate != nil {
+			f.onRotate()
+		}
 		writeJSON(w, 200, map[string]any{"token_type": "Bearer", "access_token": acc, "refresh_token": nref, "expires_at": exp})
 	default:
 		writeJSON(w, 400, map[string]string{"message": "bad grant"})

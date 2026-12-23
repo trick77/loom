@@ -598,8 +598,12 @@ func (s *service) refreshAfter401(ctx context.Context, user, stale string) error
 // refreshLocked trades c's refresh token for a new pair and persists it
 // before anyone uses it: the old refresh token is dead the moment Strava
 // answers, so a crash between answer and save would lose the connection.
+// For the same reason the caller giving up (Stop, the tool deadline) does not
+// cancel it: the answer with the only working pair would go unread.
 // Caller holds the user's tokenMu.
 func (s *service) refreshLocked(ctx context.Context, user string, c connection) (string, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpTimeout)
+	defer cancel()
 	tr, code, err := s.postToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.RefreshToken}})
 	if code == http.StatusBadRequest || code == http.StatusUnauthorized {
 		s.markExpired(user, c.RefreshToken, err)
