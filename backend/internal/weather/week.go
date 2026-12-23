@@ -80,8 +80,8 @@ type DayOutlook struct {
 	Against []string `json:"against,omitempty"`
 	// Rank is 1 for the best day to go out: one with time for it, then
 	// no strong wind, then warm enough, then drier, then calmer, then
-	// sunnier, then milder, then sooner.
-	Rank int `json:"rank"`
+	// sunnier, then milder, then sooner. 0: left out.
+	Rank int `json:"rank,omitempty"`
 }
 
 // What speaks against a day.
