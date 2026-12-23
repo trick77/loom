@@ -176,23 +176,32 @@ func TestUsualByKindOfDay(t *testing.T) {
 	}
 }
 
-// Holidays need no calendar: the median drops them, both when the collecting
-// starts with them and after six weeks of summer.
-func TestUsualIgnoresHolidays(t *testing.T) {
+// The daily jam at 40 stays the usual speed however the free days lie, with no
+// calendar.
+func TestUsualKeepsTheDailyJam(t *testing.T) {
+	kept := int(speedRetention.Hours() / 24)
 	for name, c := range map[string]struct {
-		days    int
-		holiday func(daysBefore int) bool
+		days int
+		free func(daysBefore int, at time.Time) bool
 	}{
-		// Three weeks, the first seven workdays of them free.
-		"Christmas": {21, func(d int) bool { return d > 12 }},
-		"summer":    {int(speedRetention.Hours() / 24), func(d int) bool { return d <= 42 }},
+		// Three weeks, the first ten workdays of them free.
+		"collecting began with a fortnight off": {21, func(d int, _ time.Time) bool { return d > 7 }},
+		"six weeks of summer":                   {kept, func(d int, _ time.Time) bool { return d <= 42 }},
+		"roadworks for a week":                  {kept, func(d int, _ time.Time) bool { return d > 7 }},
+		"only ever on this weekday":             {28, func(_ int, at time.Time) bool { return at.Weekday() != wednesday.Weekday() }},
 	} {
-		speeds := daysAt(c.days, func(d int, _ time.Time) int {
-			if c.holiday(d) {
+		speeds := daysAt(c.days, func(d int, at time.Time) int {
+			if c.free(d, at) {
 				return 100
 			}
 			return 40
 		})
+		// A free day read more often weighs no more.
+		for _, s := range slices.Clone(speeds) {
+			if s.Speed == 100 {
+				speeds = append(speeds, Speed{At: s.At.Add(2 * time.Minute), Speed: 100}, Speed{At: s.At.Add(4 * time.Minute), Speed: 100})
+			}
+		}
 		if v, ok := usualSpeed(speeds, wednesday); !ok || v != 40 {
 			t.Errorf("%s: %d %v", name, v, ok)
 		}

@@ -1,6 +1,7 @@
 package commute
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -32,14 +33,18 @@ const (
 	// becomes the free speed.
 	freeWithin = 14 * 24 * time.Hour
 
-	// The usual speed is the median around this time on days of the same
-	// kind (dayKind), known once enough of them were seen. No calendar:
-	// holidays differ by canton, and the median drops them while they are
-	// fewer than the others. 15 workdays outweigh a Christmas fortnight's
-	// start, speedRetention six weeks of school holidays.
+	// The usual speed is a median over days of the same kind (dayKind) around
+	// this time, known once enough of them were seen. No calendar: holidays
+	// differ by canton. It is the slowest of three, for a push that comes for
+	// nothing is worse than one that stays away: all days (outweigh six weeks
+	// of school holidays), the last usualRecent (outweigh a Christmas
+	// fortnight the collecting began with, and learn new roadworks in a week)
+	// and the same weekday (a jam every Friday).
 	usualAround   = 15 * time.Minute
 	usualWorkdays = 15
 	usualWeekends = 4
+	usualRecent   = 10
+	usualSame     = 4
 	// A way is unusually slow this far below the usual speed, both.
 	unusualShare = 0.70
 	unusualGap   = 15
@@ -242,8 +247,8 @@ func dayKind(t time.Time) (time.Weekday, int) {
 // enough of them were seen. Today does not count.
 func usualSpeed(speeds []Speed, now time.Time) (int, bool) {
 	minute := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
-	var all []int
-	days := map[string]bool{}
+	byDay := map[string][]int{}
+	weekday := map[string]bool{}
 	kind, enough := dayKind(now)
 	today := now.Format(time.DateOnly)
 	for _, s := range speeds {
@@ -255,13 +260,33 @@ func usualSpeed(speeds []Speed, now time.Time) (int, bool) {
 		if k, _ := dayKind(at); k != kind || day == today {
 			continue
 		}
-		all = append(all, s.Speed)
-		days[day] = true
+		byDay[day] = append(byDay[day], s.Speed)
+		weekday[day] = at.Weekday() == now.Weekday()
 	}
-	if len(days) < enough {
+	if len(byDay) < enough {
 		return 0, false
 	}
-	return percentile(all, 0.5), true
+	// One value a day: a day with gaps counts as much as a full one.
+	var all, same []int
+	for _, day := range slices.Sorted(maps.Keys(byDay)) {
+		speed := percentile(byDay[day], 0.5)
+		all = append(all, speed)
+		if weekday[day] {
+			same = append(same, speed)
+		}
+	}
+	usual := min(lowerMedian(all), lowerMedian(all[max(0, len(all)-usualRecent):]))
+	if len(same) >= usualSame {
+		usual = min(usual, lowerMedian(same))
+	}
+	return usual, true
+}
+
+// lowerMedian is the median, of two middle values the slower; values stay as
+// they are.
+func lowerMedian(values []int) int {
+	sorted := slices.Sorted(slices.Values(values))
+	return sorted[(len(sorted)-1)/2]
 }
 
 // percentile sorts values and returns the one at share.
