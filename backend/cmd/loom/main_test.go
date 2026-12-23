@@ -146,6 +146,17 @@ func TestToolConfigForConfigShopReplacementKeepsCategory(t *testing.T) {
 	}
 }
 
+// The traffic sidecar is a best-effort built-in, off without its token.
+func TestToolConfigForConfigTraffic(t *testing.T) {
+	sc, ok := mustToolConfig(t, config.Config{TrafficURL: "http://traffic:8130", TrafficToken: strings.Repeat("t", 32)}).Servers[mcp.TrafficServer]
+	if !ok || !sc.BuiltIn || !sc.ReadOnly || sc.URL != "http://traffic:8130/mcp" {
+		t.Fatalf("traffic = %+v (present %v)", sc, ok)
+	}
+	if _, ok := mustToolConfig(t, config.Config{TrafficURL: "http://traffic:8130"}).Servers[mcp.TrafficServer]; ok {
+		t.Fatal("traffic registered without its token")
+	}
+}
+
 // The transit sidecar is a best-effort built-in, its tools offered on public
 // transport, planning and local questions; an mcp.json server of its name
 // keeps the categories, but may book: it is reading only if it says so.

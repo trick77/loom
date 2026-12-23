@@ -61,6 +61,13 @@ services:
       BACKEND_TRANSIT_URL: "${BACKEND_TRANSIT_URL:-http://localhost:8120}"
       BACKEND_TRANSIT_TOKEN: dev-transit-token-please-change-01234567
       BACKEND_TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:+set}"
+      # Road traffic sidecar, published on a localhost port. Its provider keys,
+      # BACKEND_TRAFFIC_COUNTERS_KEY and _SITUATIONS_KEY in .env, are the
+      # sidecar's alone.
+      BACKEND_TRAFFIC_URL: "${BACKEND_TRAFFIC_URL:-http://localhost:8130}"
+      BACKEND_TRAFFIC_TOKEN: dev-traffic-token-please-change-01234567
+      BACKEND_TRAFFIC_COUNTERS_KEY: "${BACKEND_TRAFFIC_COUNTERS_KEY:+set}"
+      BACKEND_TRAFFIC_SITUATIONS_KEY: "${BACKEND_TRAFFIC_SITUATIONS_KEY:+set}"
       # The Tavily key is the sidecar's alone: over what env_file loads, loom
       # sees only whether one is set (it warns when the sidecar is not configured).
       BACKEND_TAVILY_API_KEY: "${BACKEND_TAVILY_API_KEY:+set}"
@@ -117,6 +124,8 @@ services:
       shop:
         condition: service_healthy
       transit:
+        condition: service_healthy
+      traffic:
         condition: service_healthy
       imagegen:
         # Opt-in profile, so not required; discovered at boot once healthy.
@@ -286,6 +295,30 @@ services:
       - "127.0.0.1:8110:8110"
     healthcheck:
       test: ["CMD", "/loom-shop", "healthcheck"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 5s
+      retries: 3
+
+  traffic:
+    # Road traffic sidecar, built from source, published on a localhost port.
+    <<: *sidecar-image
+    command: ["/loom-traffic", "serve"]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Same value as loom's BACKEND_TRAFFIC_TOKEN above.
+      TRAFFIC_TOKEN: dev-traffic-token-please-change-01234567
+      TRAFFIC_COUNTERS_KEY: "${BACKEND_TRAFFIC_COUNTERS_KEY:-}"
+      TRAFFIC_SITUATIONS_KEY: "${BACKEND_TRAFFIC_SITUATIONS_KEY:-}"
+    ports:
+      - "127.0.0.1:8130:8130"
+    healthcheck:
+      test: ["CMD", "/loom-traffic", "healthcheck"]
       interval: 60s
       timeout: 5s
       start_period: 30s

@@ -48,6 +48,12 @@ services:
       # one is set.
       BACKEND_TRANSIT_URL: "${BACKEND_TRANSIT_URL:-http://transit:8120}"
       BACKEND_TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:+set}"
+      # Road traffic sidecar (docs/traffic.md), always started; on once
+      # BACKEND_TRAFFIC_TOKEN and BACKEND_TRAFFIC_COUNTERS_KEY are set. The
+      # keys are the sidecar's alone, as above.
+      BACKEND_TRAFFIC_URL: "${BACKEND_TRAFFIC_URL:-http://traffic:8130}"
+      BACKEND_TRAFFIC_COUNTERS_KEY: "${BACKEND_TRAFFIC_COUNTERS_KEY:+set}"
+      BACKEND_TRAFFIC_SITUATIONS_KEY: "${BACKEND_TRAFFIC_SITUATIONS_KEY:+set}"
       # The Tavily key is the sidecar's alone: over what env_file loads, loom
       # sees only whether one is set (it warns when the sidecar is not configured).
       BACKEND_TAVILY_API_KEY: "${BACKEND_TAVILY_API_KEY:+set}"
@@ -131,6 +137,9 @@ services:
       transit:
         # Discovered at boot: waiting keeps public transport from missing until
         # the next refresh. Healthy without a token or key too.
+        condition: service_healthy
+      traffic:
+        # Discovered at boot, like transit.
         condition: service_healthy
       imagegen:
         # Discovered at boot like the rest: waiting keeps the image tool from
@@ -492,6 +501,43 @@ services:
       TRANSIT_OJP_KEY: "${BACKEND_TRANSIT_OJP_KEY:-}"
     healthcheck:
       test: ["CMD", "/loom-transit", "healthcheck"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 5s
+      retries: 3
+    # The loom network: reachable from loom only, with egress to
+    # api.opentransportdata.swiss.
+    networks:
+      - loom
+    labels:
+      traefik.enable: "false"
+      ship.deploy: "true"
+
+  traffic:
+    # loom's Swiss motorway traffic over MCP (docs/traffic.md):
+    # opentransportdata.swiss answers, with a free API key per service. Every
+    # route needs TRAFFIC_TOKEN; unset, it refuses every call; without the
+    # counters' key it serves no tool. Keeps the last answers in memory.
+    # Stateless: no volume.
+    image: ghcr.io/trick77/loom-sidecars:latest
+    command: ["/loom-traffic", "serve"]
+    restart: unless-stopped
+    # The counters' table is 15 MiB of XML, read once a day.
+    mem_limit: 128m
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TIMEZONE}
+      GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
+      TRAFFIC_TOKEN: "${BACKEND_TRAFFIC_TOKEN:-}"
+      TRAFFIC_COUNTERS_KEY: "${BACKEND_TRAFFIC_COUNTERS_KEY:-}"
+      TRAFFIC_SITUATIONS_KEY: "${BACKEND_TRAFFIC_SITUATIONS_KEY:-}"
+    healthcheck:
+      test: ["CMD", "/loom-traffic", "healthcheck"]
       interval: 60s
       timeout: 5s
       start_period: 30s

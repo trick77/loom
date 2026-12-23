@@ -594,6 +594,9 @@ func (s *Service) register(serverName string, client Client, tools []Tool, onDup
 			continue
 		}
 		s.routes[tool.Name] = toolRoute{client: client, server: serverName, name: tool.OriginalName, title: tool.Title, readOnlyHint: tool.ReadOnly, actingHint: tool.Acting}
+		if loomOnly[tool.Name] {
+			continue
+		}
 		s.tools = append(s.tools, llm.Tool{
 			Type: "function",
 			Function: llm.ToolFunction{

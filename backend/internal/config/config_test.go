@@ -182,6 +182,23 @@ func TestLoadTransitSidecar(t *testing.T) {
 	}
 }
 
+func TestLoadTrafficSidecar(t *testing.T) {
+	requiredEnv(t)
+	t.Setenv("BACKEND_TRAFFIC_URL", "http://traffic:8130")
+	// compose sets the URL on every install: without a token it is off.
+	if cfg, err := Load(); err != nil || cfg.TrafficOn() {
+		t.Fatalf("no token: on=%v, %v", cfg.TrafficOn(), err)
+	}
+	t.Setenv("BACKEND_TRAFFIC_TOKEN", strings.Repeat("a", 32))
+	if cfg, err := Load(); err != nil || !cfg.TrafficOn() || cfg.TrafficURL != "http://traffic:8130" {
+		t.Fatalf("configured: %+v, %v", cfg, err)
+	}
+	t.Setenv("BACKEND_TRAFFIC_URL", "traffic:8130")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_TRAFFIC_URL must be an absolute") {
+		t.Fatalf("relative url: %v", err)
+	}
+}
+
 func TestLoadWeatherSidecar(t *testing.T) {
 	requiredEnv(t)
 	t.Setenv("BACKEND_WEATHER_URL", "http://weather:8100")

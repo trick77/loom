@@ -117,6 +117,17 @@ func TestStartupCapabilitiesWeather(t *testing.T) {
 	assertCapability(t, items, "weather", "configured", "not answering yet")
 }
 
+func TestStartupCapabilitiesTraffic(t *testing.T) {
+	const name = "road traffic"
+	items := startupCapabilities(config.Config{TrafficURL: "http://traffic:8130"}, mcp.Config{}, startupRuntime{})
+	assertCapability(t, items, name, "disabled", "set BACKEND_TRAFFIC_TOKEN")
+	sidecar := mcp.Config{Servers: map[string]mcp.ServerConfig{mcp.TrafficServer: mcp.TrafficServerConfig("http://traffic:8130", "t")}}
+	items = startupCapabilities(config.Config{}, sidecar, startupRuntime{TrafficToolUp: true})
+	assertCapability(t, items, name, "enabled", "loom-traffic sidecar")
+	items = startupCapabilities(config.Config{}, sidecar, startupRuntime{TrafficServerUp: true})
+	assertCapability(t, items, name, "disabled", "loom-traffic sidecar serves no route_status tool")
+}
+
 // The transit sidecar names a missing token, and tells a server without the
 // provider's key (up, no tool) from one that does not answer.
 func TestStartupCapabilitiesTransit(t *testing.T) {

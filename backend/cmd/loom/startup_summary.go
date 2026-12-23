@@ -31,6 +31,9 @@ type startupRuntime struct {
 	// its server answered, with or without the tool (no provider key).
 	TransitToolUp   bool
 	TransitServerUp bool
+	// TrafficToolUp and TrafficServerUp likewise, for the route_status tool.
+	TrafficToolUp   bool
+	TrafficServerUp bool
 }
 
 type startupCapability struct {
@@ -68,6 +71,7 @@ func startupCapabilities(cfg config.Config, mcpConfig mcp.Config, runtime startu
 		weatherCapability(cfg, mcpConfig, runtime),
 		shopCapability(cfg, mcpConfig, runtime),
 		transitCapability(cfg, mcpConfig, runtime),
+		trafficCapability(cfg, mcpConfig, runtime),
 		imageGenCapability(mcpConfig, runtime),
 		sandboxCapability(cfg),
 		responseLoggingCapability(cfg),
@@ -223,6 +227,11 @@ func shopCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupRunt
 func transitCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupRuntime) startupCapability {
 	return sidecarCapability(optionalSidecar{name: "public transport", server: mcp.TransitServer, tool: mcp.TransitConnectionsTool,
 		sidecar: "loom-transit", env: "TRANSIT", url: cfg.TransitURL, toolUp: runtime.TransitToolUp, serverUp: runtime.TransitServerUp}, mcpConfig)
+}
+
+func trafficCapability(cfg config.Config, mcpConfig mcp.Config, runtime startupRuntime) startupCapability {
+	return sidecarCapability(optionalSidecar{name: "road traffic", server: mcp.TrafficServer, tool: mcp.TrafficStatusTool,
+		sidecar: "loom-traffic", env: "TRAFFIC", url: cfg.TrafficURL, toolUp: runtime.TrafficToolUp, serverUp: runtime.TrafficServerUp}, mcpConfig)
 }
 
 // imageGenCapability says who serves the image tool: the loom-imagegen

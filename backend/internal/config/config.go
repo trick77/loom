@@ -139,6 +139,12 @@ type Config struct {
 	// TransitToken is its TRANSIT_TOKEN; without one public transport is off.
 	TransitURL   string
 	TransitToken string
+	// TrafficURL is the loom-traffic sidecar (docs/traffic.md); empty keeps
+	// the traffic on the way to work off unless an mcp.json server named
+	// traffic serves it. TrafficToken is its TRAFFIC_TOKEN; without one it is
+	// off.
+	TrafficURL   string
+	TrafficToken string
 	// DocgenURL is the loom-docgen sidecar (docs/docgen.md); empty keeps the
 	// document tools off unless an mcp.json server named docgen serves them.
 	// DocgenToken is its DOCGEN_TOKEN (sidecar.TokenProblem), required with
@@ -325,6 +331,8 @@ func Load() (Config, error) {
 		ShopToken:               r.String("BACKEND_SHOP_TOKEN", ""),
 		TransitURL:              optional(r, "BACKEND_TRANSIT_URL", ""),
 		TransitToken:            r.String("BACKEND_TRANSIT_TOKEN", ""),
+		TrafficURL:              optional(r, "BACKEND_TRAFFIC_URL", ""),
+		TrafficToken:            r.String("BACKEND_TRAFFIC_TOKEN", ""),
 		DocgenURL:               optional(r, "BACKEND_DOCGEN_URL", ""),
 		DocgenToken:             r.String("BACKEND_DOCGEN_TOKEN", ""),
 		ObscuraMCPURL:           r.String("BACKEND_OBSCURA_MCP_URL", ""),
@@ -414,6 +422,9 @@ func Load() (Config, error) {
 		r.Fail("%s", msg)
 	}
 	if msg := transitProblem(cfg); msg != "" {
+		r.Fail("%s", msg)
+	}
+	if msg := trafficProblem(cfg); msg != "" {
 		r.Fail("%s", msg)
 	}
 	if msg := docgenProblem(cfg); msg != "" {
@@ -656,6 +667,19 @@ func transitProblem(cfg Config) string {
 // token both set.
 func (c Config) TransitOn() bool {
 	return strings.TrimSpace(c.TransitURL) != "" && c.TransitToken != ""
+}
+
+// trafficProblem says what is wrong with a configured traffic sidecar. It is
+// optional like the weather: without a token it is off (TrafficOn).
+func trafficProblem(cfg Config) string {
+	return sidecarProblem("BACKEND_TRAFFIC_URL", cfg.TrafficURL, "BACKEND_TRAFFIC_TOKEN", cfg.TrafficToken,
+		"road traffic runs in the loom-traffic sidecar, which shares it and refuses every call without it; leave it empty to keep road traffic off", "docs/traffic.md", true)
+}
+
+// TrafficOn reports whether the traffic sidecar is configured: a URL and a
+// token both set.
+func (c Config) TrafficOn() bool {
+	return strings.TrimSpace(c.TrafficURL) != "" && c.TrafficToken != ""
 }
 
 // docgenProblem says what is wrong with a configured docgen sidecar.
