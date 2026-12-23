@@ -78,7 +78,10 @@ type todayResponse struct {
 	// listed above the runs. Always the user's real today, also while the
 	// page shows tomorrow's weather.
 	Ideas []ideas.Idea `json:"ideas"`
-	// RefreshAt is when the day shown changes next: the page reloads then.
+	// Commute is what disturbs the way to work driven soon or now.
+	Commute *todayCommute `json:"commute"`
+	// RefreshAt is when the day shown or the way to work's traffic changes
+	// next: the page reloads then.
 	RefreshAt *time.Time `json:"refreshAt"`
 }
 
@@ -242,6 +245,14 @@ func (s *server) handleToday(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Date = shown.Format(time.DateOnly)
 	refreshAt := nextTurn(local)
+	if s.commuteOn() {
+		s.spawnCommute(ctx, user)
+		line, next := s.commuteToday(ctx, user, now)
+		out.Commute = line
+		if !next.IsZero() && next.Before(refreshAt) {
+			refreshAt = next
+		}
+	}
 	out.RefreshAt = &refreshAt
 	if p := out.Location; p != nil {
 		out.Sun = sunOn(now, shown, p, loc)

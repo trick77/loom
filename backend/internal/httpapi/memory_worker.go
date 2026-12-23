@@ -83,6 +83,11 @@ func (w *MemoryWorker) runOnce(ctx context.Context) {
 				slog.Warn("memory sweep: deriving the user's location failed", "user_id", user.ID, "err", err)
 			}
 		})
+		w.safely("commute:"+user.ID, func() {
+			if err := s.resolveCommute(ctx, user); err != nil {
+				slog.Warn("memory sweep: deriving the user's commute failed", "user_id", user.ID, "err", err)
+			}
+		})
 		w.safely("projects:"+user.ID, func() { w.refreshProjectMemories(ctx, user) })
 	}
 }

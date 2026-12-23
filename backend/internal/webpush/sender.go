@@ -19,10 +19,11 @@ import (
 var ErrGone = errors.New("push subscription gone")
 
 // Message is one push. TTL is how long the push service holds it for an
-// offline device (zero: a day).
+// offline device (zero: a day). Urgent wakes a device saving its battery.
 type Message struct {
 	Payload []byte
 	TTL     time.Duration
+	Urgent  bool
 }
 
 const (
@@ -92,7 +93,11 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, msg Message) error 
 	req.Header.Set("Content-Encoding", "aes128gcm")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("TTL", strconv.Itoa(int(ttl/time.Second)))
-	req.Header.Set("Urgency", "normal")
+	urgency := "normal"
+	if msg.Urgent {
+		urgency = "high"
+	}
+	req.Header.Set("Urgency", urgency)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("push: %w", err)

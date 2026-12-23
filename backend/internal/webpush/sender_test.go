@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type browser struct {
@@ -94,6 +95,12 @@ func TestSendPostsAnEncryptedMessage(t *testing.T) {
 	}
 	if plain := decrypt(t, b.key, b.auth, body); string(plain) != `{"title":"hi"}` {
 		t.Errorf("browser reads %q", plain)
+	}
+	if err := s.Send(context.Background(), b.subscription(srv.URL+"/push/abc"), Message{TTL: 20 * time.Minute, Urgent: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Header.Get("Urgency") != "high" || got.Header.Get("Ttl") != "1200" {
+		t.Errorf("urgent: %v", got.Header)
 	}
 }
 
