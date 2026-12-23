@@ -70,6 +70,7 @@ func (t *Run) position(ctx context.Context) (Point, string) {
 			return Point{}, noPosition
 		}
 		if t.readOutside || t.ideasRead {
+			t.tripStart.rearm()
 			return Point{}, positionAfterOutside
 		}
 		askCtx, cancel := context.WithTimeout(ctx, positionWait)
@@ -78,6 +79,7 @@ func (t *Run) position(ctx context.Context) (Point, string) {
 		t.here = &herePosition{point: Point{Latitude: geo.Fine(p.Latitude), Longitude: geo.Fine(p.Longitude)}, err: err}
 		if err != nil {
 			slog.Info("no position from the browser", "thread_id", t.thread.ID, "err", err)
+			t.tripStart.rearm()
 		}
 	}
 	if t.here.err != nil {
@@ -216,9 +218,26 @@ func (t *Run) hereTown(ctx context.Context) (*location.Place, string) {
 const hereNote = ` Or "` + herePlace + `": where the user is right now, which loom asks their browser for. When the user names no start, ` +
 	`the start is "` + herePlace + `": never the home their memory names, and do not ask first. A place named in the conversation wins.`
 
-// withHere is a tool whose position arguments say they take herePlace. The
-// shared definition is not written.
-func withHere(tool llm.Tool, names []string) llm.Tool {
+// The start rule, said by the tool itself: at the end of an argument alone
+// the model passed over it. boardNote is for a tool that takes no position.
+const (
+	startNote = ` When the user names no start, from is "` + herePlace + `", never the home their memory names.`
+	boardNote = ` When the user names a destination but no stop to leave from, use the connections tool from "` + herePlace + `" instead; never the stop of the home their memory names.`
+)
+
+// withHere is a tool that says where a trip starts, and whose position
+// arguments say they take herePlace. The shared definition is not written.
+func withHere(tool llm.Tool, policy *toolSpec) llm.Tool {
+	names := policy.positionArgs
+	switch {
+	case policy.startArg != "" && len(names) > 0:
+		tool.Function.Description += startNote
+	case policy.startArg != "":
+		tool.Function.Description += boardNote
+	}
+	if len(names) == 0 {
+		return tool
+	}
 	props, ok := tool.Function.Parameters["properties"].(map[string]any)
 	if !ok {
 		return tool

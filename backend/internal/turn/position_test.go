@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -174,6 +175,9 @@ func TestHereIsOfferedWithALocatorOnly(t *testing.T) {
 		r := &Run{e: e, user: testUser, thread: chat.Thread{ID: "t1"}, locator: page}
 		out := map[string]bool{}
 		for _, tool := range r.offer(newToolGate(string(classifier.Transit), "", "")) {
+			if name := tool.Function.Name; strings.HasPrefix(name, "transit__") && strings.Contains(tool.Function.Description, "never the") != (page != nil) {
+				t.Errorf("%s, page %v: description = %q", name, page != nil, tool.Function.Description)
+			}
 			raw, err := json.Marshal(tool.Function.Parameters)
 			if err != nil {
 				t.Fatal(err)
@@ -305,4 +309,165 @@ func (i *onceInbox) HasQueued(context.Context) (bool, error) { return !i.taken, 
 func (i *onceInbox) Consume(context.Context) ([]chat.Message, error) {
 	i.taken = true
 	return []chat.Message{i.message}, nil
+}
+
+// guardTurn runs a turn on a thread with prior messages and returns what the
+// model read by call id, and the starts the server got.
+func guardTurn(t *testing.T, page Locator, prior []chat.Message, content string, inbox Inbox, rounds ...[]llm.ToolCall) (map[string]string, []string) {
+	t.Helper()
+	var results []llm.StreamResult
+	for _, calls := range rounds {
+		results = append(results, llm.StreamResult{ToolCalls: calls})
+	}
+	model := &fakeToolChatClient{Results: append(results, llm.StreamResult{Content: "Done."})}
+	store := &fakeThreadStore{Thread: chat.Thread{ID: "thr_1", UserID: testUser.ID, Title: "t"}, Messages: prior}
+	var starts []string
+	out := driveTurn(t, Config{LLM: model, MCP: fakeMCPService{
+		ToolList: []llm.Tool{placeTool(connectionsName, "from", "to"), placeTool(departuresName, "stop"), placeTool("fetch__fetch")},
+		CallFunc: func(_ context.Context, name string, args map[string]any) (string, error) {
+			if name != "fetch__fetch" {
+				starts = append(starts, stringArg(args, "from")+stringArg(args, "stop"))
+			}
+			return "a train", nil
+		},
+	}}, store, content, inbox, nil, page)
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	outputs := map[string]string{}
+	for _, history := range model.Histories {
+		for _, m := range history {
+			if m.Role == "tool" {
+				outputs[m.ToolCallID] = m.Content
+			}
+		}
+	}
+	return outputs, starts
+}
+
+const departuresName = "transit__departures"
+
+func trip(id, from, to string) llm.ToolCall {
+	return call(id, connectionsName, `{"from":"`+from+`","to":"`+to+`"}`)
+}
+
+func board(id, stop string) llm.ToolCall { return call(id, departuresName, `{"stop":"`+stop+`"}`) }
+
+func TestGuessedStartIsRefusedForHere(t *testing.T) {
+	page := inLucerne()
+	// Both calls of the round are refused: the model wrote them together.
+	outputs, starts := guardTurn(t, page, nil, "when is the next train to zug departing?", nil,
+		[]llm.ToolCall{trip("c1", "Rotkreuz", "Zug"), board("c2", "Rotkreuz, Bahnhof")},
+		[]llm.ToolCall{trip("c3", "here", "Zug")},
+		// A stop on the way, once the start is known.
+		[]llm.ToolCall{board("c4", "Ebikon")})
+	if !slices.Equal(starts, []string{"47.052,8.301", "Ebikon"}) || page.asked != 1 {
+		t.Fatalf("server got %q, asked %d times", starts, page.asked)
+	}
+	for id, want := range map[string]string{"c1": startNotNamed, "c2": boardNotNamed} {
+		if !strings.HasPrefix(outputs[id], want) {
+			t.Errorf("%s reads %q", id, outputs[id])
+		}
+	}
+}
+
+func TestNamedStartRuns(t *testing.T) {
+	said := func(role chat.Role, text string) []chat.Message {
+		return []chat.Message{{ID: "m1", Role: role, Content: text}}
+	}
+	quoted := []chat.Message{{ID: "m1", Role: chat.RoleUser, Content: "from Rotkreuz", ReadOutside: true}}
+	page := inLucerne()
+	for name, c := range map[string]struct {
+		prior   []chat.Message
+		content string
+		call    llm.ToolCall
+		page    Locator
+		runs    bool
+	}{
+		"this message":        {nil, "from zurich to Bern", trip("c1", "Zürich HB", "Bern"), page, true},
+		"without from":        {nil, "Bern to Zug", trip("c1", "Bern", "Zug"), page, true},
+		"no preposition":      {nil, "departures Olten please", board("c1", "Olten"), page, true},
+		"both in one town":    {nil, "from Zürich to Zürich Flughafen", trip("c1", "Zürich HB", "Zürich Flughafen"), page, true},
+		"earlier message":     {said(chat.RoleUser, "I am in Rotkreuz"), "to Zug?", trip("c1", "Rotkreuz", "Zug"), page, true},
+		"earlier trip":        {said(chat.RoleUser, "Bern to Zug"), "and tomorrow?", trip("c1", "Bern", "Zug"), page, true},
+		"short name":          {nil, "von Au nach Bern", trip("c1", "Au", "Bern"), page, true},
+		"the town Zug":        {nil, "der nächste Zug von Zug nach Bern", trip("c1", "Zug, Bahnhof", "Bern"), page, true},
+		"arrivals":            {nil, "when does the train from Bern get in?", call("c1", departuresName, `{"stop":"Rotkreuz","arrivals":true}`), page, true},
+		"no page to be asked": {nil, "to Zug?", trip("c1", "Rotkreuz", "Zug"), nil, true},
+		"earlier destination": {said(chat.RoleUser, "next train to Rotkreuz?"), "and to Zug?", trip("c1", "Rotkreuz", "Zug"), page, false},
+		"loom said it":        {said(chat.RoleAssistant, "From Rotkreuz at 9"), "to Zug?", trip("c1", "Rotkreuz", "Zug"), page, false},
+		"a quote said it":     {quoted, "to Zug?", trip("c1", "Rotkreuz", "Zug"), page, false},
+		"only the end named":  {nil, "to Zürich HB", trip("c1", "Zürich Oerlikon", "Zürich HB"), page, false},
+		"board of the end":    {nil, "next train to Olten?", board("c1", "Olten"), page, false},
+		"Zug is a train":      {nil, "ab Bern der nächste Zug nach Basel?", trip("c1", "Zug", "Basel"), page, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outputs, starts := guardTurn(t, c.page, c.prior, c.content, nil, []llm.ToolCall{c.call})
+			if got := len(starts) == 1; got != c.runs {
+				t.Fatalf("ran = %v, the model reads %q", got, outputs["c1"])
+			}
+		})
+	}
+}
+
+// One start named or repeated says nothing of another.
+func TestEachStartIsCheckedOnItsOwn(t *testing.T) {
+	_, starts := guardTurn(t, inLucerne(), nil, "from Bern home, and then to Basel", nil,
+		[]llm.ToolCall{trip("c1", "Bern", "Rotkreuz"), trip("c2", "Rotkreuz", "Basel")},
+		[]llm.ToolCall{board("c3", "Cham")},
+		[]llm.ToolCall{board("c4", "Rotkreuz, Bahnhof")})
+	if !slices.Equal(starts, []string{"Bern", "Rotkreuz, Bahnhof"}) {
+		t.Fatalf("server got %q", starts)
+	}
+}
+
+// Told that the position is not asked for, the model falls back to the home.
+func TestGuessIsRefusedAgainAfterOutside(t *testing.T) {
+	guess := trip("c3", "Rotkreuz", "Zug")
+	outputs, starts := guardTurn(t, inLucerne(), nil, "to Zug?", nil,
+		[]llm.ToolCall{trip("c1", "Rotkreuz", "Zug"), call("f", "fetch__fetch", `{}`)},
+		[]llm.ToolCall{trip("c2", "here", "Zug")}, []llm.ToolCall{guess}, []llm.ToolCall{trip("c4", "here", "Zug")},
+		[]llm.ToolCall{trip("c5", "Rotkreuz", "Zug")})
+	if !strings.HasPrefix(outputs["c3"], positionAfterOutside) || !slices.Equal(starts, []string{"Rotkreuz"}) {
+		t.Fatalf("server got %q, the model reads %q", starts, outputs["c3"])
+	}
+}
+
+func TestRepeatedStartRuns(t *testing.T) {
+	_, starts := guardTurn(t, inLucerne(), nil, "from home to Zug", nil,
+		[]llm.ToolCall{trip("c1", "Rotkreuz", "Zug")}, []llm.ToolCall{trip("c2", "Rotkreuz", "Zug")})
+	if !slices.Equal(starts, []string{"Rotkreuz"}) {
+		t.Fatalf("server got %q", starts)
+	}
+}
+
+func TestGuessedStartWithoutAPosition(t *testing.T) {
+	denied := &fakeLocator{err: ErrNoPosition}
+	outputs, starts := guardTurn(t, denied, nil, "to Zug?", nil,
+		[]llm.ToolCall{trip("c1", "Rotkreuz", "Zug")}, []llm.ToolCall{trip("c2", "here", "Zug")}, []llm.ToolCall{trip("c3", "Rotkreuz", "Zug")})
+	if len(starts) != 0 || !strings.HasPrefix(outputs["c3"], noPosition) {
+		t.Fatalf("server got %q, the model reads %q", starts, outputs["c3"])
+	}
+	outputs, starts = guardTurn(t, inLucerne(), nil, "to Zug?", nil,
+		[]llm.ToolCall{call("f", "fetch__fetch", `{}`)}, []llm.ToolCall{trip("c1", "Rotkreuz", "Zug")})
+	if len(starts) != 0 || !strings.HasPrefix(outputs["c1"], positionAfterOutside) {
+		t.Fatalf("server got %q, the model reads %q", starts, outputs["c1"])
+	}
+}
+
+// A board takes no position: "here" must not reach the server as a name.
+func TestBoardRefusesHere(t *testing.T) {
+	outputs, starts := guardTurn(t, inLucerne(), nil, "next trains from here?", nil, []llm.ToolCall{board("c1", "here")}, []llm.ToolCall{board("c2", "Here")})
+	if len(starts) != 0 || outputs["c2"] != boardNotHere {
+		t.Fatalf("server got %q, the model reads %q", starts, outputs["c2"])
+	}
+}
+
+func TestQueuedMessageGuardsItsOwnStart(t *testing.T) {
+	inbox := &onceInbox{message: chat.Message{ID: "q1", Role: chat.RoleUser, Content: "and from Baar?", ClientMessageID: "phone"}}
+	outputs, starts := guardTurn(t, inLucerne(), nil, "Bern to Zug", inbox,
+		[]llm.ToolCall{trip("c1", "Bern", "Zug")}, []llm.ToolCall{trip("c2", "Rotkreuz", "Zug")}, []llm.ToolCall{trip("c3", "Baar", "Zug")})
+	if !slices.Equal(starts, []string{"Bern", "Baar"}) {
+		t.Fatalf("server got %q, the model reads %q", starts, outputs)
+	}
 }

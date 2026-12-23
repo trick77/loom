@@ -432,8 +432,8 @@ func (t *Run) offer(gate toolGate) []llm.Tool {
 		if policy.documentGenerator {
 			t.offeredDocTools[tool.Function.Name] = true
 		}
-		if t.locator != nil && len(policy.positionArgs) > 0 {
-			tools[i] = withHere(tool, policy.positionArgs)
+		if t.locator != nil {
+			tools[i] = withHere(tool, policy)
 		}
 	}
 	return tools

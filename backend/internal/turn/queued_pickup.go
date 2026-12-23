@@ -61,6 +61,8 @@ func (t *Run) pickUpQueued(ctx context.Context, prefix, rounds []llm.Message, b 
 	// The message may come from another device: the position known is not
 	// where that one is.
 	t.sendID, t.here = queued[len(queued)-1].ClientMessageID, nil
+	t.tripStart = startGuard{}
+	t.noteUserWords(true, queued...)
 	for _, m := range queued {
 		_ = t.stream.SendJSON("user_message", m)
 		next = append(next, llm.Message{Role: "user", Content: m.Content})

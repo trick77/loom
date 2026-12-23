@@ -333,6 +333,8 @@ func (t *Run) RunAssistantLoop(ctx context.Context) (out LoopResult, outErr erro
 							return LoopResult{}, err
 						}
 					}
+				} else if refusal := t.guessedStart(call, round); refusal != "" {
+					output = refusal
 				} else if here, refusal := t.hereArgs(ctx, call); refusal != "" {
 					output = refusal
 				} else {

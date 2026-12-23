@@ -91,6 +91,11 @@ type toolSpec struct {
 	// is now: loom asks the browser and puts the point in (hereArgs), or, for
 	// a built-in, the tool does (Run.position).
 	positionArgs []string
+	// startArg is the argument a trip starts at: a place the user did not
+	// name is refused there (guessedStart).
+	startArg string
+	// startUnless is the flag that makes startArg no start: an arrivals board.
+	startUnless string
 	// pageOnly keeps a tool loom's pages call out of every turn: the model
 	// has no use for it, and its calls would spend a limit the page needs
 	// (the weather's reverse lookup: one map request a second, for everyone).
@@ -210,7 +215,8 @@ var mcpPolicies = append(slices.Clone(webToolPolicies),
 	toolSpec{name: weather.ReverseGeocodeTool, pageOnly: true},
 	// Not the departure board: the provider answers a bare point there with a
 	// 400 (measured 2026-12-23), while a connection starts with the walk.
-	toolSpec{name: mcp.ExposedToolName(mcp.TransitServer, mcp.TransitConnectionsTool), positionArgs: []string{"from", "to"}},
+	toolSpec{name: mcp.ExposedToolName(mcp.TransitServer, mcp.TransitConnectionsTool), positionArgs: []string{"from", "to"}, startArg: "from"},
+	toolSpec{name: mcp.ExposedToolName(mcp.TransitServer, mcp.TransitDeparturesTool), startArg: "stop", startUnless: "arrivals"},
 )
 
 // toolPolicy returns the spec that holds name's round policy: this engine's
