@@ -284,6 +284,24 @@ func TestNewServiceFromConfigsDropsFailedBestEffortServer(t *testing.T) {
 	}
 }
 
+// loom calls the traffic tools itself: a turn never sees them, whoever serves
+// them, and any other tool of that server stays offered.
+func TestTrafficToolsAreLoomsAlone(t *testing.T) {
+	server := toolServer(t, TrafficRouteTool, TrafficStatusTool, "other")
+	t.Cleanup(server.Close)
+	best := Config{Servers: map[string]ServerConfig{TrafficServer: {Transport: TransportStreamableHTTP, URL: server.URL}}}
+	service, err := NewServiceFromConfigs(context.Background(), Config{}, best, server.Client(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools := service.ToolsFor(nil); len(tools) != 1 || tools[0].Function.Name != ExposedToolName(TrafficServer, "other") {
+		t.Fatalf("offered = %+v", tools)
+	}
+	if !service.HasTool(ExposedToolName(TrafficServer, TrafficRouteTool)) || !service.HasTool(ExposedToolName(TrafficServer, TrafficStatusTool)) {
+		t.Fatal("loom cannot call the traffic tools")
+	}
+}
+
 // CoversGated: a category covers the gated servers only when every one the
 // account may use lists it; a server the account may not use does not count.
 func TestCoversGated(t *testing.T) {

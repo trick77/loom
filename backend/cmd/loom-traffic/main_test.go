@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -62,6 +63,14 @@ func TestServerNeedsTheToken(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("token %q, no bearer: %d", token, rec.Code)
 		}
+	}
+}
+
+// loom addresses the contract by its own copy of the names: they must match
+// the server's.
+func TestContractNamesMatchLoom(t *testing.T) {
+	if mcp.TrafficServer != serverName || mcp.TrafficRouteTool != routeTool || mcp.TrafficStatusTool != statusTool {
+		t.Fatal("loom's traffic contract names drifted from loom-traffic's")
 	}
 }
 

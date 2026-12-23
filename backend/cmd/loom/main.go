@@ -180,6 +180,7 @@ func runServer() error {
 	}
 	discoveredTools, imageToolUp, searchToolUp, searchServerUp, docgenTools := 0, false, false, false, 0
 	weatherToolUp, shopToolUp, shopServerUp, transitToolUp, transitServerUp := false, false, false, false, false
+	trafficToolUp, trafficServerUp := false, false
 	if toolService != nil {
 		discoveredTools = len(toolService.Tools())
 		weatherToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.WeatherServer, mcp.WeatherForecastTool))
@@ -187,6 +188,8 @@ func runServer() error {
 		shopServerUp = mcpService.Answered(mcp.ShopServer)
 		transitToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.TransitServer, mcp.TransitConnectionsTool))
 		transitServerUp = mcpService.Answered(mcp.TransitServer)
+		trafficToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.TrafficServer, mcp.TrafficStatusTool))
+		trafficServerUp = mcpService.Answered(mcp.TrafficServer)
 		imageToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.ImagegenServer, mcp.ImagegenTool))
 		searchToolUp = toolService.HasTool(mcp.ExposedToolName(mcp.SearchServer, mcp.SearchTool))
 		searchServerUp = mcpService.Answered(mcp.SearchServer)
@@ -235,6 +238,8 @@ func runServer() error {
 		ShopServerUp:        shopServerUp,
 		TransitToolUp:       transitToolUp,
 		TransitServerUp:     transitServerUp,
+		TrafficToolUp:       trafficToolUp,
+		TrafficServerUp:     trafficServerUp,
 	})
 
 	// Post-turn refreshes outlive their request; serve() drains this group before
@@ -572,6 +577,11 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 	// the URL; without a token public transport is simply off.
 	if cfg.TransitOn() {
 		out.FileServers.Servers[mcp.TransitServer] = mcp.TransitServerConfig(cfg.TransitURL, cfg.TransitToken)
+	}
+	// loom-traffic likewise (docs/traffic.md): a dead sidecar costs the way to
+	// work's traffic. loom calls it itself, no turn is offered its tools.
+	if cfg.TrafficOn() {
+		out.FileServers.Servers[mcp.TrafficServer] = mcp.TrafficServerConfig(cfg.TrafficURL, cfg.TrafficToken)
 	}
 	// loom-docgen likewise (docs/docgen.md): a dead sidecar costs the
 	// document tools. An mcp.json server named docgen replaces it.
