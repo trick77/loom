@@ -35,7 +35,7 @@ test("opens a menu of the slots, each with its description, and switches", () =>
   expect(items).toHaveLength(2);
   expect(items[0]).toHaveAttribute("aria-checked", "true");
   expect(items[1]).toHaveTextContent("Deep Model");
-  expect(items[1]).toHaveTextContent("Thinks longer, for hard problems");
+  expect(items[1]).toHaveTextContent("Expert, for hard problems");
   expect(items[0]).toHaveTextContent("Fast, for everyday questions");
 
   fireEvent.click(items[1]);

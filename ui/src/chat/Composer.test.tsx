@@ -28,6 +28,37 @@ function composer(props: Partial<ComponentProps<typeof Composer>> = {}) {
   );
 }
 
+// A touch keyboard has no Shift+Enter to break a line with.
+test("Enter sends with a mouse and breaks the line on a touch device", () => {
+  const onSend = vi.fn();
+  const { unmount } = render(composer({ draft: "hello", onSend }));
+  expect(fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" })).toBe(
+    false,
+  );
+  expect(onSend).toHaveBeenCalledTimes(1);
+  unmount();
+
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  render(composer({ draft: "hello", onSend }));
+  // Not prevented: the browser breaks the line.
+  expect(fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" })).toBe(
+    true,
+  );
+  expect(onSend).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(onSend).toHaveBeenCalledTimes(2);
+
+  // A tablet with a keyboard attached still counts as touch.
+  const textarea = screen.getByRole("textbox");
+  fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
+  fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+  expect(onSend).toHaveBeenCalledTimes(4);
+});
+
 // The label is the configured model's display name from /api/model (its
 // llmwire profile), not a name baked into the UI.
 test("labels the composer with the model's display name from /api/model", async () => {
