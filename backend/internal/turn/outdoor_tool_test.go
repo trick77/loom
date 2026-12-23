@@ -224,6 +224,7 @@ func TestOutdoorWindowsWeekRank(t *testing.T) {
 	}{
 		"good days":     {`{"activity":"run","day":"week"}`, false, outdoorWeekByDate, false},
 		"best asked":    {`{"activity":"run","day":"week","best":true}`, false, outdoorWeekBest, true},
+		"best, no day":  {`{"activity":"run","best":true}`, false, outdoorWeekBest, true},
 		"no good day":   {`{"activity":"run","day":"week"}`, true, outdoorWeekNoneGood, true},
 		"best, no good": {`{"activity":"run","day":"week","best":true}`, true, outdoorWeekNoneGood, true},
 	} {
