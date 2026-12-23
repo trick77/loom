@@ -7,6 +7,7 @@ import {
   type LocatedTown,
 } from "../api";
 import { AuthExpiredError } from "../api/http";
+import { currentPosition } from "../geolocation";
 
 // A town is all that is needed: no GPS fix, a position up to ten minutes old
 // will do.
@@ -18,39 +19,9 @@ const positionOptions: PositionOptions = {
 
 const geolocationDenied = 1;
 
-// positionWait bounds the whole ask: the browser's timeout starts only once
-// the user allowed it, and a prompt dismissed without an answer (some
-// browsers on "not now") never calls back.
-const positionWait = 30 * 1000;
-
-function currentPosition(): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(
-      () => reject({ code: 3 } as GeolocationPositionError),
-      positionWait,
-    );
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        window.clearTimeout(timer);
-        resolve(position);
-      },
-      (err) => {
-        window.clearTimeout(timer);
-        reject(err);
-      },
-      positionOptions,
-    );
-  });
-}
-
 /** Why locating failed: access denied, no position, no town there, or the
  * map provider busy (a retry may answer). */
 export type LocateFailure = "denied" | "failed" | "noTown" | "retry";
-
-// canGeolocate reports whether this browser can be asked for a position.
-export function canGeolocate(): boolean {
-  return typeof navigator !== "undefined" && "geolocation" in navigator;
-}
 
 // useLocate asks the browser for its position and keeps the town there as
 // where the user is (over the memory's places). locate resolves to the town,
@@ -71,7 +42,7 @@ export function useLocate(onSessionExpired: () => void) {
     try {
       let position: GeolocationPosition;
       try {
-        position = await currentPosition();
+        position = await currentPosition(positionOptions);
       } catch (err) {
         setFailure(
           (err as GeolocationPositionError | undefined)?.code ===

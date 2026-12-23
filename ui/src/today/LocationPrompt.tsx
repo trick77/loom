@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { PlaceNotFoundError, setLocation } from "../api";
 import { describeActionError } from "../chat/actionErrors";
 import { LocateButton } from "./LocateButton";
-import { canGeolocate, useLocate, type LocateFailure } from "./useLocate";
+import { canGeolocate } from "../geolocation";
+import { useLocate, type LocateFailure } from "./useLocate";
 
 const failureText: Record<LocateFailure, string> = {
   denied: "today.location.locateDenied",

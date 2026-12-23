@@ -1,3 +1,4 @@
+import { locateHeaders } from "./position";
 import { request, requestJSON } from "./http";
 import { browserTimezone } from "./schedules";
 import type {
@@ -200,7 +201,10 @@ export async function queueMessage(
     {
       method: "POST",
       // The turn this message starts reads its date in the user's zone.
-      headers: { "X-Loom-Timezone": browserTimezone() },
+      headers: {
+        "X-Loom-Timezone": browserTimezone(),
+        ...locateHeaders(clientMessageId),
+      },
       json: {
         content,
         clientMessageId,

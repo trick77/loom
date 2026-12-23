@@ -12,6 +12,7 @@ export * from "./artifacts";
 export * from "./documents";
 export * from "./sharing";
 export * from "./stream";
+export * from "./position";
 export * from "./user";
 export * from "./mcp";
 export * from "./schedules";

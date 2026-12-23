@@ -95,6 +95,7 @@ export const en = {
     useIncognito: "Use incognito",
   },
   thread: {
+    locating: "Getting your location…",
     sendFailed: "Message failed to send.",
     header: "Thread header",
     manageSharing: "Manage sharing",
@@ -148,6 +149,7 @@ export const en = {
       lookupIp: "Looking up {{ip}}",
       lookupIpAddress: "Looking up an IP address",
       roadTraffic: "Traffic {{way}}",
+      here: "current location",
       roadTrafficToWork: "Traffic on your way to work",
       searchWeb: "Searching the web",
       usingWebSearch: "Using web search",

@@ -14,7 +14,8 @@ import type { TodayLocation } from "../api/today";
 import { useEscapeKey } from "../chat/useEscapeKey";
 import { useOutsideRefPointerDown } from "../chat/useOutsidePointerDown";
 import { LocateButton } from "./LocateButton";
-import { canGeolocate, useLocate, type LocateFailure } from "./useLocate";
+import { canGeolocate } from "../geolocation";
+import { useLocate, type LocateFailure } from "./useLocate";
 import { PinIcon } from "./WeatherIcon";
 
 const failureText: Record<LocateFailure, string> = {

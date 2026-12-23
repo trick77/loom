@@ -287,6 +287,11 @@ export function summarizeToolCall(
   if (name === "road_traffic") {
     const towns = [stringValue(args, ["from"]), stringValue(args, ["to"])]
       .filter((town) => town !== undefined)
+      .map((town) =>
+        town.trim().toLowerCase() === "here"
+          ? i18n.t("activityTrace.trace.here")
+          : town,
+      )
       .join(" – ");
     const way = [stringValue(args, ["road"]), towns].filter(Boolean).join(" ");
     return {

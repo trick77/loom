@@ -144,6 +144,9 @@ describe("activity trace model", () => {
         '{"road":"A14","from":"Rotkreuz","to":"Luzern"}',
       ),
     ).toMatchObject({ kind: "lookup", title: "Traffic A14 Rotkreuz – Luzern" });
+    expect(
+      summarizeToolCall("road_traffic", '{"from":"here","to":"Beckenried"}'),
+    ).toMatchObject({ title: "Traffic current location – Beckenried" });
     expect(summarizeToolCall("road_traffic", "{}")).toMatchObject({
       title: "Traffic on your way to work",
     });
