@@ -87,7 +87,7 @@ export function SharePage({ shareId }: { shareId: string }) {
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 pt-8 [scrollbar-gutter:stable_both-edges] md:px-8">
+      <div className="ui-transcript flex-1 overflow-y-auto px-4 pt-8 [scrollbar-gutter:stable_both-edges] md:px-8">
         <div className="ui-thread-rail mx-auto w-full max-w-[720px] space-y-6 pb-16">
           <ShareNotice />
           {messages.map((message) => (

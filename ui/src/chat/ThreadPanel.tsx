@@ -716,7 +716,7 @@ export function ThreadPanel({
         <div
           ref={transcriptRef}
           aria-label={t("thread.transcript")}
-          className="flex h-full flex-col overflow-y-auto px-6 pt-10 [scrollbar-gutter:stable_both-edges] md:px-8"
+          className="ui-transcript flex h-full flex-col overflow-y-auto px-4 pt-10 [scrollbar-gutter:stable_both-edges] md:px-8"
           onScroll={refreshScrollState}
           onTouchMove={disengageAutoScroll}
           onWheel={handleWheel}
@@ -869,7 +869,7 @@ export function ThreadPanel({
           <div
             ref={dockRef}
             aria-label={t("thread.composerDock")}
-            className="pointer-events-none sticky bottom-0 -mx-6 bg-bg px-6 pb-[14px] pt-4 md:-mx-8 md:px-8"
+            className="pointer-events-none sticky bottom-0 -mx-4 bg-bg px-4 pb-[14px] pt-4 md:-mx-8 md:px-8"
           >
             <div className="pointer-events-none absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-bg to-transparent" />
             <div className="ui-thread-rail pointer-events-auto mx-auto w-full max-w-[754px]">

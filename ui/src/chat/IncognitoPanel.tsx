@@ -173,7 +173,7 @@ export function IncognitoPanel({
           <div
             ref={transcriptRef}
             aria-label={t("incognito.transcriptLabel")}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-6 md:px-8"
+            className="ui-transcript flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 md:px-8"
             role="region"
           >
             <div className="mx-auto w-full max-w-[720px] flex-1 space-y-6 pb-8">
@@ -198,7 +198,7 @@ export function IncognitoPanel({
             </div>
             <div
               aria-label={t("incognito.composerDock")}
-              className="sticky bottom-0 -mx-6 bg-[#141412] px-6 pb-4 pt-3 md:-mx-8 md:px-8"
+              className="sticky bottom-0 -mx-4 bg-[#141412] px-4 pb-4 pt-3 md:-mx-8 md:px-8"
             >
               <div className="mx-auto w-full max-w-[754px]">
                 {composer}

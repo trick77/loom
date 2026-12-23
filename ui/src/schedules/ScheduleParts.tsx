@@ -420,13 +420,13 @@ export function ScheduleEditDialog({
               </div>
             )}
             {!typing && preview.kind !== "loading" && shown !== null && (
-              <div className="mt-2 flex items-start gap-2.5 rounded-[10px] border border-[#3a3a37] bg-[#2d2d2b] px-3 py-2.5">
+              <div className="mt-2 flex items-start gap-2.5 rounded-[10px] border border-[#3a3a37] bg-[#2d2d2b] px-3 py-2.5 max-sm:flex-wrap">
                 <Icon
                   name="clock"
                   size="17px"
                   className="mt-0.5 text-accent-strong"
                 />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-sm:min-w-[calc(100%-40px)]">
                   <div className="text-[14px] text-[#f4f0e8]">
                     {slotText(shown.cron, shown.summary, i18n.language, t)}{" "}
                     <span className="text-[#8f8b82]">· {shown.timezone}</span>
@@ -450,7 +450,7 @@ export function ScheduleEditDialog({
                   type="button"
                   title={t("schedules.form.rerollTitle")}
                   onClick={() => setRerolls((n) => n + 1)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[13px] text-[#d5d2c9] hover:bg-[#4a4a46]"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[13px] text-[#d5d2c9] hover:bg-[#4a4a46] max-sm:ml-[18px]"
                 >
                   <Icon name="retry" size="14px" />
                   {t("schedules.form.reroll")}
