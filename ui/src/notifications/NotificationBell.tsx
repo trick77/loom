@@ -29,6 +29,7 @@ import {
   useOutsidePointerDown,
 } from "../chat/useOutsidePointerDown";
 import { formatTimeAgo } from "../timeago";
+import { CarIcon } from "../today/CarIcon";
 
 // POLL_MS is how often the unread count is read; it is read on focus too.
 export const POLL_MS = 60_000;
@@ -112,10 +113,23 @@ function useNotifications(onOpen: (notification: AppNotification) => void) {
     announce(THREAD_NEWS_CHANGED);
     const fresh = count - before;
     const list = await load();
-    const newest = list?.find((n) => n.readAt === null);
+    const unreadList = list?.filter((n) => n.readAt === null) ?? [];
+    const newest: AppNotification | undefined = unreadList[0];
+    // What disturbs the way to work is told in full, never as a count, and
+    // stays until clicked; one put away earlier does not come back.
+    const commute = unreadList
+      .slice(0, fresh)
+      .find((n) => n.kind === "commute");
     // A toast still up counts the new news in rather than losing its own.
     setToast((current) => {
+      if (commute) return { kind: "one", notification: commute };
       const kept = current === null ? 0 : stillUnread(current, list, count);
+      if (
+        kept > 0 &&
+        current?.kind === "one" &&
+        current.notification.kind === "commute"
+      )
+        return current;
       const total = Math.min(kept + fresh, count);
       return total > 1 || !newest
         ? { kind: "many", count: total }
@@ -403,6 +417,25 @@ function NotificationToast({
   const { t } = useTranslation();
   const toast = n.toast;
   if (toast === null) return null;
+  // Nothing to aim for on the road: the whole toast is the button.
+  if (toast.kind === "one" && toast.notification.kind === "commute") {
+    return createPortal(
+      <div
+        role="status"
+        className="fixed inset-x-3 top-12 z-50 font-sans text-[14px] md:inset-x-auto md:bottom-5 md:right-5 md:top-auto md:w-[360px]"
+      >
+        <button
+          type="button"
+          title={t("notifications.dismiss")}
+          className="w-full rounded-xl border border-[#454540] bg-[#363632] px-3.5 py-3 text-left shadow-[0_18px_40px_rgba(0,0,0,0.45)] hover:bg-[#3f3f3a]"
+          onClick={() => n.openItem(toast.notification)}
+        >
+          <NotificationText notification={toast.notification} />
+        </button>
+      </div>,
+      document.body,
+    );
+  }
   return createPortal(
     <div
       role="status"
@@ -458,17 +491,28 @@ function NotificationToast({
   );
 }
 
-// Each kind's tile: a failed schedule warns, an idea's follow-up is the bulb.
+// Each kind's tile: a failed schedule warns, an idea's follow-up is the bulb,
+// the way to work the car.
 const tiles: Record<
   AppNotification["kind"],
-  { icon: Parameters<typeof Icon>[0]["name"]; className: string }
+  { icon: ReactNode; className: string }
 > = {
-  schedule_run: { icon: "clock", className: "bg-[#2c2c29] text-[#d8d5cc]" },
+  schedule_run: {
+    icon: <Icon name="clock" size="17px" />,
+    className: "bg-[#2c2c29] text-[#d8d5cc]",
+  },
   schedule_disabled: {
-    icon: "alertCircle",
+    icon: <Icon name="alertCircle" size="17px" />,
     className: "bg-[rgba(217,83,79,0.16)] text-[#ec8f8b]",
   },
-  idea_due: { icon: "bulb", className: "bg-unread/16 text-unread-ink" },
+  idea_due: {
+    icon: <Icon name="bulb" size="17px" />,
+    className: "bg-unread/16 text-unread-ink",
+  },
+  commute: {
+    icon: <CarIcon size={18} />,
+    className: "bg-aq-very-poor/16 text-aq-very-poor",
+  },
 };
 
 function NotificationText({ notification }: { notification: AppNotification }) {
@@ -479,7 +523,7 @@ function NotificationText({ notification }: { notification: AppNotification }) {
       <div
         className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${tile.className}`}
       >
-        <Icon name={tile.icon} size="17px" />
+        {tile.icon}
       </div>
       <div className="min-w-0 flex-1">
         <div className="font-medium leading-[19px] text-[#ecece6]">

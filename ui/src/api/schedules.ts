@@ -80,7 +80,7 @@ export type ScheduleMemoryKind = "sources" | "queries";
 
 export type AppNotification = {
   id: string;
-  kind: "schedule_run" | "schedule_disabled" | "idea_due";
+  kind: "schedule_run" | "schedule_disabled" | "idea_due" | "commute";
   scheduleId: string | null;
   /** idea_due: the idea to follow up. */
   ideaId?: string | null;

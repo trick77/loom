@@ -804,6 +804,25 @@ export const de = {
       "Feste Anweisungen, die du Loom gegeben hast. Füge sie hinzu, ändere oder entferne sie, indem du es Loom im Chat sagst.",
     otherInstructionsEmpty: "Noch keine gespeicherten Anweisungen.",
   },
+  commute: {
+    heading: "Arbeitsweg",
+    description:
+      "Aus deinen Erinnerungen gelesen. Loom prüft die Strecke ab 30 Minuten vor der Fahrt und meldet sich nur, wenn etwas stört. Stimmt etwas nicht, sag es Loom im Chat.",
+    leg: "{{from}} nach {{to}} über die {{road}}",
+    dayRange: "{{from}} bis {{to}}",
+    time: "{{start}} bis {{end}}",
+    watch: "Verkehr prüfen",
+    push: "Push bei Störungen",
+    pushHint:
+      "Bei Unfall, Sperrung oder Panne sofort. Ohne Meldung nur, wenn es deutlich langsamer ist als sonst um diese Zeit.",
+    problemRoad:
+      "Mehrere Autobahnen passen ({{roads}}). Sag Loom im Chat, welche du nimmst, dann prüft es die Strecke.",
+    problemRoute:
+      "Dafür findet Loom keine Schweizer Autobahnstrecke. Sag Loom im Chat genauer, von wo nach wo und über welche Autobahn du fährst.",
+    saveFailed: "Konnte nicht gespeichert werden.",
+    credit:
+      "Quelle: Bundesamt für Strassen (ASTRA), Verkehrsdatenplattform (VDP)",
+  },
   toolActions: {
     ask: "ausführen?",
     run: "Ausführen",
@@ -1214,6 +1233,25 @@ export const de = {
       snow: "Ab {{from}} Schnee",
       storm: "Ab {{from}} Gewitter",
       frost: "Ab {{from}} Frost",
+    },
+    commute: {
+      headline: "{{road}} {{what}} Richtung {{towards}}",
+      levels: { slow: "stockend", jam: "Stau" },
+      kinds: {
+        accident: "Unfall",
+        closure: "Sperrung",
+        obstruction: "Hindernis",
+        breakdown: "Pannenfahrzeug",
+        lane: "Fahrstreifen gesperrt",
+        weather: "Unwetter",
+        roadworks: "Baustelle",
+      },
+      between: "zwischen {{from}} und {{to}}",
+      at: "bei {{place}}",
+      speed: "{{speed}} km/h",
+      speedNormal: "{{speed}} statt {{normal}} km/h",
+      speedUsual: "{{speed}} statt üblich {{normal}} km/h",
+      hide: "Für diese Fahrt ausblenden",
     },
     warningTonight: {
       rain: "Heute Abend ab {{from}} Regen",

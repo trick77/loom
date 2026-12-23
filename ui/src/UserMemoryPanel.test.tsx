@@ -11,6 +11,7 @@ vi.mock("./api", async () => {
     ...actual,
     getUserFacts: vi.fn(),
     getUserDirectives: vi.fn(),
+    getCommute: vi.fn().mockResolvedValue(null),
   };
 });
 
