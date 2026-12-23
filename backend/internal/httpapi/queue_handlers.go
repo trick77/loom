@@ -62,6 +62,8 @@ func (s *server) handleQueueMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user.Timezone = s.rememberTimezone(r.Context(), user, r)
+	// Before the message is queued: a running turn may take it at once.
+	s.locatable.note(r, user.ID, body.ClientMessageID)
 	liveCtx, endLive := s.detachedFromClient(r.Context())
 	streamCtx, cancelStream := context.WithCancelCause(liveCtx)
 	hub := newTurnHub()

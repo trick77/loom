@@ -116,6 +116,7 @@ func (s *server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 	streamCtx, cancelStream := context.WithCancelCause(liveCtx)
 	// The turn writes its events into the hub, never to a client directly.
 	hub := newTurnHub()
+	s.locatable.note(r, user.ID, body.ClientMessageID)
 	entry, unregister := s.activeStreams.registerStream(user.ID, threadID, body.ClientMessageID, cancelStream, hub)
 	writer, err := sse.Open(w)
 	if err != nil {

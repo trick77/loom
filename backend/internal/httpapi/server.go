@@ -154,6 +154,8 @@ type server struct {
 	publicURL             string
 	indexHTML             func() ([]byte, bool)
 	activeStreams         activeStreamRegistry
+	// locatable are the recent sends whose page answers a position_request.
+	locatable locatableSends
 	// pollHold is a long poll's wait (pollHold when zero; tests shorten it).
 	pollHold time.Duration
 	// runStreams holds the scheduled runs whose research (the only part that
@@ -540,6 +542,7 @@ func NewWithWorkers(d Deps) (http.Handler, *MemoryWorker, *ScheduleWorker, *Comm
 	mux.Handle("DELETE /api/threads/{threadID}", s.requireAuth(http.HandlerFunc(s.handleDeleteThread)))
 	mux.Handle("POST /api/threads/{threadID}/messages:stream", s.requireAuth(http.HandlerFunc(s.handleStreamMessage)))
 	mux.Handle("POST /api/threads/{threadID}/messages:stop", s.requireAuth(http.HandlerFunc(s.handleStopStreamMessage)))
+	mux.Handle("POST /api/threads/{threadID}/messages:position", s.requireAuth(http.HandlerFunc(s.handleAnswerPosition)))
 	mux.Handle("GET /api/threads/{threadID}/messages:attach", s.requireAuth(http.HandlerFunc(s.handleAttachStreamMessage)))
 	mux.Handle("GET /api/threads/{threadID}/messages:poll", s.requireAuth(http.HandlerFunc(s.handlePollStreamMessage)))
 	mux.Handle("POST /api/threads/{threadID}/messages:queue", s.requireAuth(http.HandlerFunc(s.handleQueueMessage)))

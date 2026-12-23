@@ -31,6 +31,8 @@ type turnHub struct {
 	// changed is closed and replaced on every append and on close, waking the
 	// followers.
 	changed chan struct{}
+	// asked is the position the turn waits for (Position); nil for none.
+	asked *positionAsk
 }
 
 // eventWriter is the client end of a follower; *sse.Writer satisfies it.
