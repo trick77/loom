@@ -24,7 +24,9 @@ memory otherwise.
 `from` and `to` are a stop, an address with its town, a place of interest or `latitude,longitude`; `stop` a stop or
 coordinates. The tool looks the name up itself and says what it took it for, with the next matches, unless a place of
 exactly that name exists: a separate lookup tool cost a round per place. A name with a number is tried as an address
-first, among stops alone its street matches a stop in another town; without an exact match both kinds are looked up. `time` is Swiss local time (`YYYY-MM-DDTHH:MM`, or
+first, among stops alone its street matches a stop in another town; without an exact match both kinds are looked up. A town
+with a word for its station (`Bern HB`, `Bahnhof Olten`, `Lausanne gare`) is the railway station: the planner knows `HB` in Zürich only and read
+`Bern HB` as `Muri b. Bern, Hübeliweg`, and calls a main station by the town alone (2026-12-23). A board of `Bern Bahnhof` stays the bus stop, the station named beside it. `time` is Swiss local time (`YYYY-MM-DDTHH:MM`, or
 `HH:MM` for today), default now. `language` is `de`, `fr`, `it` or `en`, else `de`.
 
 The answer is text. Disruption notices are listed once, lettered (`[disruption A]`) at each ride they apply to; numbers

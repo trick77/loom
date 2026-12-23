@@ -397,6 +397,97 @@ func TestLivePlaceAnswers(t *testing.T) {
 	}
 }
 
+// The planner's answers of 2026-12-23: a main station goes by its town, "HB" is
+// letters to it outside Zürich, and a "Bahnhof" is the bus stop.
+func TestStationNames(t *testing.T) {
+	fake := newFake()
+	fake.trips = disruptedTrip
+	fake.places = map[string]string{}
+	for query, names := range map[string][]string{
+		"Bern":                {"Bern", "Bern, Wankdorf Center"},
+		"Bern HB":             {"Muri b. Bern, Hübeliweg", "Bern, Hochbühlweg"},
+		"Bern Bahnhof":        {"Bern, Bahnhof", "Bern, Hauptbahnhof"},
+		"Bahnhof Bern":        {"Bern, Bahnhof"},
+		"Bern, Bahnhof":       {"Bern, Bahnhof"},
+		"Zürich":              {"Zürich", "Zürich Stadelhofen"},
+		"Zürich HB":           {"Zürich HB"},
+		"Zürich Hauptbahnhof": {"Zürich Hardbrücke, Bahnhof"},
+		"Zürich Main Station": {"Zürich Bus Station"},
+		"Basel":               {"Basel SBB", "Basel EuroAirport"},
+		"Basel HB":            {"Basel, Hochbergerstrasse"},
+		"Lausanne":            {"Lausanne", "Lausanne-Flon"},
+		"Gare de Lausanne":    {"Lausanne, gare"},
+		"Yverdon":             {"Yverdon-les-Bains"},
+		"Triengen":            {"Triengen, Dorf", "Triengen, Forum"},
+		"Triengen Bahnhof":    {"Triengen, Forum"},
+		"Baden Bahnhof West":  {"Baden, Bahnhof West"},
+		"Bahnhofstrasse Bern": {"Bern, Bahnhofstrasse"},
+		"Olten":               {"Olten"},
+	} {
+		var results strings.Builder
+		for _, name := range names {
+			results.WriteString(stopResult(name, "ref:"+name))
+		}
+		fake.places["<Name>"+query+"</Name>"] = results.String()
+	}
+	for query, want := range map[string]string{
+		"Bern HB":             "Bern",
+		"Bern, HB":            "Bern", // the planner has nothing for it
+		"Bern hb":             "Bern",
+		"Bern Bahnhof":        "Bern",
+		"Bahnhof Bern":        "Bern",
+		"Bern, Bahnhof":       "Bern, Bahnhof",
+		"Zürich HB":           "Zürich HB",
+		"Zürich Hauptbahnhof": "Zürich",
+		"Zürich Main Station": "Zürich",
+		"Basel HB":            "Basel SBB",
+		"Gare de Lausanne":    "Lausanne",
+		"Triengen Bahnhof":    "Triengen, Forum", // no railway there
+		"Baden Bahnhof West":  "Baden, Bahnhof West",
+		"Bahnhofstrasse Bern": "Bern, Bahnhofstrasse",
+	} {
+		// Its own sidecar: together the lookups pass the request limit.
+		svc := loomService(t, fake, testKey, fixedNow)
+		got, err := svc.CallTool(context.Background(), connectionsName, map[string]any{"from": query, "to": "Olten"})
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if !strings.Contains(got, "\n"+want+" → Olten, leaving") && !strings.HasPrefix(got, want+" → Olten, leaving") {
+			t.Errorf("%s is not %s:\n%.300s", query, want, got)
+		}
+		if query == "Bern Bahnhof" {
+			contains(t, got, `"Bern Bahnhof" was read as Bern; other matches: Bern, Bahnhof.`)
+		}
+	}
+
+	// A board keeps the bus stop, with the railway station beside it.
+	svc := loomService(t, fake, testKey, fixedNow)
+	for query, note := range map[string]string{
+		"Bern Bahnhof": `"Bern Bahnhof" was read as Bern, Bahnhof; other matches: Bern.`,
+		"Bern HB":      `"Bern HB" was read as Bern.`,
+	} {
+		got, err := svc.CallTool(context.Background(), departuresName, map[string]any{"stop": query})
+		if err != nil && !strings.Contains(err.Error(), note) {
+			t.Errorf("board of %s: %v", query, err)
+		} else if err == nil {
+			contains(t, got, note)
+		}
+	}
+	// A planner that fails says nothing of the stop: no other one is taken.
+	fake.mu.Lock()
+	fake.status = http.StatusServiceUnavailable
+	fake.mu.Unlock()
+	if got, err := svc.CallTool(context.Background(), departuresName, map[string]any{"stop": "Bern, Bahnhof"}); err == nil {
+		t.Errorf("a failed lookup of Bern, Bahnhof answered:\n%.300s", got)
+	}
+
+	for query, town := range map[string]string{"gare d'Yverdon": "Yverdon", "Stazione di Lugano": "Lugano", "8001 Zürich HB": "", "Bern": "", "Station": ""} {
+		if got := stationTown(query); got != town {
+			t.Errorf("stationTown(%q) = %q, want %q", query, got, town)
+		}
+	}
+}
+
 // A guess names the other kind's matches too, and an exact name of the second
 // kind beats a fuzzy one of the first.
 func TestBothKindsAreLookedUp(t *testing.T) {
