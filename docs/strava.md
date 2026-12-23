@@ -24,7 +24,7 @@ comment text, segment explore or leaderboards, and no write scope.
 |---|---|
 | `profile` | athlete, FTP, weight, bikes and shoes, HR and power zones |
 | `totals` | recent, year-to-date and all-time totals (Strava counts only Everyone-visible activities here) |
-| `list_activities` | activities by date range and sport, with totals per sport and week, and fitness and fatigue at the window's end; attaches `strava_activities.csv`, `strava_weeks.csv`, `strava_load.csv` |
+| `list_activities` | activities by date range, sport and words in the name, with totals per sport and week, and fitness and fatigue at the window's end; attaches `strava_activities.csv`, `strava_weeks.csv`, `strava_load.csv` |
 | `get_activity` | one activity in full: laps, splits, best efforts, segment efforts, gear, device; `refresh` reads it from Strava again; an activity from the last 14 days attaches `strava_<id>_streams.csv` |
 | `activity_analysis` | metrics from the streams (NP, IF, TSS, power curve, zones, decoupling, climbs, intervals, per-km rows), always compared with the user's same-sport activities of the last `weeks` (default 6), fitness and fatigue around it, summary tables for a run or a swim; attaches the CSVs below and the chart code |
 | `compare_activities` | 2-5 activities side by side |
@@ -184,7 +184,7 @@ Activities barely change after upload, so every activity read is kept per user i
 (0600, gzipped Strava answers) and read from there first: memory, then disk, then Strava. A restart costs no reread.
 
 - `index.json.gz`: every activity summary ever listed. The history is read newest first in pages of 200, only as far
-  back as a call needs (a window to its start, a sport filter 3 pages, the newest rows as many pages as the limit),
+  back as a call needs (a window to its start, a sport or name filter 3 pages, the newest rows as many pages as the limit),
   and at most until half the 15-minute budget: Strava's budget is the app's, shared by every user. Later calls go on
   from there; `list_activities` says when older ones are still missing. Every 5 min at most, the 30 days before the
   newest activity are read again: uploads arrive and deletions or retags there go. An older change shows up only

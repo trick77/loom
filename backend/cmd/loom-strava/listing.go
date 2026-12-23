@@ -38,6 +38,7 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 		SportType   string `json:"sport_type"`
 		Limit       int    `json:"limit"`
 		TrainerOnly bool   `json:"trainer_only"`
+		Query       string `json:"query"`
 	}
 	if err := mcpserver.DecodeArgs(raw, &args); err != nil {
 		return mcpserver.ErrorResult("list_activities: " + err.Error())
@@ -63,6 +64,8 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 		limit = defaultListLimit
 	}
 	limit = min(limit, maxListLimit)
+	words := strings.Fields(strings.ToLower(args.Query))
+	window := windowText(args.After, args.Before, args.SportType, strings.Join(words, " "), args.TrainerOnly)
 	user, a, fail := t.begin(ctx)
 	if fail != nil {
 		return *fail
@@ -81,7 +84,7 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 	pages := maxBackfillPages
 	switch {
 	case !after.IsZero():
-	case args.SportType != "" || args.TrainerOnly:
+	case args.SportType != "" || args.TrainerOnly || len(words) > 0:
 		pages = filterPages
 	case t.svc.indexed(user) >= limit:
 		pages = 0
@@ -118,6 +121,7 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 		case !before.IsZero() && !ls.Before(before):
 		case args.SportType != "" && !strings.EqualFold(x.SportType, args.SportType):
 		case args.TrainerOnly && !x.indoor():
+		case !nameHas(x.Name, words):
 		default:
 			rows = append(rows, x)
 		}
@@ -129,10 +133,10 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 	if len(rows) == 0 {
 		if more {
 			// Not read that far back yet: "none" would be a false answer.
-			return mcpserver.Result{Text: "No Strava activities read yet" + windowText(args.After, args.Before, args.SportType, args.TrainerOnly) +
+			return mcpserver.Result{Text: "No Strava activities read yet" + window +
 				": older activities are still being read from Strava (rate budget). Ask again in a few minutes; do not conclude there are none."}
 		}
-		return mcpserver.Result{Text: "No Strava activities match" + windowText(args.After, args.Before, args.SportType, args.TrainerOnly) + "."}
+		return mcpserver.Result{Text: "No Strava activities match" + window + "."}
 	}
 	gearNames := map[string]string{}
 	for _, g := range append(slices.Clone(a.Bikes), a.Shoes...) {
@@ -143,7 +147,7 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 	stored := mf.Activities
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Strava activities%s, newest first: %d", windowText(args.After, args.Before, args.SportType, args.TrainerOnly), len(rows))
+	fmt.Fprintf(&b, "Strava activities%s, newest first: %d", window, len(rows))
 	// The count is only exact once the history is read to its start; the
 	// newest are read first, so only a short list can lack some.
 	if !more && matched > len(rows) {
@@ -279,8 +283,17 @@ func optCell(v float64) string {
 	return cell(v, 0)
 }
 
-func windowText(after, before, sport string, trainer bool) string {
+// nameHas says name holds every one of words (lower case), in any order.
+func nameHas(name string, words []string) bool {
+	name = strings.ToLower(name)
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(name, w) })
+}
+
+func windowText(after, before, sport, query string, trainer bool) string {
 	var parts []string
+	if query != "" {
+		parts = append(parts, fmt.Sprintf("name has %q", query))
+	}
 	if sport != "" {
 		parts = append(parts, sport)
 	}
