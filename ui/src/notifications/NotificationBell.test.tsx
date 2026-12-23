@@ -157,10 +157,14 @@ test("mark all read clears the dot", async () => {
 
 // showToast renders the bell and lets a focus poll find one new notification.
 async function showToast(...later: number[]) {
+  return showToastFor(1, ...later);
+}
+
+async function showToastFor(...found: number[]) {
   const counts = vi
     .mocked(api.unreadNotificationCount)
     .mockResolvedValueOnce(0);
-  for (const n of [1, ...later]) counts.mockResolvedValueOnce(n);
+  for (const n of found) counts.mockResolvedValueOnce(n);
   const view = render(
     <Bell placement="header" onOpen={vi.fn()} onManageSchedules={vi.fn()} />,
   );
@@ -193,6 +197,52 @@ test("news read elsewhere takes the toast with it", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("status")).not.toBeInTheDocument(),
   );
+});
+
+const accident: api.AppNotification = {
+  ...run,
+  id: "n9",
+  kind: "commute",
+  scheduleId: null,
+  threadId: null,
+  messageId: null,
+  title: "Accident on the A14 towards Luzern",
+  body: "Between Gisikon-Root and Buchrain",
+};
+
+test("other news leaves the way to work's toast up, and is told once that was put away", async () => {
+  vi.mocked(api.unreadNotificationCount).mockReset();
+  vi.mocked(api.listNotifications).mockResolvedValue([accident]);
+  await showToastFor(1, 2, 3);
+  const poll = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  vi.mocked(api.listNotifications).mockResolvedValue([run, accident]);
+  await poll();
+  expect(screen.getByRole("status")).toHaveTextContent("Accident on the A14");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  vi.mocked(api.listNotifications).mockResolvedValue([
+    { ...run, id: "n10", title: "Morning paper" },
+    run,
+    accident,
+  ]);
+  await poll();
+  expect(await screen.findByRole("status")).toHaveTextContent("Morning paper");
+});
+
+test("what disturbs the way to work is told in full and clicked away anywhere", async () => {
+  vi.mocked(api.unreadNotificationCount).mockReset();
+  // It came with other news, and before it: still the one shown.
+  vi.mocked(api.listNotifications).mockResolvedValue([run, accident]);
+  await showToastFor(2);
+  const toast = screen.getByRole("status");
+  expect(toast).toHaveTextContent("Accident on the A14 towards Luzern");
+  expect(toast.querySelectorAll("button")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Between Gisikon-Root and Buchrain"));
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(api.markNotificationRead).toHaveBeenCalledWith("n9");
 });
 
 test("a poll that finds something new shows a toast", async () => {

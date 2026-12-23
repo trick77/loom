@@ -1,5 +1,5 @@
 // loom's service worker. It shows the Web Push messages the server sends
-// (backend/internal/httpapi/push_handlers.go: {title, body, url, tag}) and
+// (backend/internal/httpapi/push_handlers.go: {title, body, url, tag, sticky}) and
 // opens a notification's page on a tap. It caches nothing.
 /* global self, URL, fetch, btoa */
 
@@ -33,7 +33,8 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       tag: data.tag || undefined,
       renotify: Boolean(data.tag),
-      data: { url: samePath(data.url) },
+      requireInteraction: Boolean(data.sticky),
+      data: { url: samePath(data.url), sticky: Boolean(data.sticky) },
     }),
   );
 });
@@ -43,6 +44,8 @@ self.addEventListener("push", (event) => {
 // SPA and lose a draft or a streaming answer. No loom tab: open one.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  // A sticky one is only clicked away: it opens nothing.
+  if (event.notification.data && event.notification.data.sticky) return;
   const path = samePath(event.notification.data && event.notification.data.url);
   event.waitUntil(
     (async () => {

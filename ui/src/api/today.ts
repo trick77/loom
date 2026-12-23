@@ -4,6 +4,7 @@ import {
   requestJSON,
   UserFacingError,
 } from "./http";
+import { normalizeCommute, type TodayCommute } from "./commute";
 import type { Idea } from "./ideas";
 import { browserTimezone } from "./schedules";
 
@@ -181,7 +182,10 @@ export type Today = {
   runs: TodayRun[];
   /** Ideas due for a follow-up, soonest due first (at most 3). */
   ideas: Idea[];
-  /** RFC3339: when the shown day changes next (20:00 or midnight). */
+  /** What disturbs the way to work driven soon or now; null: nothing. */
+  commute: TodayCommute | null;
+  /** RFC3339: when the shown day (20:00, midnight) or the way to work's
+   * traffic changes next. */
   refreshAt: string | null;
 };
 
@@ -316,6 +320,7 @@ export function normalizeToday(raw: Partial<Today> | null): Today {
     tonight: tonightOf(normalizeWarning(today.tonight, "today")),
     runs: Array.isArray(today.runs) ? today.runs : [],
     ideas: Array.isArray(today.ideas) ? today.ideas : [],
+    commute: normalizeCommute(today.commute),
     refreshAt: typeof today.refreshAt === "string" ? today.refreshAt : null,
   };
 }

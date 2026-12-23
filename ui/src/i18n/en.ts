@@ -785,6 +785,24 @@ export const en = {
       "Standing instructions you've asked Loom to follow. Add, change, or remove these by telling Loom in chat.",
     otherInstructionsEmpty: "No saved instructions yet.",
   },
+  commute: {
+    heading: "Way to work",
+    description:
+      "Read from your memories. Loom checks the way from 30 minutes before the drive and speaks up only when something is wrong. If it is not right, tell Loom in chat.",
+    leg: "{{from}} to {{to}} on the {{road}}",
+    dayRange: "{{from}} to {{to}}",
+    time: "{{start}} to {{end}}",
+    watch: "Check the traffic",
+    push: "Push when something is wrong",
+    pushHint:
+      "At once for an accident, a closure or a breakdown. Without one only when it is much slower than usual at that time.",
+    problemRoad:
+      "Several motorways fit ({{roads}}). Tell Loom in chat which one you take, then it checks the way.",
+    problemRoute:
+      "Loom finds no Swiss motorway for it. Tell Loom in chat where you drive from and to, and on which motorway.",
+    saveFailed: "Could not be saved.",
+    credit: "Source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP)",
+  },
   toolActions: {
     ask: "run?",
     run: "Run",
@@ -1190,6 +1208,25 @@ export const en = {
       snow: "Snow from {{from}}",
       storm: "Thunderstorms from {{from}}",
       frost: "Frost from {{from}}",
+    },
+    commute: {
+      headline: "{{road}} {{what}} towards {{towards}}",
+      levels: { slow: "slow traffic", jam: "traffic jam" },
+      kinds: {
+        accident: "accident",
+        closure: "closure",
+        obstruction: "obstruction",
+        breakdown: "broken-down vehicle",
+        lane: "lane closed",
+        weather: "severe weather",
+        roadworks: "roadworks",
+      },
+      between: "between {{from}} and {{to}}",
+      at: "at {{place}}",
+      speed: "{{speed}} km/h",
+      speedNormal: "{{speed}} instead of {{normal}} km/h",
+      speedUsual: "{{speed}} instead of the usual {{normal}} km/h",
+      hide: "Hide for this drive",
     },
     warningTonight: {
       rain: "Rain tonight from {{from}}",

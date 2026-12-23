@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Idea } from "../api";
 import type { Today, TodayWeather } from "../api/today";
+import { CommutePill } from "./CommutePill";
 import { formatDay } from "./format";
 import { IdeaFollowUps } from "./IdeaFollowUps";
 import { LocationChip } from "./LocationChip";
@@ -90,6 +91,7 @@ export function TodaySection({
     today.sun === null &&
     today.runs.length === 0 &&
     ideas.length === 0 &&
+    today.commute === null &&
     !today.askLocation
   ) {
     return null;
@@ -109,6 +111,14 @@ export function TodaySection({
     );
   return (
     <div className="mt-8 flex flex-col gap-7">
+      {today.commute !== null && (
+        <CommutePill
+          commute={today.commute}
+          // Each way is clicked away on its own.
+          key={`${today.commute.day}/${today.commute.leg}`}
+          onSessionExpired={onSessionExpired}
+        />
+      )}
       {weather !== null ? (
         <WeatherBlock chip={chip(false)} today={today} weather={weather} />
       ) : (

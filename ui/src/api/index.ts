@@ -21,3 +21,4 @@ export * from "./appleMusic";
 export * from "./strava";
 export * from "./push";
 export * from "./today";
+export * from "./commute";

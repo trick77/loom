@@ -36,6 +36,7 @@ test("getToday sends the browser's timezone; a short answer shows nothing", asyn
     tonight: null,
     runs: [],
     ideas: [],
+    commute: null,
     refreshAt: null,
   });
   // One plain URL for every screen: no compact flag.
@@ -100,6 +101,19 @@ test("getToday keeps a full answer and survives a null one", async () => {
     tonight: { kind: "rain", from: "20:00", day: "today", chance: 90 },
     runs: [{ id: "n1", threadId: null, title: "t", body: "b", createdAt: "x" }],
     ideas: [],
+    commute: {
+      day: "2026-11-09",
+      leg: "back",
+      road: "A14",
+      towards: "Rotkreuz",
+      level: "slow",
+      speed: 55,
+      normal: 98,
+      usual: true,
+      from: "Buchrain",
+      to: "Gisikon-Root",
+      incident: null,
+    },
     refreshAt: "2026-11-10T00:00:00+01:00",
   };
   stubFetch(Response.json(full));

@@ -9,6 +9,7 @@ import {
   type UserFactBucket,
 } from "./api";
 import { Icon } from "./chat/Icon";
+import { CommutePanel } from "./CommutePanel";
 import { formatTimeAgo } from "./timeago";
 
 const BUCKET_LABELS: Record<UserFactBucket, string> = {
@@ -141,6 +142,8 @@ export function UserMemoryPanel() {
           </p>
         )}
       </section>
+
+      <CommutePanel />
 
       <section
         aria-label={t("memory.otherInstructions")}

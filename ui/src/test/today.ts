@@ -85,6 +85,7 @@ export function todayFixture(overrides: Partial<Today> = {}): Today {
   return {
     date: "2026-11-09",
     day: "today",
+    commute: null,
     location: { name: "Zürich", country: "Switzerland", kind: "home" },
     locationCredit: null,
     askLocation: false,

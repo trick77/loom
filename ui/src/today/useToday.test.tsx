@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../api";
 import { makeIdea } from "../test/ideas";
 import { todayFixture } from "../test/today";
-import { useToday } from "./useToday";
+import { RETRY_MS, useToday } from "./useToday";
 
 vi.mock("../api", async () => {
   const actual = await vi.importActual<typeof import("../api")>("../api");
@@ -56,6 +56,30 @@ test("a failed change brings the card back; an expired session signs out", async
   act(() => result.current.settleIdea("i1", { done: true }, expired));
   await waitFor(() => expect(shownIdeas(result.current.state)).toHaveLength(1));
   expect(expired).toHaveBeenCalled();
+});
+
+test("a failed refresh is tried again, and so is one already due", async () => {
+  vi.useFakeTimers();
+  try {
+    const due = (ms: number) =>
+      todayFixture({ refreshAt: new Date(Date.now() + ms).toISOString() });
+    vi.mocked(api.getToday)
+      .mockResolvedValueOnce(due(120_000))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => Promise.resolve(due(-1_000)));
+    renderHook(() => useToday());
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await pass(1);
+    expect(api.getToday).toHaveBeenCalledTimes(1);
+    await pass(120_000); // the refresh fails
+    expect(api.getToday).toHaveBeenCalledTimes(2);
+    await pass(RETRY_MS);
+    expect(api.getToday).toHaveBeenCalledTimes(3);
+    await pass(RETRY_MS); // that answer was due before it came
+    expect(api.getToday).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("an idea changed elsewhere reloads the follow-ups", async () => {

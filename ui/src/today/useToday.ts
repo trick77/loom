@@ -25,6 +25,10 @@ export const STALE_MS = 30 * 60_000;
 // server still gets a reload, which then schedules the next one.
 export const MAX_REFRESH_MS = 6 * 60 * 60_000;
 
+// RETRY_MS is the wait when refreshAt is already past: a reload failed, or
+// this clock runs ahead of the server's.
+export const RETRY_MS = 60_000;
+
 // refreshTime reads refreshAt as epoch milliseconds; null when absent or not
 // a time.
 function refreshTime(refreshAt: string | null): number | null {
@@ -44,6 +48,8 @@ export function useToday() {
   const [read, setRead] = useState<ReadonlySet<string>>(() => new Set());
   // Follow-up cards hidden or done here, likewise.
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  // Counts failed loads: each one sets the refresh timer again.
+  const [failures, setFailures] = useState(0);
   const alive = useRef(true);
   // When the last load answered, and when its shown day ends.
   const loaded = useRef<{ at: number; refreshAt: number | null } | null>(null);
@@ -68,8 +74,9 @@ export function useToday() {
       loaded.current = { at: Date.now(), refreshAt };
       setState({ status: "ready", today: fresh });
       return true;
-    } catch {
+    } catch (err) {
       if (!alive.current || mine < applied.current) return;
+      if (!(err instanceof AuthExpiredError)) setFailures((n) => n + 1);
       // A failed reload keeps what is showing.
       setState((prev) =>
         prev.status === "ready" ? prev : { status: "error" },
@@ -118,21 +125,20 @@ export function useToday() {
     };
   }, [load]);
 
-  // Reload when the shown day changes (refreshAt). Every load sets a new
-  // state, so the timer is reset per load; a past or missing time schedules
-  // nothing.
+  // Reload when the shown day changes or the way to work is read again
+  // (refreshAt). Every load, failed or not, resets the timer; a missing time
+  // schedules nothing.
   useEffect(() => {
     if (state.status !== "ready") return;
     const at = refreshTime(state.today.refreshAt);
     if (at === null) return;
     const wait = at - Date.now();
-    if (wait <= 0) return;
     const timer = window.setTimeout(
       () => void load(),
-      Math.min(wait, MAX_REFRESH_MS),
+      wait <= 0 ? RETRY_MS : Math.min(wait, MAX_REFRESH_MS),
     );
     return () => window.clearTimeout(timer);
-  }, [state, load]);
+  }, [state, failures, load]);
 
   // markRead reads the given runs, and only those: "mark all" here means
   // the cards shown, not news the user never saw. A card whose read failed
