@@ -377,33 +377,6 @@ func TestUnreachableProvider(t *testing.T) {
 	}
 }
 
-func TestCachePrunes(t *testing.T) {
-	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := newCache[int](func() time.Time { return clock }, 2)
-	fetch := func(context.Context) (int, error) { return 1, nil }
-	for _, k := range []string{"a", "b", "c"} {
-		if _, err := c.get(context.Background(), k, nextHour, fetch); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(c.entries) > 2 {
-		t.Fatalf("entries = %d, want at most the limit", len(c.entries))
-	}
-	// "c" is all that is left, and it expires: at the limit, the expired go
-	// first and the live entry stays.
-	clock = clock.Add(2 * time.Hour)
-	for _, k := range []string{"d", "e"} {
-		if _, err := c.get(context.Background(), k, afterGeocodeTTL, fetch); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, hasC := c.entries["c"]
-	_, hasD := c.entries["d"]
-	if hasC || !hasD || len(c.entries) != 2 {
-		t.Fatalf("entries = %v, want the expired c pruned and d kept", c.entries)
-	}
-}
-
 // loom addresses the contract by its own copy of the names: they must match
 // the server's.
 func TestContractNamesMatchLoom(t *testing.T) {

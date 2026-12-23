@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/loom/internal/ttlcache"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -36,7 +37,7 @@ func TestHistory(t *testing.T) {
 	t.Cleanup(provider.Close)
 	now := func() time.Time { return time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC) }
 	w := &weather{provider: openMeteo{http: http.DefaultClient, forecastURL: provider.URL, archiveURL: provider.URL},
-		history: newCache[History](now, cacheLimit), now: now}
+		history: ttlcache.New[History](now, cacheLimit), now: now}
 
 	call := func(args string) mcpserver.Result { return w.runHistory(t.Context(), json.RawMessage(args)) }
 	r := call(`{"latitude":47.3812,"longitude":8.5412,"date":"2026-03-01"}`)

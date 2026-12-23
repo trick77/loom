@@ -112,7 +112,7 @@ func (w *weather) runHistory(ctx context.Context, raw json.RawMessage) mcpserver
 	if recent {
 		expires = nextSixHours
 	}
-	h, err := w.history.get(ctx, key, expires, func(ctx context.Context) (History, error) {
+	h, err := w.history.Get(ctx, key, expires, func(ctx context.Context) (History, error) {
 		return w.provider.history(ctx, lat, lon, args.Date, recent)
 	})
 	if err != nil {

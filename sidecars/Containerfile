@@ -28,6 +28,7 @@ COPY backend/internal/imagescale/ ./internal/imagescale/
 COPY backend/internal/inference/ ./internal/inference/
 COPY backend/internal/sidecar/ ./internal/sidecar/
 COPY backend/internal/loomuser/ ./internal/loomuser/
+COPY backend/internal/ttlcache/ ./internal/ttlcache/
 # geo for strava too: its same-route check measures with geo.DistanceKm.
 COPY backend/internal/geo/ ./internal/geo/
 # ship release passes the release version. One go build for all seven shares the
