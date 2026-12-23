@@ -14,6 +14,7 @@ import (
 
 	"github.com/trick77/loom/internal/geo"
 	"github.com/trick77/loom/internal/sidecar"
+	"github.com/trick77/loom/internal/ttlcache"
 	"github.com/trick77/ship/kit/ratelimit"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -179,16 +180,16 @@ type Place struct {
 // the days of a forecast are kept apart, each as long as it stays current.
 type weather struct {
 	provider openMeteo
-	hourly   *cache[forecastPart]
-	daily    *cache[forecastPart]
-	air      *cache[airPart]
-	places   *cache[[]Place]
+	hourly   *ttlcache.Cache[forecastPart]
+	daily    *ttlcache.Cache[forecastPart]
+	air      *ttlcache.Cache[airPart]
+	places   *ttlcache.Cache[[]Place]
 	// reverse is nil while the reverse lookup is off; towns keeps its
 	// answers by rounded point, townNames the map provider's.
 	reverse   *nominatim
-	towns     *cache[[]Place]
-	townNames *cache[town]
-	history   *cache[History]
+	towns     *ttlcache.Cache[[]Place]
+	townNames *ttlcache.Cache[town]
+	history   *ttlcache.Cache[History]
 	now       func() time.Time
 }
 
@@ -205,13 +206,13 @@ func newServerAt(cfg config, client *http.Client, version string, now func() tim
 		provider: openMeteo{http: client, forecastURL: strings.TrimRight(cfg.forecastURL, "/"),
 			geocodingURL: strings.TrimRight(cfg.geocodingURL, "/"), airQualityURL: strings.TrimRight(cfg.airQualityURL, "/"),
 			archiveURL: strings.TrimRight(cfg.archiveURL, "/"), userAgent: agent},
-		history:   newCache[History](now, cacheLimit),
-		hourly:    newCache[forecastPart](now, cacheLimit),
-		daily:     newCache[forecastPart](now, cacheLimit),
-		air:       newCache[airPart](now, cacheLimit),
-		places:    newCache[[]Place](now, cacheLimit),
-		towns:     newCache[[]Place](now, cacheLimit),
-		townNames: newCache[town](now, cacheLimit),
+		history:   ttlcache.New[History](now, cacheLimit),
+		hourly:    ttlcache.New[forecastPart](now, cacheLimit),
+		daily:     ttlcache.New[forecastPart](now, cacheLimit),
+		air:       ttlcache.New[airPart](now, cacheLimit),
+		places:    ttlcache.New[[]Place](now, cacheLimit),
+		towns:     ttlcache.New[[]Place](now, cacheLimit),
+		townNames: ttlcache.New[town](now, cacheLimit),
 		now:       now,
 	}
 	if cfg.reverseURL != "" {
@@ -393,19 +394,19 @@ func (w *weather) runForecast(ctx context.Context, raw json.RawMessage) mcpserve
 	// past the place's midnight still holds every day asked. On a miss both
 	// wait together, not one after the other.
 	getDaily := func() (forecastPart, error) {
-		return w.daily.get(ctx, p.key, nextThreeHours, func(ctx context.Context) (forecastPart, error) {
+		return w.daily.Get(ctx, p.key, nextThreeHours, func(ctx context.Context) (forecastPart, error) {
 			return w.provider.daily(ctx, p.lat, p.lon, p.tz, maxDays+1)
 		})
 	}
 	var daily forecastPart
 	var dailyErr error
 	var wg sync.WaitGroup
-	if kept, ok := w.daily.peek(p.key); ok {
+	if kept, ok := w.daily.Peek(p.key); ok {
 		daily = kept
 	} else {
 		wg.Go(func() { daily, dailyErr = getDaily() })
 	}
-	hourly, err := w.hourly.get(ctx, p.key, nextHour, func(ctx context.Context) (forecastPart, error) {
+	hourly, err := w.hourly.Get(ctx, p.key, nextHour, func(ctx context.Context) (forecastPart, error) {
 		return w.provider.hourly(ctx, p.lat, p.lon, p.tz, hourlyDays+1)
 	})
 	wg.Wait()
@@ -431,7 +432,7 @@ func (w *weather) runAirQuality(ctx context.Context, raw json.RawMessage) mcpser
 	if bad != nil {
 		return *bad
 	}
-	part, err := w.air.get(ctx, p.key, nextSixHours, func(ctx context.Context) (airPart, error) {
+	part, err := w.air.Get(ctx, p.key, nextSixHours, func(ctx context.Context) (airPart, error) {
 		// A day more than a call may ask: a part kept past the place's
 		// midnight still holds every day asked.
 		return w.provider.air(ctx, p.lat, p.lon, p.tz, maxAirDays+1)
@@ -543,7 +544,7 @@ func (w *weather) runGeocode(ctx context.Context, raw json.RawMessage) mcpserver
 // lookup is the weather search's first count matches for a name, kept.
 func (w *weather) lookup(ctx context.Context, query, country, language string, count int) ([]Place, error) {
 	key := fmt.Sprintf("%s|%s|%s|%d", strings.ToLower(query), country, language, count)
-	return w.places.get(ctx, key, afterGeocodeTTL, func(ctx context.Context) ([]Place, error) {
+	return w.places.Get(ctx, key, afterGeocodeTTL, func(ctx context.Context) ([]Place, error) {
 		return w.provider.geocode(ctx, query, country, language, count)
 	})
 }
@@ -584,10 +585,10 @@ func (w *weather) runReverseGeocode(ctx context.Context, raw json.RawMessage) mc
 	}
 	lat, lon := geo.Coarse(*args.Latitude), geo.Coarse(*args.Longitude)
 	key := fmt.Sprintf("%.2f,%.2f|%s", lat, lon, language)
-	places, err := w.towns.get(ctx, key, afterGeocodeTTL, func(ctx context.Context) ([]Place, error) {
+	places, err := w.towns.Get(ctx, key, afterGeocodeTTL, func(ctx context.Context) ([]Place, error) {
 		// The map provider's answer is kept apart: a weather search that
 		// fails after it must not spend another map request on the retry.
-		t, err := w.townNames.get(ctx, key, afterGeocodeTTL, func(ctx context.Context) (town, error) {
+		t, err := w.townNames.Get(ctx, key, afterGeocodeTTL, func(ctx context.Context) (town, error) {
 			return w.reverse.reverse(ctx, lat, lon, language)
 		})
 		if err != nil {
