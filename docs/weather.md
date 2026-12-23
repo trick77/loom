@@ -136,8 +136,9 @@ The sun is `internal/sun`. `day` is `today`, `tomorrow` or `week` (the next 7 da
 - A week day is `good` on its own: time for it, dry (never with a thunderstorm), not cold, no strong wind, else `against`
   says why. The sun has no say, and heat past the comfort band is only named (`hot`). Today and tomorrow are judged by
   their windows, the cold too; later days by totals that take in the night. "When is it good for
-  a jog?" is answered with every good day as equals, the rank only when the best is asked: with a rank alone a dry, grey
-  8 °C day came out as second choice. Each day carries its `weekday`: the model worked it out from the date, wrongly.
+  a jog?" is answered with every good day as equals, by date: with a rank alone a dry, grey 8 °C day came out as second
+  choice. The model gets the rank only when the best day is asked (`best`) or no day is good: with it beside the good
+  days they came out of date order, one called the nicest. The chart file always has it. Each day carries its `weekday`: the model worked it out from the date, wrongly.
 - A run is 60 minutes, a ride 120 by default. The air is a note on the best window (index from moderate, pollen
   from a moderate load), never a rank: pollen is a day's mean, it cannot tell one hour from another.
 - The forecast's (and the noted air's) `attribution` sources are cited like an MCP result's.

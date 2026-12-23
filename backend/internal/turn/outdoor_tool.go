@@ -81,7 +81,7 @@ func outdoorWindowsTool() llm.Tool {
 				"each wholly in daylight (never before sunrise or after sunset, never already begun), dry ones before wet, then " +
 				"sunnier, then milder and calmer (wind and gusts weigh more on a ride), with sunrise, sunset and the time now at " +
 				"the place, the wind and the air when worth a word; or, for the week, which of its days are good " +
-				"for going out, and their rank. Call it for every question about when or whether to run, jog, ride or cycle; never work such a time out from the forecast " +
+				"for going out (with best, how they rank). Call it for every question about when or whether to run, jog, ride or cycle; never work such a time out from the forecast " +
 				"yourself and never propose a time outside the windows it returns. Without place it plans where the user is; " +
 				"with place it plans there.",
 			Parameters: map[string]any{
@@ -93,6 +93,9 @@ func outdoorWindowsTool() llm.Tool {
 						"description": "How long, when the user says; by default a run 60, a ride 120."},
 					"day": map[string]any{"type": "string", "enum": []string{"today", "tomorrow", "week"},
 						"description": "Default today; week judges the next 7 days (which days, not what time)."},
+					"best": map[string]any{"type": "boolean",
+						"description": "With week: true only when the user asks for the best day (or to rank the days), " +
+							"not when they ask when or on which days it is good."},
 					"place": map[string]any{"type": "string",
 						"description": "A town or postal code the user names, e.g. Luzern; leave out for where the user is."},
 					"country": map[string]any{"type": "string", "description": "ISO 3166-1 alpha-2 code of the place's country, e.g. CH."},
@@ -123,14 +126,39 @@ const outdoorGuide = "Times are the place's. Give the first window as the answer
 	"from windFrom, gusts); strong: warn, on a ride above all. cold: it feels below limits.cold °C (limits.coldSunny " +
 	"in the sun) for this activity: say so; a cold first window means every window listed is (the warmest leads): " +
 	"say it is too cold. none: dark (polar night), short (daylight shorter than the activity), over (too little daylight left " +
-	"today: offer tomorrow), noForecast. week: recommend every day with good true, as equals, in date order, " +
-	"each with a short reason; little or no sun is never a drawback; hot: name the heat, early or late in the day is better. " +
-	"Then the other days briefly, with what is against them (time: see none). Past tomorrow rain and wind take in the night: " +
-	"say that a day with only these against it may still have dry or calm hours. No good day: say so " +
-	"and name the least bad by rank. Only when asked for the best day go by rank (1 best) and call one the best. Take each " +
-	"day's weekday as given, never work it out. low is mostly the night's: no reason against a day. Times can be planned " +
-	"for today and tomorrow only. " +
-	"Mention air only when given."
+	"today: offer tomorrow), noForecast. Times can be planned for today and tomorrow only. Mention air only when given."
+
+// The week's part of the guide: how to read a day, then one of three ways to
+// answer. Only the last two come with a rank: beside a rank the model listed
+// the good days out of date order and called one the nicest.
+const (
+	outdoorWeekGuide = " week: little or no sun is never a drawback; hot: name the heat, early or late in the day is better. " +
+		"Past tomorrow rain and wind take in the night: say that a day with only these against it may still have dry or calm " +
+		"hours. Take each day's weekday as given, never work it out. low is mostly the night's: no reason against a day."
+	outdoorWeekByDate = " Recommend every day with good true, as equals, each with a short reason. List them by date, " +
+		"earliest first, exactly in the order of week: never reorder them, never call one the best or the nicest. " +
+		"Then the other days briefly, by date too, with what is against them (time: see none)."
+	outdoorWeekBest = " Asked for the best day: go by rank (1 best) and call that one the best, with its reason; " +
+		"then the other days with good true briefly."
+	outdoorWeekNoneGood = " No day is good: say so, name the least bad by rank (1 first) and what is against it."
+)
+
+// weekAnswer is the week as the model reads it, and its guide: without the
+// ranks unless the best day is asked for or none is good.
+func weekAnswer(week []weather.DayOutlook, best bool) ([]weather.DayOutlook, string) {
+	if !slices.ContainsFunc(week, func(d weather.DayOutlook) bool { return d.Good }) {
+		return week, outdoorWeekGuide + outdoorWeekNoneGood
+	}
+	if best {
+		return week, outdoorWeekGuide + outdoorWeekBest
+	}
+	// A copy: the chart files keep the ranks.
+	week = slices.Clone(week)
+	for i := range week {
+		week[i].Rank = 0
+	}
+	return week, outdoorWeekGuide + outdoorWeekByDate
+}
 
 // outdoorDayChart and outdoorWeekChart join the guide when the chart files
 // came along. The chart is drawn unasked: merely offered, it never came.
@@ -214,7 +242,10 @@ func (t *Run) outdoorWindows(ctx context.Context, args map[string]any) (string, 
 		Guide: outdoorGuide}
 	switch day {
 	case "week":
-		out.Week = week
+		best, _ := args["best"].(bool)
+		var guide string
+		out.Week, guide = weekAnswer(week, best)
+		out.Guide += guide
 	case "tomorrow":
 		out.Outlook = &outlooks[1]
 	default:

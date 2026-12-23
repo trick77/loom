@@ -39,6 +39,8 @@ type weatherServer struct {
 	callers []string
 	// noDays: the forecast comes with its hours only.
 	noDays bool
+	// wet: rain every hour of every day, no day is good.
+	wet bool
 }
 
 func (w *weatherServer) service() fakeMCPService {
@@ -56,20 +58,28 @@ func (w *weatherServer) service() fakeMCPService {
 			case weather.GeocodeTool:
 				return `{"places":[{"name":"Luzern","region":"Luzern","country":"Schweiz","latitude":47.05,"longitude":8.31,"timezone":"Europe/Zurich"}]}`, nil
 			case weather.ForecastTool:
+				chance := 0
+				if w.wet {
+					chance = 90
+				}
 				var hours []string
 				for i := range 48 {
 					t := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour)
-					hours = append(hours, fmt.Sprintf(`{"time":%q,"temperature":%d,"code":3,"precipitationProbability":0,"sunshineMinutes":0}`,
-						t.Format("2006-01-02T15:04"), 4+i%24/3))
+					hours = append(hours, fmt.Sprintf(`{"time":%q,"temperature":%d,"code":3,"precipitationProbability":%d,"sunshineMinutes":0}`,
+						t.Format("2006-01-02T15:04"), 4+i%24/3, chance))
 				}
 				var days []string
 				for i := range 7 {
 					if w.noDays {
 						break
 					}
+					rain := i % 2 * 5
+					if w.wet {
+						rain = 5
+					}
 					days = append(days, fmt.Sprintf(`{"date":"2026-11-%02d","high":%d,"low":2,"code":3,"precipitationSum":%d,`+
 						`"precipitationProbability":10,"sunshineHours":%d,"windSpeedMax":%d,"windGustsMax":30,"windDirection":250}`,
-						9+i, 8+i, i%2*5, i, 10+i*4))
+						9+i, 8+i, rain, i, 10+i*4))
 				}
 				return `{"hourly":[` + strings.Join(hours, ",") + `],"daily":[` + strings.Join(days, ",") + `]}`, nil
 			}
@@ -200,6 +210,60 @@ func TestOutdoorWindowsWeek(t *testing.T) {
 	w.noDays = true
 	if out := callOutdoor(t, r, `{"activity":"run","day":"week"}`, nil); !strings.HasPrefix(out, "tool failed") {
 		t.Fatalf("no days = %s", out)
+	}
+}
+
+// The week's days carry a rank only when the best is asked for or none is
+// good: with one beside them the model listed the good days out of order.
+func TestOutdoorWindowsWeekRank(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args  string
+		wet   bool
+		guide string
+		rank  bool
+	}{
+		"good days":     {`{"activity":"run","day":"week"}`, false, outdoorWeekByDate, false},
+		"best asked":    {`{"activity":"run","day":"week","best":true}`, false, outdoorWeekBest, true},
+		"no good day":   {`{"activity":"run","day":"week"}`, true, outdoorWeekNoneGood, true},
+		"best, no good": {`{"activity":"run","day":"week","best":true}`, true, outdoorWeekNoneGood, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &weatherServer{wet: tc.wet}
+			r := outdoorRun(&Engine{mcp: w.service(), places: fakePlaces{place: home}}, morning)
+			r.offered[sandboxToolName] = &toolSpec{name: sandboxToolName}
+			a := answerOf(t, strings.SplitN(callOutdoor(t, r, tc.args, nil), "\n\n[", 2)[0])
+			if len(a.Week) != 7 {
+				t.Fatalf("week = %+v", a.Week)
+			}
+			for i, d := range a.Week {
+				if (d.Rank > 0) != tc.rank {
+					t.Errorf("%s rank = %d, want one: %v", d.Date, d.Rank, tc.rank)
+				}
+				if i > 0 && d.Date <= a.Week[i-1].Date {
+					t.Errorf("%s comes after %s", d.Date, a.Week[i-1].Date)
+				}
+			}
+			for _, g := range []string{outdoorWeekByDate, outdoorWeekBest, outdoorWeekNoneGood} {
+				if strings.Contains(a.Guide, g) != (g == tc.guide) {
+					t.Errorf("guide = %s", a.Guide)
+				}
+			}
+			// The chart marks the best day whatever the model is told.
+			days := string(r.toolFiles[weather.ChartDays].Data)
+			best := 0
+			for _, line := range strings.Split(strings.TrimSpace(days), "\n")[1:] {
+				if cols := strings.Split(line, ","); cols[len(cols)-2] == "1" {
+					best++
+				}
+			}
+			if best != 1 {
+				t.Errorf("%d best days in the chart file:\n%s", best, days)
+			}
+		})
+	}
+	r := outdoorRun(&Engine{mcp: (&weatherServer{}).service(), places: fakePlaces{place: home}}, morning)
+	if a := answerOf(t, callOutdoor(t, r, `{"activity":"run"}`, nil)); strings.Contains(a.Guide, outdoorWeekGuide) {
+		t.Fatalf("a day's guide speaks of the week: %s", a.Guide)
 	}
 }
 
