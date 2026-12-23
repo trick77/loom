@@ -138,8 +138,11 @@ const (
 	outdoorWeekByDate = " Recommend every day with good true, as equals, each with a short reason. List them by date, " +
 		"earliest first, exactly in the order of week: never reorder them, never call one the best or the nicest. " +
 		"Then the other days briefly, by date too, with what is against them (time: see none)."
-	outdoorWeekBest = " Asked for the best day: go by rank (1 best) and call that one the best, with its reason; " +
-		"then the other days with good true briefly."
+	// A day may rank first and still not be good: the rank reads the cold off
+	// the day's high, good off today's and tomorrow's windows.
+	outdoorWeekBest = " Asked for the best day: it is the one with the lowest rank among those with good true, never one " +
+		"with good false; call it the best, with its reason. Then the other days with good true, by rank, briefly; " +
+		"last those with good false, with what is against them (time: see none)."
 	outdoorWeekNoneGood = " No day is good: say so, name the least bad by rank (1 first) and what is against it."
 )
 
@@ -216,6 +219,11 @@ func (t *Run) outdoorWindows(ctx context.Context, args map[string]any) (string, 
 			Minutes: minutes, Activity: activity, Sun: sun.On(day, place.Latitude, place.Longitude, loc)})
 	}
 	day := strings.ToLower(strings.TrimSpace(stringArg(args, "day")))
+	best, _ := args["best"].(bool)
+	if best && day == "" {
+		// The best day is one of the week's, not today by default.
+		day = "week"
+	}
 	charts := t.takesToolFiles()
 	// Both days are planned only when the week or the chart files need
 	// them; the week reads them for today and tomorrow, outdoor_compare too.
@@ -242,7 +250,6 @@ func (t *Run) outdoorWindows(ctx context.Context, args map[string]any) (string, 
 		Guide: outdoorGuide}
 	switch day {
 	case "week":
-		best, _ := args["best"].(bool)
 		var guide string
 		out.Week, guide = weekAnswer(week, best)
 		out.Guide += guide
