@@ -427,9 +427,13 @@ func (t *Run) offer(gate toolGate) []llm.Tool {
 	tools, builtIns := t.e.offerTools(t.user, t.thread, gate, t.e.offeredMCPTools(t.user, gate))
 	tools, t.offered = t.allowTools(tools, builtIns)
 	t.offeredDocTools = map[string]bool{}
-	for _, tool := range tools {
-		if t.e.toolPolicy(tool.Function.Name).documentGenerator {
+	for i, tool := range tools {
+		policy := t.e.toolPolicy(tool.Function.Name)
+		if policy.documentGenerator {
 			t.offeredDocTools[tool.Function.Name] = true
+		}
+		if t.locator != nil && len(policy.positionArgs) > 0 {
+			tools[i] = withHere(tool, policy.positionArgs)
 		}
 	}
 	return tools

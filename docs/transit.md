@@ -15,6 +15,10 @@ tickets.
 | `connections` | `from`, `to` (required), `time`, `arrive_by`, `language`, `max_results` (1-6, default 4) | connections with delays, platforms, transfers, walks, cancellations, disruptions |
 | `departures` | `stop` (required), `time`, `arrivals`, `language`, `max_results` (1-30, default 10) | a stop's board, alike |
 
+In a turn whose page can locate, loom also offers `here` for `from` and `to` of `connections`: it asks the browser and
+sends the server `latitude,longitude`, three decimals; the model reads `here` only. Not for `departures`: the provider
+answers a bare point there with a 400 (keyless endpoint, 2026-12-23).
+
 `from` and `to` are a stop, an address with its town, a place of interest or `latitude,longitude`; `stop` a stop or
 coordinates. The tool looks the name up itself and says what it took it for, with the next matches, unless a place of
 exactly that name exists: a separate lookup tool cost a round per place. A name with a number is tried as an address

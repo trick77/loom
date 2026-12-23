@@ -36,3 +36,7 @@ func Nearest(lat, lon float64, n int, at func(i int) (float64, float64)) int {
 // Coarse rounds a coordinate to two decimals, about a kilometre: a town is
 // all a position is asked for, and every point within one is the same.
 func Coarse(v float64) float64 { return math.Round(v*100) / 100 }
+
+// Fine rounds a coordinate to three decimals, about a hundred metres: enough
+// for the right stop, and no more than that leaves.
+func Fine(v float64) float64 { return math.Round(v*1000) / 1000 }

@@ -87,6 +87,10 @@ type toolSpec struct {
 	scheduledLimited bool
 	// observe describes a finished call for a scheduled run's report.
 	observe func(arguments map[string]any, sources []mcp.Source) ToolObservation
+	// positionArgs are the arguments that take herePlace for where the user
+	// is now: loom asks the browser and puts the point in (hereArgs), or, for
+	// a built-in, the tool does (Run.position).
+	positionArgs []string
 	// pageOnly keeps a tool loom's pages call out of every turn: the model
 	// has no use for it, and its calls would spend a limit the page needs
 	// (the weather's reverse lookup: one map request a second, for everyone).
@@ -204,6 +208,9 @@ var mcpPolicies = append(slices.Clone(webToolPolicies),
 	toolSpec{name: imageToolName, capPerRound: 1, imageGenerator: true},
 	// The start page's "use my current location".
 	toolSpec{name: weather.ReverseGeocodeTool, pageOnly: true},
+	// Not the departure board: the provider answers a bare point there with a
+	// 400 (measured 2026-12-23), while a connection starts with the walk.
+	toolSpec{name: mcp.ExposedToolName(mcp.TransitServer, mcp.TransitConnectionsTool), positionArgs: []string{"from", "to"}},
 )
 
 // toolPolicy returns the spec that holds name's round policy: this engine's
