@@ -1965,6 +1965,15 @@ a.ui-activity-tool-url:hover {
   }
 }
 
+/* The composer's buttons for a finger: the glyphs keep their size. */
+@media (width < 48rem) or (pointer: coarse) {
+  .ui-composer-tool {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+}
+
 /* iOS zooms the page into a focused field whose text is under 16px, whatever
    size its form gives it. */
 @media (pointer: coarse) {

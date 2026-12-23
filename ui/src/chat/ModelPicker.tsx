@@ -50,23 +50,25 @@ export function ModelPicker({
     );
   }
   return (
-    <div ref={rootRef} className="relative mr-1 hidden sm:block">
+    // On a phone the menu hangs on the composer (its nearest positioned box), not
+    // on the label: beside a stop button that would push it off the screen.
+    <div ref={rootRef} className="min-w-0 md:relative md:mr-1">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("composer.chooseModel", { name })}
-        className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[13px] leading-none text-[#aaa79e] transition-colors hover:bg-[#3a3a37] hover:text-[#eeeae2]"
+        className="flex max-w-full items-center gap-1 rounded-md px-1.5 py-1 text-[13px] leading-none text-[#aaa79e] transition-colors hover:bg-[#3a3a37] hover:text-[#eeeae2] max-md:h-9 max-md:max-w-[160px] max-md:px-2.5"
         onClick={() => setOpen((was) => !was)}
       >
-        {name}
-        <Icon name="chevronDown" size="14px" />
+        <span className="truncate leading-[1.4] md:leading-none">{name}</span>
+        <Icon name="chevronDown" size="14px" className="shrink-0" />
       </button>
       {open && (
         <div
           role="menu"
           aria-label={t("composer.models")}
-          className="ui-sidebar-text absolute bottom-full right-0 z-30 mb-2 w-[264px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-bottom-right"
+          className="ui-sidebar-text absolute bottom-full right-0 z-30 mb-2 w-[264px] overflow-hidden rounded-[10px] border border-[#454540] bg-[#363632] py-1 shadow-[0_18px_32px_rgba(0,0,0,0.38)] ui-pop-in origin-bottom-right max-md:bottom-[52px] max-md:right-2 max-md:mb-0"
         >
           {slots.map((slot) => (
             <button

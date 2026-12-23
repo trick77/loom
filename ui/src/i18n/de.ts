@@ -91,7 +91,7 @@ export const de = {
     chooseModel: "Modell: {{name}}. Modell wählen",
     models: "Modelle",
     slotStandard: "Schnell, für Alltagsfragen",
-    slotDeep: "Denkt länger, für knifflige Fragen",
+    slotDeep: "Experte, für knifflige Fragen",
   },
   startPanel: {
     placeholder: "Wie kann ich dir heute helfen?",

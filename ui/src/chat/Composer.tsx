@@ -17,6 +17,7 @@ import {
 } from "./attachmentFiles";
 import { Icon } from "./Icon";
 import { useModelInfo } from "../useModelInfo";
+import { useMediaQuery } from "./useMediaQuery";
 import { STANDARD_SLOT } from "../api/model";
 import { ModelPicker } from "./ModelPicker";
 import { matchSlashCommand, slashSuggestions } from "./slashCommands";
@@ -119,7 +120,11 @@ export function Composer({
   const textareaMinH = variant === "start" ? "min-h-[76px]" : "min-h-[56px]";
   const sendIconClass =
     variant === "thread" ? "h-4 w-4 -translate-y-px" : "h-4 w-4";
-  const padX = "px-6";
+  const padX = "px-4 md:px-6";
+  // A touch keyboard has no Shift+Enter: there Enter breaks the line and the
+  // button sends. Cmd/Ctrl+Enter sends too: a tablet with a keyboard attached
+  // still counts as touch.
+  const enterSends = !useMediaQuery("(pointer: coarse)");
   // A paste-only message (empty textarea but a staged "Pasted" chip) is sendable.
   const hasContent = draft.trim() !== "" || pastedTexts.length > 0;
   const hasStagedRow = attachments.length > 0 || pastedTexts.length > 0;
@@ -132,8 +137,8 @@ export function Composer({
   // a button of its own and submit sends.
   const submitStops = isSending && !canQueue;
   const actionButtonClass = submitStops
-    ? "bg-[#3a3a37] hover:bg-[#4b4a46]"
-    : "bg-accent hover:bg-accent-strong disabled:bg-accent";
+    ? "bg-[#3a3a37] text-[#eeeae2] hover:bg-[#4b4a46]"
+    : "bg-accent text-[#eeeae2] hover:bg-accent-strong disabled:bg-[#3a3a37] disabled:text-muted";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // Auto-grow: measure content height and apply it inline. The CSS max-height
   // caps the box; once content exceeds it, overflow-y-auto shows the scrollbar.
@@ -324,7 +329,11 @@ export function Composer({
                 return;
               }
             }
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              (enterSends || event.metaKey || event.ctrlKey)
+            ) {
               event.preventDefault();
               if (isSending ? queueing && canSend : !sendDisabled) onSend();
             }
@@ -354,9 +363,7 @@ export function Composer({
             ))}
           </div>
         )}
-        <div
-          className={`flex h-11 flex-none items-center justify-between ${padX} text-[#d8d4ca]`}
-        >
+        <div className="flex h-[52px] flex-none items-center justify-between px-2 text-[#d8d4ca] md:h-11 md:px-6">
           {incognito ? (
             // Uploads persist (indexing / artifact rows), so they are unavailable in an
             // ephemeral incognito thread — the attach affordance is omitted entirely. The
@@ -364,7 +371,7 @@ export function Composer({
             <span aria-hidden />
           ) : (
             <button
-              className="leading-none disabled:opacity-40"
+              className="ui-composer-tool grid shrink-0 place-items-center leading-none disabled:opacity-40"
               type="button"
               aria-label={t("composer.addAttachment")}
               disabled={onAttachFiles === undefined}
@@ -386,10 +393,10 @@ export function Composer({
               if (files.length > 0) attachFiles(files);
             }}
           />
-          <div className="ui-meta-text flex items-center text-[#d8d4ca]">
+          <div className="ui-meta-text flex min-w-0 items-center text-[#d8d4ca]">
             {/* The model label (display names from /api/model): a picker when
-              the deployment offers a second slot, else a plain name. Hidden on
-              the narrowest widths so the send button always fits. */}
+              the deployment offers a second slot, cut short where it does not
+              fit; else a plain name, hidden on the narrowest widths. */}
             <ModelPicker
               slots={modelInfo?.slots ?? []}
               value={chatSlot ?? STANDARD_SLOT}
@@ -398,7 +405,7 @@ export function Composer({
             />
             {queueing && (
               <button
-                className="ml-2 grid h-7 w-7 place-items-center rounded-md bg-[#3a3a37] text-[#eeeae2] transition-colors hover:bg-[#4b4a46]"
+                className="ui-composer-tool ml-2 grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[#3a3a37] text-[#eeeae2] transition-colors hover:bg-[#4b4a46]"
                 type="button"
                 aria-label={t("composer.stopResponse")}
                 onClick={() => onStop()}
@@ -414,7 +421,7 @@ export function Composer({
               </button>
             )}
             <button
-              className={`ui-composer-send ml-2 grid h-7 w-7 place-items-center rounded-md text-[#eeeae2] transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${actionButtonClass}`}
+              className={`ui-composer-send ui-composer-tool ml-2 grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors disabled:cursor-not-allowed ${actionButtonClass}`}
               disabled={!submitStops && !canSend}
               type="submit"
               aria-label={

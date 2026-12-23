@@ -88,7 +88,7 @@ export const en = {
     chooseModel: "Model: {{name}}. Choose model",
     models: "Models",
     slotStandard: "Fast, for everyday questions",
-    slotDeep: "Thinks longer, for hard problems",
+    slotDeep: "Expert, for hard problems",
   },
   startPanel: {
     placeholder: "How can I help you today?",
