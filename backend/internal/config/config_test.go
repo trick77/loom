@@ -164,6 +164,24 @@ func TestLoadImagegenSidecar(t *testing.T) {
 	}
 }
 
+func TestLoadTransitSidecar(t *testing.T) {
+	requiredEnv(t)
+	t.Setenv("BACKEND_TRANSIT_URL", "http://transit:8120")
+	// compose sets the URL on every install: without a token public transport
+	// is off, never a failed boot.
+	if cfg, err := Load(); err != nil || cfg.TransitOn() {
+		t.Fatalf("no token: on=%v, %v", cfg.TransitOn(), err)
+	}
+	t.Setenv("BACKEND_TRANSIT_TOKEN", strings.Repeat("a", 32))
+	if cfg, err := Load(); err != nil || !cfg.TransitOn() || cfg.TransitURL != "http://transit:8120" {
+		t.Fatalf("configured: %+v, %v", cfg, err)
+	}
+	t.Setenv("BACKEND_TRANSIT_URL", "transit:8120")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BACKEND_TRANSIT_URL must be an absolute") {
+		t.Fatalf("relative url: %v", err)
+	}
+}
+
 func TestLoadWeatherSidecar(t *testing.T) {
 	requiredEnv(t)
 	t.Setenv("BACKEND_WEATHER_URL", "http://weather:8100")

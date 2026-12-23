@@ -117,6 +117,19 @@ func TestStartupCapabilitiesWeather(t *testing.T) {
 	assertCapability(t, items, "weather", "configured", "not answering yet")
 }
 
+// The transit sidecar names a missing token, and tells a server without the
+// provider's key (up, no tool) from one that does not answer.
+func TestStartupCapabilitiesTransit(t *testing.T) {
+	const name = "public transport"
+	items := startupCapabilities(config.Config{TransitURL: "http://transit:8120"}, mcp.Config{}, startupRuntime{})
+	assertCapability(t, items, name, "disabled", "set BACKEND_TRANSIT_TOKEN")
+	sidecar := mcp.Config{Servers: map[string]mcp.ServerConfig{mcp.TransitServer: mcp.TransitServerConfig("http://transit:8120", "t")}}
+	items = startupCapabilities(config.Config{}, sidecar, startupRuntime{TransitToolUp: true})
+	assertCapability(t, items, name, "enabled", "loom-transit sidecar")
+	items = startupCapabilities(config.Config{}, sidecar, startupRuntime{TransitServerUp: true})
+	assertCapability(t, items, name, "disabled", "loom-transit sidecar serves no connections tool")
+}
+
 // compose sets the shop URL on every install: a missing token is named.
 func TestStartupCapabilitiesShop(t *testing.T) {
 	items := startupCapabilities(config.Config{ShopURL: "http://shop:8110"}, mcp.Config{}, startupRuntime{})

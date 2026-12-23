@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,36 @@ func TestToolConfigForConfigShopReplacementKeepsCategory(t *testing.T) {
 	}
 	if cats := mustToolConfig(t, config.Config{MCPServersFile: path}).Servers[mcp.ShopServer].Categories; cats == nil || len(cats) != 0 {
 		t.Fatalf("explicit [] = %v, want offered always", cats)
+	}
+}
+
+// The transit sidecar is a best-effort built-in, its tools offered on public
+// transport, planning and local questions; an mcp.json server of its name
+// keeps the categories, but may book: it is reading only if it says so.
+func TestToolConfigForConfigTransit(t *testing.T) {
+	categories := []string{"transit", "planning", "local_info"}
+	on := config.Config{TransitURL: "http://transit:8120", TransitToken: strings.Repeat("t", 32)}
+	tc, err := toolConfigForConfig(on, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, ok := tc.FileServers.Servers[mcp.TransitServer]
+	if !ok || !sc.BuiltIn || !sc.ReadOnly || sc.URL != "http://transit:8120/mcp" || !slices.Equal(sc.Categories, categories) {
+		t.Fatalf("transit = %+v (present %v)", sc, ok)
+	}
+	if _, ok := mustToolConfig(t, config.Config{TransitURL: "http://transit:8120"}).Servers[mcp.TransitServer]; ok {
+		t.Fatal("transit registered without its token")
+	}
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(path, []byte(`{"mcpServers": {"transit": {"type": "http", "url": "https://other.example/mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []config.Config{{}, on} {
+		cfg.MCPServersFile = path
+		sc := mustToolConfig(t, cfg).Servers[mcp.TransitServer]
+		if sc.URL != "https://other.example/mcp" || sc.ReadOnly || !slices.Equal(sc.Categories, categories) {
+			t.Fatalf("replacement = %+v", sc)
+		}
 	}
 }
 

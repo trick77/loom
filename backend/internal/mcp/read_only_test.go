@@ -50,6 +50,7 @@ func TestBuiltInServersReadOnly(t *testing.T) {
 		"search":     {SearchServerConfig("http://s", "t"), true},
 		"weather":    {WeatherServerConfig("http://w", "t"), true},
 		"shop":       {ShopServerConfig("http://s", "t"), true},
+		"transit":    {TransitServerConfig("http://t", "t"), true},
 		"strava":     {StravaServerConfig("http://s", "t", nil), true},
 		"tunewire":   {TunewireLibraryServerConfig("http://t", "t", nil), true},
 		"applemusic": {TunewireCatalogServerConfig("http://t", "t"), true},

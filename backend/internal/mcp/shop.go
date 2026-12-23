@@ -19,6 +19,7 @@ const (
 var ContractCategories = map[string][]string{
 	WeatherServer: {string(classifier.Weather)},
 	ShopServer:    {string(classifier.Shopping)},
+	TransitServer: {string(classifier.Transit), string(classifier.Planning), string(classifier.LocalInfo)},
 }
 
 // ShopServerConfig is the loom-shop sidecar's endpoint. Best-effort like the

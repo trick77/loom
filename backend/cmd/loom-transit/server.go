@@ -1,0 +1,343 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/trick77/loom/internal/sidecar"
+	"github.com/trick77/loom/internal/ttlcache"
+	"github.com/trick77/toolkit/mcpserver"
+)
+
+// The transit contract (docs/transit.md). loom keeps its own copy of the names
+// (mcp.TransitServer, …); the tests hold the two together.
+const (
+	serverName      = "transit"
+	connectionsTool = "connections"
+	departuresTool  = "departures"
+
+	defaultConnections = 4
+	maxConnections     = 6
+	defaultDepartures  = 10
+	maxDepartures      = 30
+	// maxQueryRunes bounds a place name.
+	maxQueryRunes = 120
+	// placeLimit and liveLimit bound the caches' entries. An expired one stays
+	// until its cache is full: a live answer is large and soon stale, so few.
+	placeLimit = 1024
+	liveLimit  = 64
+	// liveTTL is how long a real-time answer stands: the feed behind it is
+	// renewed every 30 seconds.
+	liveTTL = 30 * time.Second
+	// placeTTL keeps a place lookup: stops do not move.
+	placeTTL = 7 * 24 * time.Hour
+)
+
+// languages are the timetable's; notices come in German at least.
+var languages = []string{"de", "fr", "it", "en"}
+
+const fallbackLanguage = "de"
+
+// transit is the tools' state: the planner and its caches.
+type transit struct {
+	planner *ojp
+	zone    *time.Location
+	now     func() time.Time
+	places  *ttlcache.Cache[[]place]
+	trips   *ttlcache.Cache[tripAnswer]
+	boards  *ttlcache.Cache[boardAnswer]
+}
+
+// newServer mounts kit's health probes and, behind the bearer token, the
+// transit tools at /mcp.
+func newServer(cfg config, client *http.Client, version string, now func() time.Time) http.Handler {
+	api := http.NewServeMux()
+	api.Handle("/mcp", mcpserver.New(mcpServer(cfg, client, version, now)))
+	return sidecar.Handler(cfg.token, api)
+}
+
+// mcpServer is the transit server; without the planner's key it has no tool.
+func mcpServer(cfg config, client *http.Client, version string, now func() time.Time) mcpserver.Server {
+	srv := mcpserver.Server{Name: serverName, Version: version}
+	if cfg.ojpKey == "" {
+		return srv
+	}
+	t := &transit{
+		planner: newOJP(cfg, client, sidecar.UserAgent("loom-transit", version), now),
+		zone:    cfg.zone,
+		now:     now,
+		places:  ttlcache.New[[]place](now, placeLimit),
+		trips:   ttlcache.New[tripAnswer](now, liveLimit),
+		boards:  ttlcache.New[boardAnswer](now, liveLimit),
+	}
+	timeArg := map[string]any{"type": "string",
+		"description": "Swiss local time, YYYY-MM-DDTHH:MM, or HH:MM for today. Leave out for now."}
+	languageArg := map[string]any{"type": "string", "enum": languages,
+		"description": "The language of the user's conversation, for disruption notices; de for any other."}
+	srv.Tools = []mcpserver.Tool{{
+		Name:  connectionsTool,
+		Title: "Public transport connections",
+		Description: "Swiss public transport connections (train, tram, bus, boat, cable car) between two places, in real time: " +
+			"departure and arrival, delays, platforms and platform changes, lines, transfers, walks, cancellations, and the " +
+			"disruption notices that apply to them. Covers Switzerland and stations just across the border. No fares.",
+		Schema: mcpserver.ObjectSchema(map[string]any{
+			"from": map[string]any{"type": "string", "description": "Start: a stop (Zürich HB), an address with its town, a place of interest, or latitude,longitude."},
+			"to":   map[string]any{"type": "string", "description": "Destination, like from."},
+			"time": timeArg,
+			"arrive_by": map[string]any{"type": "boolean",
+				"description": "true when time is the latest arrival, not the departure."},
+			"language": languageArg,
+			"max_results": map[string]any{"type": "integer", "minimum": 1, "maximum": maxConnections,
+				"description": fmt.Sprintf("How many connections, default %d.", defaultConnections)},
+		}, "from", "to"),
+		ReadOnly:  true,
+		OpenWorld: true,
+		Run:       t.runConnections,
+	}, {
+		Name:  departuresTool,
+		Title: "Departure board",
+		Description: "The departures or arrivals at a Swiss public transport stop, in real time: line, direction, delay, platform, " +
+			"cancellations, and the disruption notices that apply to them. For a way from A to B use " + connectionsTool + ".",
+		Schema: mcpserver.ObjectSchema(map[string]any{
+			"stop":     map[string]any{"type": "string", "description": "The stop's name, e.g. Bern or Baden, Bahnhof West."},
+			"time":     timeArg,
+			"arrivals": map[string]any{"type": "boolean", "description": "true for arrivals instead of departures."},
+			"language": languageArg,
+			"max_results": map[string]any{"type": "integer", "minimum": 1, "maximum": maxDepartures,
+				"description": fmt.Sprintf("How many entries, default %d.", defaultDepartures)},
+		}, "stop"),
+		ReadOnly:  true,
+		OpenWorld: true,
+		Run:       t.runDepartures,
+	}}
+	return srv
+}
+
+func after(d time.Duration) func(time.Time) time.Time {
+	return func(now time.Time) time.Time { return now.Add(d) }
+}
+
+// connectionsArgs reads max_results as a number: some models send 4.0 for 4.
+type connectionsArgs struct {
+	From       string  `json:"from"`
+	To         string  `json:"to"`
+	Time       string  `json:"time"`
+	ArriveBy   bool    `json:"arrive_by"`
+	Language   string  `json:"language"`
+	MaxResults float64 `json:"max_results"`
+}
+
+func (t *transit) runConnections(ctx context.Context, raw json.RawMessage) mcpserver.Result {
+	var args connectionsArgs
+	if err := mcpserver.DecodeArgs(raw, &args); err != nil {
+		return mcpserver.ErrorResult("invalid arguments: " + err.Error())
+	}
+	n, err := count(args.MaxResults, defaultConnections, maxConnections)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	at, err := t.when(args.Time)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	lang := languageOf(args.Language)
+	from, err := t.find(ctx, "from", args.From, lang, false)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	to, err := t.find(ctx, "to", args.To, lang, false)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	if from.key() == to.key() {
+		return mcpserver.ErrorResult(fmt.Sprintf("from and to are the same place: %s", from.name))
+	}
+	key := fmt.Sprintf("%s|%s|%s|%v|%d|%s", from.key(), to.key(), stamp(at), args.ArriveBy, n, lang)
+	answer, err := t.trips.Get(ctx, key, after(liveTTL), func(ctx context.Context) (tripAnswer, error) {
+		return t.planner.trips(ctx, from.place, to.place, at, args.ArriveBy, n, lang)
+	})
+	if errors.Is(err, errNotFound) {
+		return mcpserver.Result{Text: fmt.Sprintf("No connection from %s to %s: %v.\n%s", from.name, to.name, err, matchNotes(from, to)),
+			Sources: []mcpserver.Source{}}
+	}
+	if err != nil {
+		return mcpserver.ErrorResult("connection search failed: " + err.Error())
+	}
+	return t.renderTrips(from, to, at, args.ArriveBy, lang, answer)
+}
+
+type departuresArgs struct {
+	Stop       string  `json:"stop"`
+	Time       string  `json:"time"`
+	Arrivals   bool    `json:"arrivals"`
+	Language   string  `json:"language"`
+	MaxResults float64 `json:"max_results"`
+}
+
+func (t *transit) runDepartures(ctx context.Context, raw json.RawMessage) mcpserver.Result {
+	var args departuresArgs
+	if err := mcpserver.DecodeArgs(raw, &args); err != nil {
+		return mcpserver.ErrorResult("invalid arguments: " + err.Error())
+	}
+	n, err := count(args.MaxResults, defaultDepartures, maxDepartures)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	at, err := t.when(args.Time)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	lang := languageOf(args.Language)
+	stop, err := t.find(ctx, "stop", args.Stop, lang, true)
+	if err != nil {
+		return mcpserver.ErrorResult(err.Error())
+	}
+	key := fmt.Sprintf("%s|%s|%v|%d|%s", stop.key(), stamp(at), args.Arrivals, n, lang)
+	answer, err := t.boards.Get(ctx, key, after(liveTTL), func(ctx context.Context) (boardAnswer, error) {
+		return t.planner.board(ctx, stop.place, at, args.Arrivals, n, lang)
+	})
+	if errors.Is(err, errNotFound) {
+		return mcpserver.Result{Text: fmt.Sprintf("No service at %s: %v.\n%s", stop.name, err, matchNotes(stop)), Sources: []mcpserver.Source{}}
+	}
+	if err != nil {
+		return mcpserver.ErrorResult("departure board failed: " + err.Error())
+	}
+	return t.renderBoard(stop, at, args.Arrivals, lang, answer)
+}
+
+// count is a max_results within the contract; more than the cap is lowered
+// to it.
+func count(v float64, fallback, most int) (int, error) {
+	switch {
+	case v == 0:
+		return fallback, nil
+	case v < 0 || v != math.Trunc(v):
+		return 0, fmt.Errorf("max_results must be a whole number between 1 and %d", most)
+	}
+	return int(min(v, float64(most))), nil
+}
+
+func languageOf(raw string) string {
+	base, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(raw)), "_", "-"), "-")
+	if slices.Contains(languages, base) {
+		return base
+	}
+	return fallbackLanguage
+}
+
+// when reads a time argument on the Swiss clock; a stamp with an offset is
+// taken at its word. Now, and every time, counts by the minute.
+func (t *transit) when(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	now := t.now().In(t.zone)
+	if raw == "" || strings.EqualFold(raw, "now") {
+		return now.Truncate(time.Minute), nil
+	}
+	if at, err := time.Parse(time.RFC3339, raw); err == nil {
+		return at.In(t.zone).Truncate(time.Minute), nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02T15:04:05"} {
+		if at, err := time.ParseInLocation(layout, raw, t.zone); err == nil {
+			return at.Truncate(time.Minute), nil
+		}
+	}
+	if clock, err := time.Parse("15:04", raw); err == nil {
+		return time.Date(now.Year(), now.Month(), now.Day(), clock.Hour(), clock.Minute(), 0, 0, t.zone), nil
+	}
+	return time.Time{}, errors.New("time must be YYYY-MM-DDTHH:MM or HH:MM, Swiss local time")
+}
+
+// match is the place a name was taken for.
+type match struct {
+	place
+	query string
+	// others are the next best names when the query is none of them exactly:
+	// the model can tell a wrong guess and ask again.
+	others []string
+}
+
+var (
+	pointPattern = regexp.MustCompile(`^(-?\d{1,2}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)$`)
+	digitPattern = regexp.MustCompile(`\d`)
+)
+
+// find is the place a name means. A name with a number reads as an address
+// first: among stops alone its street would match a stop in another town. Only
+// an exact name settles it; else the other kind is looked up too, so a wrong
+// guess is told with the right place beside it.
+func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly bool) (match, error) {
+	query = strings.Join(strings.Fields(query), " ")
+	if query == "" || len([]rune(query)) > maxQueryRunes {
+		return match{}, fmt.Errorf("%s is required, at most %d characters", arg, maxQueryRunes)
+	}
+	if m := pointPattern.FindStringSubmatch(query); m != nil {
+		lat, errLat := strconv.ParseFloat(m[1], 64)
+		lon, errLon := strconv.ParseFloat(m[2], 64)
+		if errLat != nil || errLon != nil || math.Abs(lat) > 90 || math.Abs(lon) > 180 {
+			return match{}, fmt.Errorf("%s is no valid latitude,longitude", arg)
+		}
+		return match{place: place{name: query, lat: lat, lon: lon}, query: query}, nil
+	}
+	stops, anywhere := []string{"stop"}, []string{"address", "poi"}
+	rounds := [][]string{stops, anywhere}
+	switch {
+	case stopsOnly:
+		rounds = rounds[:1]
+	case digitPattern.MatchString(query):
+		rounds = [][]string{anywhere, stops}
+	}
+	var hits [][]place
+	for _, types := range rounds {
+		key := strings.ToLower(query) + "|" + lang + "|" + types[0]
+		found, err := t.places.Get(ctx, key, after(placeTTL), func(ctx context.Context) ([]place, error) {
+			return t.planner.places(ctx, query, lang, types)
+		})
+		if errors.Is(err, errNotFound) {
+			continue
+		}
+		if err != nil {
+			if len(hits) > 0 {
+				break // the first kind's match stands
+			}
+			return match{}, fmt.Errorf("looking up %q failed: %w", query, err)
+		}
+		if i := slices.IndexFunc(found, func(p place) bool { return strings.EqualFold(p.name, query) }); i >= 0 {
+			return match{place: found[i], query: query}, nil
+		}
+		hits = append(hits, found)
+	}
+	if len(hits) == 0 {
+		return match{}, fmt.Errorf("no place found for %s %q; try the stop's or the town's name", arg, query)
+	}
+	return guess(query, hits), nil
+}
+
+// guess is the first kind's best match, with the next ones of each kind in
+// turn beside it.
+func guess(query string, hits [][]place) match {
+	m := match{place: hits[0][0], query: query}
+	longest := 0
+	for _, found := range hits {
+		longest = max(longest, len(found))
+	}
+	for i := range longest {
+		for _, found := range hits {
+			if i >= len(found) || len(m.others) == 4 {
+				continue
+			}
+			if name := found[i].name; name != m.name && !slices.Contains(m.others, name) {
+				m.others = append(m.others, name)
+			}
+		}
+	}
+	return m
+}
