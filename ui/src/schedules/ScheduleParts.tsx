@@ -442,7 +442,7 @@ export function ScheduleEditDialog({
                       })}
                     </div>
                   )}
-                  <div className="mt-1 font-mono text-[11.5px] text-[#6f6d66]">
+                  <div className="mt-1 font-mono text-[11.5px] text-faint">
                     {shown.cron}
                   </div>
                 </div>
