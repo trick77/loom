@@ -139,8 +139,15 @@ func TestStore_refresh(t *testing.T) {
 	if m, _ := svc.store.loadMetrics(userA); oldNP == 0 || m.Activities["1001"].Vals["np"] == oldNP {
 		t.Errorf("the old metrics survived a refresh: np %v → %v", oldNP, m.Activities["1001"].Vals["np"])
 	}
-	// Debounced: the store answers.
-	callTool(t, h, userA, "get_activity", `{"id":1001,"refresh":true}`)
+	if strings.Contains(r.Text, "not read from Strava again") {
+		t.Error("a refresh that went through says it did not")
+	}
+	// Debounced: the store answers, and says so.
+	for _, tool := range []string{"get_activity", "activity_analysis"} {
+		if r := callTool(t, h, userA, tool, `{"id":1001,"refresh":true}`); !strings.Contains(r.Text, "not read from Strava again") {
+			t.Errorf("%s passes the stored copy off as refreshed:\n%s", tool, r.Text)
+		}
+	}
 	if f.count("/activities/1001") != details+1 {
 		t.Error("a second refresh within 10 minutes went to Strava")
 	}

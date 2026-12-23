@@ -880,6 +880,9 @@ func (t *tools) activityAnalysis(ctx context.Context, raw json.RawMessage) mcpse
 		head += " · " + d.Gear.Name
 	}
 	b.WriteString(head + "\n")
+	if args.Refresh && !fresh {
+		b.WriteString(refreshSkipped)
+	}
 	if section {
 		fmt.Fprintf(&b, "section km %.1f–%.1f (%s of the whole %s): every number below is the section's; the comparison is the whole activity's\n",
 			s.dist[ia]/1000, s.dist[ib-1]/1000, u.dist(m.DistanceM), u.dist(d.Distance))

@@ -145,10 +145,12 @@ func toolServer(svc *service, version string) mcpserver.Server {
 					"and per week or month, and fitness and fatigue at the window's end (CTL, ATL, form, ACWR, ramp, " +
 					"monotony, strain). Attaches strava_activities.csv, strava_weeks.csv and strava_load.csv for run_python.",
 				Schema: mcpserver.ObjectSchema(map[string]any{
-					"after":        dateArg("Only activities on or after this day"),
-					"before":       dateArg("Only activities before this day"),
-					"sport_type":   map[string]any{"type": "string", "description": "Only this Strava sport_type, e.g. Ride, VirtualRide, Run, Swim."},
-					"limit":        map[string]any{"type": "integer", "minimum": 1, "maximum": maxListLimit, "default": defaultListLimit, "description": "How many activities at most."},
+					"after":      dateArg("Only activities on or after this day"),
+					"before":     dateArg("Only activities before this day"),
+					"sport_type": map[string]any{"type": "string", "description": "Only this Strava sport_type, e.g. Ride, VirtualRide, Run, Swim."},
+					"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxListLimit, "default": defaultListLimit, "description": "How many activities at most."},
+					"query": map[string]any{"type": "string", "description": "Only activities whose name has all these words, in any " +
+						"order and case. The name is what the user or Strava wrote: try one distinctive word."},
 					"trainer_only": map[string]any{"type": "boolean", "description": "Only indoor activities (trainer, Zwift)."},
 				}),
 				Run: t.listActivities,
@@ -461,6 +463,9 @@ func (t *tools) getActivity(ctx context.Context, raw json.RawMessage) mcpserver.
 	}
 	u := unitsOf(a)
 	text := describeActivity(d, u)
+	if args.Refresh && !fresh {
+		text += "\n" + refreshSkipped
+	}
 	var files []mcpserver.File
 	s, f, why := t.recentStreams(ctx, user, a, d)
 	// Strava's splits count a pause's distance and climb without its time:
@@ -549,6 +554,11 @@ func (t *tools) ownActivity(ctx context.Context, user string, a athlete, id int6
 	return d, mcpserver.Result{}, true
 }
 
+// refreshSkipped tells the model its refresh did not go to Strava: unsaid, it
+// takes the stored copy for the change the user just made.
+var refreshSkipped = fmt.Sprintf("not read from Strava again: the last refresh was less than %d minutes ago and this is the stored "+
+	"copy; a change made on Strava since then needs another refresh later\n", int(refreshDebounce.Minutes()))
+
 const (
 	maxLaps     = 40
 	maxSplits   = 100
@@ -595,7 +605,11 @@ func describeActivity(d detailedActivity, u units) string {
 	if d.Calories > 0 {
 		parts = append(parts, thousands(d.Calories)+" kcal")
 	}
-	if d.AverageCadence > 0 {
+	switch {
+	case d.AverageCadence <= 0:
+	case footSport(d.SportType):
+		parts = append(parts, fmt.Sprintf("cadence %.0f steps/min", d.AverageCadence*2))
+	default:
 		parts = append(parts, fmt.Sprintf("cadence %.0f", d.AverageCadence))
 	}
 	if d.AverageTemp != 0 {

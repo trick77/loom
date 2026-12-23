@@ -34,6 +34,16 @@ func runFixture(t *testing.T) (*fakeStrava, *service) {
 	return f, svc
 }
 
+// Strava's run cadence is per leg: get_activity gives the steps, as the
+// analysis does.
+func TestGetActivity_runCadence(t *testing.T) {
+	_, svc := runFixture(t)
+	r := callTool(t, newServer(config{token: testToken}, svc, "test"), userA, "get_activity", `{"id":2001}`)
+	if !strings.Contains(r.Text, "cadence 162 steps/min") {
+		t.Errorf("run cadence:\n%s", r.Text)
+	}
+}
+
 func TestAnalysis_run(t *testing.T) {
 	f, svc := runFixture(t)
 	h := newServer(config{token: testToken}, svc, "test")
