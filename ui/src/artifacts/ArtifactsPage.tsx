@@ -598,7 +598,7 @@ function ArtifactGroupView({
           {label}
         </h2>
         {count !== null && (
-          <span className="ui-meta-text shrink-0 text-faint">
+          <span className="ui-meta-text shrink-0 text-muted">
             {t("artifacts.groupCount", { count })}
           </span>
         )}

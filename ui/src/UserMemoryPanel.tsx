@@ -104,7 +104,7 @@ export function UserMemoryPanel() {
         </p>
 
         {loading ? (
-          <p className="mt-3 text-sm text-[#807d74]">{t("memory.loading")}</p>
+          <p className="mt-3 text-sm text-muted">{t("memory.loading")}</p>
         ) : facts.length > 0 ? (
           <div className="mt-3 flex flex-col gap-4" data-user-facts>
             {groupByBucket(facts).map((group) => (
@@ -118,12 +118,12 @@ export function UserMemoryPanel() {
                       key={fact.id}
                       className="flex gap-2 text-base leading-6 text-[#f3f0e8]"
                     >
-                      <span aria-hidden className="select-none text-[#807d74]">
+                      <span aria-hidden className="select-none text-muted">
                         •
                       </span>
                       <span className="flex flex-col">
                         <span>{fact.content}</span>
-                        <span className="text-xs leading-5 text-[#807d74]">
+                        <span className="text-xs leading-5 text-muted">
                           {t(CATEGORY_LABELS[fact.category])} ·{" "}
                           {t("memory.lastSeen", {
                             ago: formatTimeAgo(fact.lastSeen),
@@ -137,7 +137,7 @@ export function UserMemoryPanel() {
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm leading-5 text-[#807d74]">
+          <p className="mt-3 text-sm leading-5 text-muted">
             {t("memory.memoriesEmpty")}
           </p>
         )}
@@ -165,7 +165,7 @@ export function UserMemoryPanel() {
                 key={directive.id}
                 className="flex gap-2 text-base leading-6 text-[#f3f0e8]"
               >
-                <span aria-hidden className="select-none text-[#807d74]">
+                <span aria-hidden className="select-none text-muted">
                   •
                 </span>
                 <span>{directive.content}</span>
@@ -173,7 +173,7 @@ export function UserMemoryPanel() {
             ))}
           </ul>
         ) : (
-          <p className="mt-3 text-sm leading-5 text-[#807d74]">
+          <p className="mt-3 text-sm leading-5 text-muted">
             {t("memory.otherInstructionsEmpty")}
           </p>
         )}

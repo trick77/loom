@@ -336,7 +336,7 @@ export function SchedulesPage({
           <div className="py-14 text-center">
             <Icon name="clock" size="34px" className="text-[#5f5d57]" />
             <div className="mt-3 text-[#d8d5cc]">{t("schedules.empty")}</div>
-            <div className="mx-auto mt-1 max-w-[420px] text-[14px] text-[#807d74]">
+            <div className="mx-auto mt-1 max-w-[420px] text-[14px] text-muted">
               {t("schedules.emptyHint")}
             </div>
           </div>

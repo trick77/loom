@@ -44,7 +44,7 @@ export function SlashCommandPanel({
         <div className="flex flex-none items-center justify-between border-b border-[#343432] px-5 py-3.5">
           <div className="flex items-center gap-2 text-sm font-medium text-[#f4f0e8]">
             <span className="font-mono text-[#aaa79e]">/{command}</span>
-            <span className="text-[#807d74]">·</span>
+            <span className="text-muted">·</span>
             <span>{t(`slash.titles.${command}`)}</span>
           </div>
           <button
@@ -150,7 +150,7 @@ function MCPServersView() {
   return (
     <table className="w-full border-collapse text-sm">
       <thead>
-        <tr className="text-left text-xs uppercase tracking-wide text-[#807d74]">
+        <tr className="text-left text-xs uppercase tracking-wide text-muted">
           <th className="pb-2 pr-4 font-medium">{t("slash.columns.server")}</th>
           <th className="pb-2 pr-4 font-medium">{t("slash.columns.status")}</th>
           <th className="pb-2 pr-4 font-medium">{t("slash.columns.type")}</th>
@@ -221,7 +221,7 @@ function ToolsView() {
     <div className="flex flex-col gap-5">
       {[...groups.entries()].map(([server, tools]) => (
         <div key={server}>
-          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-[#807d74]">
+          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
             {server}
           </div>
           <div className="flex flex-col divide-y divide-[#333230] rounded-lg border border-[#333230]">

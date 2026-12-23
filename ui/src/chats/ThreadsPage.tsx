@@ -285,7 +285,7 @@ export function ThreadsPage({
           <Icon
             name="search"
             size="18px"
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#807d74]"
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
           />
           <input
             type="text"
@@ -294,7 +294,7 @@ export function ThreadsPage({
             onChange={(event) => setSearchInput(event.target.value)}
             placeholder={t("chats.searchPlaceholder")}
             aria-label={t("chats.searchLabel")}
-            className="ui-composer-text h-11 w-full rounded-xl border border-[#3f3f3d] bg-[#343433] pl-11 pr-3 text-ink outline-none placeholder:text-[#807d74] focus:border-[#69665f]"
+            className="ui-composer-text h-11 w-full rounded-xl border border-[#3f3f3d] bg-[#343433] pl-11 pr-3 text-ink outline-none placeholder:text-muted focus:border-[#69665f]"
           />
         </div>
 
@@ -307,7 +307,7 @@ export function ThreadsPage({
         <ul className="mt-3">
           {rows.length === 0 && loadError === ""
             ? listLoaded && (
-                <li className="py-10 text-center text-[#807d74]">
+                <li className="py-10 text-center text-muted">
                   {searchTerm === "" ? t("chats.empty") : t("chats.noMatch")}
                 </li>
               )

@@ -233,7 +233,7 @@ export function ScheduleDetailPage({
         </div>
         {tab === "runs" ? (
           runs.length === 0 ? (
-            <div className="py-8 text-center text-[14px] text-[#807d74]">
+            <div className="py-8 text-center text-[14px] text-muted">
               {t("schedules.detail.noRuns")}
             </div>
           ) : (
@@ -300,7 +300,7 @@ export function ScheduleDetailPage({
         ) : (
           <div>
             {memoryCount === 0 && (
-              <div className="py-8 text-center text-[14px] text-[#807d74]">
+              <div className="py-8 text-center text-[14px] text-muted">
                 {t("schedules.memory.empty")}
               </div>
             )}

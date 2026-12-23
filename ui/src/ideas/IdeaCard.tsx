@@ -184,7 +184,7 @@ export function IdeaCard({ card }: { card: IdeaCardData }) {
         </h3>
         {!deleted && (
           <p className="mt-1 whitespace-pre-wrap break-words font-serif text-[15px] font-[360] leading-[22px] text-ink-dim">
-            <span className="mr-1.5 font-sans text-[12px] font-normal text-[#807d74]">
+            <span className="mr-1.5 font-sans text-[12px] font-normal text-muted">
               {t("ideas.why")}
             </span>
             {shown.reason}

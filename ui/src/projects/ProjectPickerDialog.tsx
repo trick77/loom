@@ -53,7 +53,7 @@ export function ProjectPickerDialog({
         <p className="mt-2 truncate text-sm text-[#aaa79e]">{subtitle}</p>
         <div className="mt-4 max-h-[260px] overflow-y-auto">
           {projects.length === 0 ? (
-            <p className="py-6 text-center text-sm text-[#807d74]">
+            <p className="py-6 text-center text-sm text-muted">
               {t("projects.picker.empty")}
             </p>
           ) : (

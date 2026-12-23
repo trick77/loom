@@ -337,7 +337,7 @@ function CaptureForm({
       {question !== "" && (
         // Kept with the idea by the server on save: the user's own words.
         <div className="mt-2.5 flex items-baseline gap-2 text-[13px] leading-[18px]">
-          <span className="shrink-0 text-[12px] text-[#807d74]">
+          <span className="shrink-0 text-[12px] text-muted">
             {t("ideas.yourQuestion")}
           </span>
           <span className="min-w-0 truncate text-ink-dim">
@@ -355,7 +355,7 @@ function CaptureForm({
       <label className="mt-3 block">
         <span className="mb-1.5 flex justify-between text-[12px] text-[#a8a59c]">
           {t("ideas.form.reason")}
-          <span className="text-[#807d74]">{t("ideas.form.required")}</span>
+          <span className="text-muted">{t("ideas.form.required")}</span>
         </span>
         <textarea
           autoFocus={autoFocus}
@@ -379,9 +379,7 @@ function CaptureForm({
         <span className="mb-1.5 flex justify-between text-[12px] text-[#a8a59c]">
           {t("ideas.form.title")}
           {!titleEdited && title !== "" && (
-            <span className="text-[#807d74]">
-              {t("ideas.capture.suggested")}
-            </span>
+            <span className="text-muted">{t("ideas.capture.suggested")}</span>
           )}
         </span>
         <input
@@ -397,7 +395,7 @@ function CaptureForm({
       {error !== "" && <ErrorText>{error}</ErrorText>}
       <div className="mt-3.5 flex items-center gap-2">
         {capture !== null && capture.threadTitle() !== "" && (
-          <span className="min-w-0 truncate text-[12px] text-[#807d74]">
+          <span className="min-w-0 truncate text-[12px] text-muted">
             {t("ideas.capture.source", { title: capture.threadTitle() })}
           </span>
         )}

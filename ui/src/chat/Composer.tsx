@@ -457,7 +457,7 @@ export function Composer({
       {quotesOutside(pastedTexts) && (
         // Why the answer to this message will not touch memories or
         // schedules: the passage is outside text (the server locks the turn).
-        <p className="ui-meta-text mx-1 mt-2 flex items-center gap-1.5 text-[12px] text-[#807d74]">
+        <p className="ui-meta-text mx-1 mt-2 flex items-center gap-1.5 text-[12px] text-muted">
           <Icon name="lock" size="13px" className="shrink-0" />
           {t("composer.quotesOutside")}
         </p>

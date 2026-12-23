@@ -168,11 +168,11 @@ export function ProjectsPage({
           <Icon
             name="search"
             size="18px"
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#807d74]"
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
           />
           <input
             autoFocus
-            className="ui-composer-text h-11 w-full rounded-xl border border-[#3f3f3d] bg-[#343433] pl-11 pr-3 text-ink outline-none placeholder:text-[#807d74] focus:border-[#69665f]"
+            className="ui-composer-text h-11 w-full rounded-xl border border-[#3f3f3d] bg-[#343433] pl-11 pr-3 text-ink outline-none placeholder:text-muted focus:border-[#69665f]"
             placeholder={t("projects.page.searchPlaceholder")}
             aria-label={t("projects.page.searchLabel")}
             value={query}
@@ -212,7 +212,7 @@ export function ProjectsPage({
           </div>
         )}
         {filtered.length === 0 ? (
-          <div className="py-10 text-center text-[#807d74]">
+          <div className="py-10 text-center text-muted">
             {emptyMessage(tab, query, archivedLoading, t)}
           </div>
         ) : (
