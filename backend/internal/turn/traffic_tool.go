@@ -114,7 +114,7 @@ type trafficAnswer struct {
 const levelFree = "free"
 
 const roadTrafficGuide = "Speeds in km/h, measured in the last minutes at the counters between two junctions; level free, slow or jam. " +
-	"normal is the speed there otherwise (usual true: on this weekday at this time), 0 when not known yet: then name the speed " +
+	"normal is the speed there otherwise (usual true: on such a day, workday or weekend, at this time), 0 when not known yet: then name the speed " +
 	"alone. Lead with whether the way is free; name accidents and closures first, then the slow stretches with their speed; do " +
 	"not list the free ones. incidents: lane is one lane closed, the road open; roadworks alone are no disturbance. " +
 	"stretchesKnown or incidentsKnown false: that half is not known, say so, never that it is free or that there is nothing. " +
