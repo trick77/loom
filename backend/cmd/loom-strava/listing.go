@@ -100,8 +100,28 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 	// until it holds the limit or the history ends. Never further: the
 	// budget is shared. Without this no call reads past the cursor and the
 	// window answers "still being read" for good.
-	if after.IsZero() && !before.IsZero() {
-		for read := 0; more && len(list) < limit && read < maxBackfillPages && t.svc.spent(ctx) == ""; read++ {
+	// A name is looked for the same way, counting only the rows that match:
+	// the ride asked for may be years back.
+	match := func(x summaryActivity) bool {
+		ls := x.localStart()
+		return (after.IsZero() || !ls.Before(after)) && (before.IsZero() || ls.Before(before)) &&
+			(args.SportType == "" || strings.EqualFold(x.SportType, args.SportType)) &&
+			(!args.TrainerOnly || x.indoor()) && nameHas(x.Name, words)
+	}
+	short := func() bool {
+		if len(words) == 0 {
+			return len(list) < limit
+		}
+		n := 0
+		for _, x := range list {
+			if match(x) {
+				n++
+			}
+		}
+		return n < limit
+	}
+	if after.IsZero() && (!before.IsZero() || len(words) > 0) {
+		for read := 0; more && short() && read < maxBackfillPages && t.svc.spent(ctx) == ""; read++ {
 			// A failed read is logged and answered from the index: stop
 			// once a page adds nothing rather than retry it.
 			had := t.svc.indexed(user)
@@ -115,14 +135,7 @@ func (t *tools) listActivities(ctx context.Context, raw json.RawMessage) mcpserv
 	}
 	var rows []summaryActivity
 	for _, x := range list {
-		ls := x.localStart()
-		switch {
-		case !after.IsZero() && ls.Before(after):
-		case !before.IsZero() && !ls.Before(before):
-		case args.SportType != "" && !strings.EqualFold(x.SportType, args.SportType):
-		case args.TrainerOnly && !x.indoor():
-		case !nameHas(x.Name, words):
-		default:
+		if match(x) {
 			rows = append(rows, x)
 		}
 	}

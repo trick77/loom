@@ -184,7 +184,7 @@ Activities barely change after upload, so every activity read is kept per user i
 (0600, gzipped Strava answers) and read from there first: memory, then disk, then Strava. A restart costs no reread.
 
 - `index.json.gz`: every activity summary ever listed. The history is read newest first in pages of 200, only as far
-  back as a call needs (a window to its start, a sport or name filter 3 pages, the newest rows as many pages as the limit),
+  back as a call needs (a window to its start, a sport filter 3 pages, a name until enough match, the newest rows as many pages as the limit),
   and at most until half the 15-minute budget: Strava's budget is the app's, shared by every user. Later calls go on
   from there; `list_activities` says when older ones are still missing. Every 5 min at most, the 30 days before the
   newest activity are read again: uploads arrive and deletions or retags there go. An older change shows up only
