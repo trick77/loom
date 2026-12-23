@@ -27,6 +27,10 @@ type config struct {
 	// activity's temperature when the device recorded none; either empty,
 	// no heat analysis from the weather.
 	weatherURL, weatherToken string
+	// users are the loom user ids whose new activities are read in the
+	// background: loom's BACKEND_STRAVA_USERS. The tools do not check it,
+	// loom does.
+	users []string
 }
 
 // loadConfig reads STRAVA_* through kit's env reader: trimmed, empty is
@@ -41,6 +45,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		data:         r.String("STRAVA_DATA", defaultDataDir),
 		base:         r.URL("STRAVA_BASE_URL", defaultBaseURL),
 		weatherToken: r.String("WEATHER_TOKEN", ""),
+		users:        r.List("STRAVA_USERS", nil),
 	}
 	// Required: this sidecar holds every user's Strava tokens, and nothing on
 	// the network may read with them unasked.

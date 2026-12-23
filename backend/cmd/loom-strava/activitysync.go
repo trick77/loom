@@ -312,6 +312,11 @@ func (s *service) kept(user string, id int64, kind string, c *lru) bool {
 	if _, ok := c.get(kind+"/"+strconv.FormatInt(id, 10), s.now()); ok {
 		return true
 	}
+	return s.onDisk(user, id, kind)
+}
+
+// onDisk says whether id's answer of kind is stored.
+func (s *service) onDisk(user string, id int64, kind string) bool {
 	p, err := s.store.bodyPath(user, id, kind)
 	if err != nil {
 		return false
@@ -322,14 +327,7 @@ func (s *service) kept(user string, id int64, kind string, c *lru) bool {
 
 // storedAny says whether any answer of the activity is on disk.
 func (s *service) storedAny(user string, id int64) bool {
-	for _, k := range []string{kindDetail, kindStreams, kindZones} {
-		if p, err := s.store.bodyPath(user, id, k); err == nil {
-			if _, err := os.Stat(p); err == nil {
-				return true
-			}
-		}
-	}
-	return false
+	return s.onDisk(user, id, kindDetail) || s.onDisk(user, id, kindStreams) || s.onDisk(user, id, kindZones)
 }
 
 // dropActivity forgets an activity Strava answered 404 for.

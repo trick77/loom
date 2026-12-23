@@ -120,6 +120,15 @@ func (b *rateBook) fraction15(now time.Time) float64 {
 	return max(float64(c15)/float64(b.read.limit15), float64(a15)/float64(b.all.limit15))
 }
 
+// fractionDay is how much of the day's read budget is spent now.
+func (b *rateBook) fractionDay(now time.Time) float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, cDay := b.read.current(now)
+	_, aDay := b.all.current(now)
+	return max(float64(cDay)/float64(b.read.limitDay), float64(aDay)/float64(b.all.limitDay))
+}
+
 // pair parses Strava's "15-minute,daily" header value.
 func pair(v string) (int, int, bool) {
 	a, b, ok := strings.Cut(v, ",")
