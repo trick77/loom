@@ -485,7 +485,7 @@ function MemoryRow({
       <button
         type="button"
         aria-label={t("schedules.memory.forget")}
-        className="text-[#6f6d66] hover:text-white"
+        className="text-faint hover:text-white"
         onClick={onForget}
       >
         <Icon name="close" size="15px" />

@@ -134,7 +134,7 @@ export default function App() {
           </p>
           <a
             href="/api/auth/login"
-            className="mt-6 rounded-ui bg-accent px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-strong"
+            className="mt-6 rounded-ui bg-accent-fill px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-strong"
           >
             {t("app.signIn")}
           </a>

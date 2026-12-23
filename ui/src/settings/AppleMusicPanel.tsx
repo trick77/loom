@@ -253,7 +253,7 @@ export function AppleMusicPanel() {
           />
           <button
             type="submit"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-ui bg-accent px-3 py-1.5 text-sm text-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-ui bg-accent-fill px-3 py-1.5 text-sm text-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-45"
             disabled={token.trim() === "" || busy !== null}
           >
             {busy === "save" && (
