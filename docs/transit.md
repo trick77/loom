@@ -17,7 +17,9 @@ tickets.
 
 In a turn whose page can locate, loom also offers `here` for `from` and `to` of `connections`: it asks the browser and
 sends the server `latitude,longitude`, three decimals; the model reads `here` only. Not for `departures`: the provider
-answers a bare point there with a 400 (keyless endpoint, 2026-12-23).
+answers a bare point there with a 400 (keyless endpoint, 2026-12-23). Each start (`from`, `stop` unless
+`arrivals`) the user did not name is refused once, so that the model calls again with `here`: it took the home from the
+memory otherwise.
 
 `from` and `to` are a stop, an address with its town, a place of interest or `latitude,longitude`; `stop` a stop or
 coordinates. The tool looks the name up itself and says what it took it for, with the next matches, unless a place of

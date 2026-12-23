@@ -60,6 +60,10 @@ type Run struct {
 	locator Locator
 	sendID  string
 	here    *herePosition
+	// tripStart refuses a trip from a place the user did not name; said is
+	// what they wrote in this thread.
+	tripStart startGuard
+	said      saidPlaces
 	// timezone is the user's IANA zone (RunConfig.Timezone); "" when unknown.
 	// loc is it resolved (zone).
 	timezone string
@@ -207,6 +211,9 @@ func (s *Engine) Prepare(c RunConfig, in PrepareInput) *Run {
 		// action, and the answer is kept out of fact extraction.
 		readOutside: answersOutside(c.UserMessage, in.Picked),
 	}
+	t.noteUserWords(false, in.PriorMessages...)
+	t.noteUserWords(true, in.Picked...)
+	t.noteUserWords(true, c.UserMessage)
 	t.plan = t.prepare(in)
 	return t
 }
