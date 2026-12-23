@@ -38,7 +38,7 @@ type Route struct {
 // FindRoute asks for the way along road ("" when not known) between two towns.
 func FindRoute(ctx context.Context, c Caller, road string, from, to Spot) (Route, error) {
 	var out Route
-	err := call(ctx, c, RouteTool, map[string]any{"road": road,
+	_, err := call(ctx, c, RouteTool, map[string]any{"road": road,
 		"from_latitude": from.Latitude, "from_longitude": from.Longitude,
 		"to_latitude": to.Latitude, "to_longitude": to.Longitude}, &out)
 	return out, err
@@ -51,6 +51,8 @@ type Reading struct {
 	StationsKnown  bool
 	Incidents      []Incident
 	IncidentsKnown bool
+	// Sources is the data's credit, to cite.
+	Sources []mcp.Source `json:"-"`
 }
 
 // StationNow is one counter's last minute.
@@ -67,17 +69,18 @@ func (s StationNow) Key() string { return s.ID + ">" + s.Ahead }
 // Read asks for the traffic on the route along the points.
 func Read(ctx context.Context, c Caller, codes []string) (Reading, error) {
 	var out Reading
-	err := call(ctx, c, StatusTool, map[string]any{"points": codes}, &out)
+	sources, err := call(ctx, c, StatusTool, map[string]any{"points": codes}, &out)
+	out.Sources = sources
 	return out, err
 }
 
-func call(ctx context.Context, c Caller, tool string, args map[string]any, out any) error {
+func call(ctx context.Context, c Caller, tool string, args map[string]any, out any) ([]mcp.Source, error) {
 	res, err := c.CallToolResult(ctx, tool, args)
 	if err != nil {
-		return fmt.Errorf("%s: %w", tool, err)
+		return nil, fmt.Errorf("%s: %w", tool, err)
 	}
 	if err := json.Unmarshal([]byte(res.Text), out); err != nil {
-		return fmt.Errorf("%s: unreadable reply: %w", tool, err)
+		return nil, fmt.Errorf("%s: unreadable reply: %w", tool, err)
 	}
-	return nil
+	return res.Sources, nil
 }

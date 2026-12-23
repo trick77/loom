@@ -34,6 +34,8 @@ type Engine struct {
 	// places is where a user is, for outdoor_windows; nil plans only where
 	// the user names.
 	places Places
+	// commutes is the ways to work, for road_traffic; nil knows none.
+	commutes Commutes
 	// reasoningTitleHold and reasoningTitleStartBytes tune the reasoning title
 	// timing; zero means the default (see titleHold, titleStartBytes).
 	reasoningTitleHold       time.Duration
@@ -82,6 +84,8 @@ type Config struct {
 	// Places is where a user is today; nil plans outdoor windows only where
 	// the user names.
 	Places Places
+	// Commutes is the ways to work and their speeds; nil knows none.
+	Commutes Commutes
 	// ReasoningTitleHold bounds how long the first answer word waits for its
 	// round's reasoning title; ReasoningTitleStartBytes is how much reasoning
 	// must have streamed before that title generates. Zero keeps the defaults;
@@ -116,6 +120,7 @@ func New(c Config) *Engine {
 		ideas:                      c.Ideas,
 		actions:                    c.ToolActions,
 		places:                     c.Places,
+		commutes:                   c.Commutes,
 		reasoningTitleHold:         c.ReasoningTitleHold,
 		reasoningTitleStartBytes:   c.ReasoningTitleStartBytes,
 		turnGateTimeout:            c.TurnGateTimeout,

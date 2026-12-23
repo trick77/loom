@@ -433,6 +433,10 @@ func newServer(d Deps) *server {
 	if s.locations != nil {
 		places = enginePlaces{s: s}
 	}
+	var commutes turn.Commutes
+	if s.commutes != nil {
+		commutes = s.commutes
+	}
 	var ideaTools turn.IdeaTools
 	if s.ideas != nil {
 		ideaTools = ideaToolRunner{s: s}
@@ -446,6 +450,7 @@ func newServer(d Deps) *server {
 		Ideas:                      ideaTools,
 		ToolActions:                toolActions,
 		Places:                     places,
+		Commutes:                   commutes,
 		Thread:                     d.Thread,
 		Usage:                      d.Usage,
 		Artifacts:                  d.Artifacts,

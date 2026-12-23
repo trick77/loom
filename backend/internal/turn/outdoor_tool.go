@@ -41,9 +41,11 @@ type Places interface {
 // outdoorToolSpec is offered while the weather contract's forecast is there
 // (as the start page asks it) for an account the weather server serves.
 var outdoorToolSpec = toolSpec{
-	name:    outdoorWindowsToolName,
-	schema:  outdoorWindowsTool,
-	offered: func(e *Engine, _ chat.Thread, gate toolGate) bool { return e.outdoorOn() && gate.offersOutdoor() },
+	name:   outdoorWindowsToolName,
+	schema: outdoorWindowsTool,
+	offered: func(e *Engine, _ chat.Thread, gate toolGate) bool {
+		return e.outdoorOn() && gate.offersIn(outdoorCategories)
+	},
 	allowed: func(e *Engine, user auth.User) bool {
 		return e.mcp.ToolAllowed(MCPPrincipal(user), weather.ForecastTool)
 	},
@@ -56,12 +58,14 @@ func (s *Engine) outdoorOn() bool {
 	return s.mcp != nil && s.mcp.HasTool(weather.ForecastTool)
 }
 
-func (g toolGate) offersOutdoor() bool {
+// offersIn reports whether a built-in for turns of these categories is
+// offered.
+func (g toolGate) offersIn(categories []classifier.Category) bool {
 	if g.widenAll() {
 		return true
 	}
 	for c := range g.activeCategories() {
-		if slices.Contains(outdoorCategories, classifier.Normalize(c)) {
+		if slices.Contains(categories, classifier.Normalize(c)) {
 			return true
 		}
 	}

@@ -284,6 +284,18 @@ export function summarizeToolCall(
       title: i18n.t("activityTrace.trace.readingConversation"),
     };
   }
+  if (name === "road_traffic") {
+    const towns = [stringValue(args, ["from"]), stringValue(args, ["to"])]
+      .filter((town) => town !== undefined)
+      .join(" – ");
+    const way = [stringValue(args, ["road"]), towns].filter(Boolean).join(" ");
+    return {
+      kind: "lookup",
+      title: way
+        ? i18n.t("activityTrace.trace.roadTraffic", { way })
+        : i18n.t("activityTrace.trace.roadTrafficToWork"),
+    };
+  }
   if (/ipverse/i.test(name)) {
     // IP-reputation lookups: render a loupe with explanatory text rather than a
     // bare IP under the generic external-link glyph — check before the web-search
@@ -614,6 +626,7 @@ const KNOWN_TOOL_SOURCES: Record<string, string> = {
   imagegen: "sources.imageGenerator",
   shop: "sources.shop",
   transit: "sources.transit",
+  road_traffic: "sources.traffic",
   [DOCUMENT_SERVER]: "sources.files",
   run_python: "sources.python",
   conversation_search: "sources.conversations",

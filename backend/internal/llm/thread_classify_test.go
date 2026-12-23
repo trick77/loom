@@ -85,6 +85,9 @@ func TestClassifyThread_eval(t *testing.T) {
 		{msg: "Wann fährt der nächste Zug von Baden nach Bern?", want: []classifier.Category{classifier.Transit}},
 		{msg: "Ich muss um 9 in Lausanne sein, wann muss ich los?", want: []classifier.Category{classifier.Transit}},
 		{msg: "y a-t-il des perturbations entre Genève et Lausanne?", want: []classifier.Category{classifier.Transit}},
+		{msg: "Can you check the traffic on a14 to lucerne right now?", want: []classifier.Category{classifier.Transit}},
+		{msg: "Hat es Stau auf meinem Arbeitsweg?", want: []classifier.Category{classifier.Transit}},
+		{msg: "Gibt es Unfälle auf der A1 zwischen Bern und Zürich?", want: []classifier.Category{classifier.Transit}},
 		{msg: "Lohnt sich ein ETF-Sparplan bei den aktuellen Zinsen?", want: []classifier.Category{classifier.FinanceInvesting}},
 	}
 
