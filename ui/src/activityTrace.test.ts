@@ -138,6 +138,15 @@ describe("activity trace model", () => {
       kind: "lookup",
       title: "Looking up an IP address",
     });
+    expect(
+      summarizeToolCall(
+        "road_traffic",
+        '{"road":"A14","from":"Rotkreuz","to":"Luzern"}',
+      ),
+    ).toMatchObject({ kind: "lookup", title: "Traffic A14 Rotkreuz – Luzern" });
+    expect(summarizeToolCall("road_traffic", "{}")).toMatchObject({
+      title: "Traffic on your way to work",
+    });
   });
 
   test("normalizes schemeless source URLs without accepting app-relative routes", () => {

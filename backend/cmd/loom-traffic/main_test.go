@@ -393,12 +393,16 @@ func TestOneServiceFailingLeavesTheOther(t *testing.T) {
 	if got := status(t, s, toLucerne); len(got.Stations) != 1 || !got.StationsKnown || got.IncidentsKnown {
 		t.Fatalf("messages refused: %+v", got)
 	}
+	first := s
 	s, _ = testServer(t, &fakeTDP{situations: accident.xml(), speeds: speeds, refuse: "pullMeasuredData"}, bothKeys)
 	if got := status(t, s, toLucerne); len(got.Stations) != 0 || got.StationsKnown || len(got.Incidents) != 1 || !got.IncidentsKnown {
 		t.Fatalf("counters refused: %+v", got)
 	}
 	s, _ = testServer(t, &fakeTDP{speeds: speeds, refuse: "pullMeasuredData"}, config{countersKey: "counters"})
 	res := call(t, s, statusTool, map[string]any{"points": toLucerne}, nil)
+	if ok := call(t, first, statusTool, map[string]any{"points": toLucerne}, nil); len(ok.Sources) != 1 || !strings.Contains(ok.Sources[0].Title, "FEDRO") {
+		t.Fatalf("credit = %+v", ok.Sources)
+	}
 	if !res.IsError || !strings.Contains(res.Text, "TRAFFIC_COUNTERS_KEY") || strings.Contains(res.Text, "Bearer") {
 		t.Fatalf("nothing left: %+v", res)
 	}

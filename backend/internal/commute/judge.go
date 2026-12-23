@@ -124,25 +124,19 @@ func Judge(leg Leg, stations []Station, incidents []Incident, before map[string]
 		if !ok {
 			continue
 		}
-		free := freeSpeed(st.Speeds, now)
-		level := levelOf(speed, free, before[st.Key])
-		levels[st.Key] = level
-		if level == Clear {
+		stretch, free := leg.stretch(st, speed, before[st.Key], now)
+		levels[st.Key] = stretch.Level
+		if stretch.Level == Clear {
 			continue
 		}
 		share := float64(speed) / float64(max(free, 1))
 		if free == 0 {
 			share = float64(speed) / 100
 		}
-		stretch := Stretch{Level: level, Speed: speed, Normal: free, From: leg.before(st.Ahead), To: leg.pointName(st.Ahead)}
-		usual, ok := usualSpeed(st.Speeds, now)
-		if ok && usual > speed {
-			stretch.Normal, stretch.Usual = usual, true
-		}
 		if share < worst {
 			worst, out.Stretch = share, stretch
 		}
-		if ok && share < worstUnusual && float64(speed) <= unusualShare*float64(usual) && usual-speed >= unusualGap {
+		if usual := stretch.Normal; stretch.Usual && share < worstUnusual && float64(speed) <= unusualShare*float64(usual) && usual-speed >= unusualGap {
 			worstUnusual, unusual = share, &stretch
 		}
 	}
@@ -159,6 +153,31 @@ func Judge(leg Leg, stations []Station, incidents []Incident, before map[string]
 		out.pushes = []Push{{PushSlow, Status{Stretch: *unusual}}}
 	}
 	return out, levels
+}
+
+// stretch is what speed says of the traffic at one counter, and its free
+// speed.
+func (l Leg) stretch(st Station, speed int, before string, now time.Time) (Stretch, int) {
+	free := freeSpeed(st.Speeds, now)
+	out := Stretch{Level: levelOf(speed, free, before), Speed: speed, Normal: free, From: l.before(st.Ahead), To: l.pointName(st.Ahead)}
+	if usual, ok := usualSpeed(st.Speeds, now); ok && usual > speed {
+		out.Normal, out.Usual = usual, true
+	}
+	return out, free
+}
+
+// Stretches is the traffic at every counter on the way, in driving order, the
+// free ones too. By the last measurement alone: who asks wants to know now,
+// where a push waits for the median.
+func Stretches(leg Leg, stations []Station, now time.Time) []Stretch {
+	out := []Stretch{}
+	for _, st := range stations {
+		if n := len(st.Speeds); n > 0 && now.Sub(st.Speeds[n-1].At) <= recentWithin {
+			s, _ := leg.stretch(st, st.Speeds[n-1].Speed, Clear, now)
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func levelOf(speed, free int, before string) string {

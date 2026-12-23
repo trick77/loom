@@ -208,8 +208,13 @@ func (t *traffic) runStatus(ctx context.Context, raw json.RawMessage) mcpserver.
 	if out.Incidents == nil {
 		out.Incidents = []statusIncident{}
 	}
-	return reply(out)
+	res := reply(out)
+	res.Sources = []mcpserver.Source{credit}
+	return res
 }
+
+// credit is what the provider's terms ask to show.
+var credit = mcpserver.Source{URL: "https://opentransportdata.swiss/", Title: "Federal Roads Office (FEDRO) Traffic Data Platform (TDP)"}
 
 func (t *traffic) hasMessages() bool { return t.provider.keys[messages] != "" }
 
