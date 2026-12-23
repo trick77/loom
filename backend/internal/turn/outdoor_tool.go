@@ -94,8 +94,8 @@ func outdoorWindowsTool() llm.Tool {
 					"day": map[string]any{"type": "string", "enum": []string{"today", "tomorrow", "week"},
 						"description": "Default today; week judges the next 7 days (which days, not what time)."},
 					"best": map[string]any{"type": "boolean",
-						"description": "With week: true only when the user asks for the best day (or to rank the days), " +
-							"not when they ask when or on which days it is good."},
+						"description": "Compares the days of the week (implies day week): true only when the user asks which day is best " +
+							"(or to rank the days), never for the best time of a day, nor when they ask when or on which days it is good."},
 					"place": map[string]any{"type": "string",
 						"description": "A town or postal code the user names, e.g. Luzern; leave out for where the user is."},
 					"country": map[string]any{"type": "string", "description": "ISO 3166-1 alpha-2 code of the place's country, e.g. CH."},
@@ -138,10 +138,8 @@ const (
 	outdoorWeekByDate = " Recommend every day with good true, as equals, each with a short reason. List them by date, " +
 		"earliest first, exactly in the order of week: never reorder them, never call one the best or the nicest. " +
 		"Then the other days briefly, by date too, with what is against them (time: see none)."
-	// A day may rank first and still not be good: the rank reads the cold off
-	// the day's high, good off today's and tomorrow's windows.
-	outdoorWeekBest = " Asked for the best day: it is the one with the lowest rank among those with good true, never one " +
-		"with good false; call it the best, with its reason. Then the other days with good true, by rank, briefly; " +
+	outdoorWeekBest = " Asked for the best day: it is the one with rank 1; call it the best, with its reason. " +
+		"Then the other days with good true, by rank, briefly; " +
 		"last those with good false, with what is against them (time: see none)."
 	outdoorWeekNoneGood = " No day is good: say so, name the least bad by rank (1 first) and what is against it."
 )

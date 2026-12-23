@@ -78,8 +78,8 @@ type DayOutlook struct {
 	// say: it only ranks. Against is why a day is not good (Against*).
 	Good    bool     `json:"good"`
 	Against []string `json:"against,omitempty"`
-	// Rank is 1 for the best day to go out: one with time for it, then
-	// no strong wind, then warm enough, then drier, then calmer, then
+	// Rank is 1 for the best day to go out: a good one, then one with time
+	// for it, then no strong wind, then warm enough, then drier, then calmer, then
 	// sunnier, then milder, then sooner. 0: left out.
 	Rank int `json:"rank,omitempty"`
 }
@@ -180,6 +180,11 @@ func Week(in WeekInput) []DayOutlook {
 	}
 	order := slices.Clone(out)
 	slices.SortStableFunc(order, func(a, b DayOutlook) int {
+		// Rank 1 is a good day whenever there is one: the chart marks it, the
+		// answer calls it the best.
+		if n := sinks(!a.Good, !b.Good); n != 0 {
+			return n
+		}
 		if n := sinks(a.None != "", b.None != ""); n != 0 {
 			return n
 		}

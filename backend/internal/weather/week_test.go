@@ -191,6 +191,18 @@ func TestWeekGoodPlannedDays(t *testing.T) {
 	}
 }
 
+// A sunnier day whose window feels too cold ranks behind a good grey one:
+// rank 1 is what the chart marks and the answer calls the best.
+func TestWeekRanksGoodDaysFirst(t *testing.T) {
+	week := Week(WeekInput{Forecast: Forecast{Daily: []Day{
+		dayOf("2026-11-09", 6, 0, 0, 5, 5, 10, 90), dayOf("2026-11-10", 6, 0, 0, 0, 5, 10, 90),
+	}}, Now: at(0, 9, 0), Loc: zurich, Latitude: 47.05, Longitude: 8.31, Activity: Run, Minutes: 60,
+		Planned: []Outlook{{Date: "2026-11-09", Windows: []Window{{Dry: true, Cold: true}}}}})
+	if week[0].Good || week[0].Cold || week[0].Rank != 2 || !week[1].Good || week[1].Rank != 1 {
+		t.Fatalf("week = %+v", week)
+	}
+}
+
 // Little rain does not make a thunderstorm's day dry; heat is named and the
 // day stays good.
 func TestWeekStormAndHeat(t *testing.T) {
