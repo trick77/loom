@@ -331,6 +331,11 @@ func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly b
 		return match{place: place{name: query, lat: lat, lon: lon}, query: query}, nil
 	}
 	stops, anywhere := []string{"stop"}, []string{"address", "poi"}
+	if m, ok, err := t.station(ctx, query, lang, stops, stopsOnly); err != nil {
+		return match{}, fmt.Errorf("looking up %q failed: %w", query, err)
+	} else if ok {
+		return m, nil
+	}
 	rounds := [][]string{stops, anywhere}
 	name, town := query, postcodePattern.FindStringSubmatch(query)
 	switch {
@@ -345,10 +350,7 @@ func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly b
 	}
 	var hits [][]place
 	for _, types := range rounds {
-		key := strings.ToLower(query) + "|" + lang + "|" + types[0]
-		found, err := t.places.Get(ctx, key, after(placeTTL), func(ctx context.Context) ([]place, error) {
-			return t.planner.places(ctx, query, lang, types)
-		})
+		found, err := t.lookup(ctx, query, lang, types)
 		if errors.Is(err, errNotFound) {
 			continue
 		}
@@ -370,6 +372,83 @@ func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly b
 		return match{}, fmt.Errorf("no place found for %s %q; try the stop's or the town's name", arg, query)
 	}
 	return guess(query, hits), nil
+}
+
+// lookup asks the planner for the places of a name, or the cache.
+func (t *transit) lookup(ctx context.Context, name, lang string, types []string) ([]place, error) {
+	return t.places.Get(ctx, strings.ToLower(name)+"|"+lang+"|"+types[0], after(placeTTL), func(ctx context.Context) ([]place, error) {
+		return t.planner.places(ctx, name, lang, types)
+	})
+}
+
+// station is the railway station a name like "Bern HB" asks for. The planner
+// knows HB in Zürich only and takes it for letters elsewhere (Bern HB: Muri b.
+// Bern, Hübeliweg), and "Bern Bahnhof" for the bus stop outside; it calls a
+// town's main station by the town alone. A stop of exactly the name comes
+// first ("Zürich HB", "Sursee, Bahnhof"), and a board keeps the bus stop: no
+// walk leads from there to the trains, and either may be meant. false leaves
+// the name to the usual lookup.
+func (t *transit) station(ctx context.Context, query, lang string, stops []string, board bool) (match, bool, error) {
+	town := stationTown(query)
+	if town == "" {
+		return match{}, false, nil
+	}
+	// A failed lookup is no missing stop: the name may be one to the letter.
+	own, err := t.lookup(ctx, query, lang, stops)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return match{}, false, err
+	}
+	if slices.ContainsFunc(own, func(p place) bool { return strings.EqualFold(p.name, query) }) {
+		return match{}, false, nil
+	}
+	found, err := t.lookup(ctx, town, lang, stops)
+	if errors.Is(err, errNotFound) {
+		return match{}, false, nil
+	}
+	if err != nil {
+		return match{}, false, err
+	}
+	m, ok := settle(town, query, found)
+	if !ok {
+		// "Basel SBB", "Reinach AG"; a bus stop in the town has a comma.
+		rest, in := strings.CutPrefix(strings.ToLower(found[0].name), strings.ToLower(town)+" ")
+		if !in || strings.Contains(rest, ",") {
+			return match{}, false, nil
+		}
+		m = guess(query, [][]place{found})
+	}
+	// The one not taken is told first, should it be the one meant.
+	if len(own) > 0 && slices.Equal(words(own[0].name), words(query)) {
+		taken, other := m.place, own[0]
+		if board {
+			taken, other = other, taken
+		}
+		both := match{place: taken, query: query}
+		both.add(other)
+		for _, name := range m.others {
+			if len(both.others) < maxOthers && !slices.Contains(both.others, name) && name != taken.name {
+				both.others = append(both.others, name)
+			}
+		}
+		m = both
+	}
+	return m, true, nil
+}
+
+var (
+	stationAfter  = regexp.MustCompile(`(?i)^(\D+?),?\s+(?:hb|hbf|bhf|(?:haupt)?bahnhof|(?:(?:main|central|train|railway) )?station|gare|stazione)$`)
+	stationBefore = regexp.MustCompile(`(?i)^(?:gare d['’]|(?:(?:haupt)?bahnhof|gare(?: de)?|stazione(?: di)?)\s+)(\D+)$`)
+)
+
+// stationTown is the town of a name that says it means the station, "" for
+// any other. A number makes it an address or a postcode.
+func stationTown(query string) string {
+	for _, p := range []*regexp.Regexp{stationAfter, stationBefore} {
+		if m := p.FindStringSubmatch(query); m != nil {
+			return m[1]
+		}
+	}
+	return ""
 }
 
 // guess is the first kind's best match, with the next ones of each kind in
