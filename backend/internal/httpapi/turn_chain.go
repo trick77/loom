@@ -315,6 +315,7 @@ func (c *turnChain) runTurn(in turnInput) {
 		Usage:       usageTotal,
 		Start:       turnStart,
 		Inbox:       queueInbox{c: c},
+		Locator:     c.locator(userMessage.ClientMessageID),
 		Timezone:    user.Timezone,
 	}, turn.PrepareInput{
 		StreamCtx:             streamCtx,
