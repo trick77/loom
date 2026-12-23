@@ -91,11 +91,31 @@ type ojpText []struct {
 }
 
 type ojpResult struct {
-	StopPlace string   `xml:"Place>StopPlace>StopPlaceRef"`
-	StopPoint string   `xml:"Place>StopPoint>StopPointRef"`
-	Name      ojpText  `xml:"Place>Name>Text"`
-	Longitude *float64 `xml:"Place>GeoPosition>Longitude"`
-	Latitude  *float64 `xml:"Place>GeoPosition>Latitude"`
+	StopPlace string `xml:"Place>StopPlace>StopPlaceRef"`
+	StopPoint string `xml:"Place>StopPoint>StopPointRef"`
+	// Name carries the town after it, "Bern (Bern)"; a stop's and an address's
+	// own name are the ones a traveller knows.
+	Name          ojpText  `xml:"Place>Name>Text"`
+	StopPlaceName ojpText  `xml:"Place>StopPlace>StopPlaceName>Text"`
+	StopPointName ojpText  `xml:"Place>StopPoint>StopPointName>Text"`
+	AddressName   ojpText  `xml:"Place>Address>Name>Text"`
+	Longitude     *float64 `xml:"Place>GeoPosition>Longitude"`
+	Latitude      *float64 `xml:"Place>GeoPosition>Latitude"`
+	// Probability is how well the name matches, 0 to 1.
+	Probability *float64 `xml:"Probability"`
+}
+
+// minProbability tells a match from noise: the planner answers any name with
+// something. Gibberish scored up to 0.35, a short town with its postcode 0.50.
+const minProbability = 0.4
+
+func (r ojpResult) name(lang string) string {
+	for _, t := range []ojpText{r.StopPlaceName, r.StopPointName, r.AddressName, r.Name} {
+		if name := t.in(lang); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 type ojpTrip struct {
@@ -211,6 +231,7 @@ func (t ojpText) in(lang string) string {
 // place is where a trip starts or ends: a stop by its reference, or a point.
 type place struct {
 	name string
+	full string // the name with its town, to tell two of a name apart
 	// stopPlace or stopPoint is the stop's reference; both empty for an
 	// address, a point of interest or coordinates.
 	stopPlace string
@@ -256,7 +277,10 @@ func (o *ojp) places(ctx context.Context, name, lang string, types []string) ([]
 	}
 	var out []place
 	for _, r := range doc.Delivery.Places.Results {
-		p := place{name: r.Name.in(lang), stopPlace: strings.TrimSpace(r.StopPlace), stopPoint: strings.TrimSpace(r.StopPoint)}
+		if r.Probability != nil && *r.Probability < minProbability {
+			continue
+		}
+		p := place{name: r.name(lang), full: r.Name.in(lang), stopPlace: strings.TrimSpace(r.StopPlace), stopPoint: strings.TrimSpace(r.StopPoint)}
 		if r.Latitude != nil && r.Longitude != nil {
 			p.lat, p.lon = *r.Latitude, *r.Longitude
 		} else if !p.isStop() {

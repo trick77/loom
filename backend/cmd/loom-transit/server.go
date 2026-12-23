@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/loom/internal/ttlcache"
@@ -31,6 +32,8 @@ const (
 	maxDepartures      = 30
 	// maxQueryRunes bounds a place name.
 	maxQueryRunes = 120
+	// maxOthers bounds the other matches told beside a guess.
+	maxOthers = 4
 	// placeLimit and liveLimit bound the caches' entries. An expired one stays
 	// until its cache is full: a live answer is large and soon stale, so few.
 	placeLimit = 1024
@@ -268,7 +271,47 @@ type match struct {
 var (
 	pointPattern = regexp.MustCompile(`^(-?\d{1,2}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)$`)
 	digitPattern = regexp.MustCompile(`\d`)
+	// postcodePattern is a town behind its postcode. No stop's name holds one,
+	// and the planner does not tell two towns of a name apart by it.
+	postcodePattern = regexp.MustCompile(`^(?:CH-)?\d{4} (\D+)$`)
 )
+
+// settle is the place a name means beyond a guess: the one of that name to the
+// letter, with any namesake in another town beside it; else the best match if
+// it has the same words in another order ("Verkehrshaus Luzern" is the stop
+// Luzern Verkehrshaus), with the next ones, since "Bahnhof Bern" is a bus stop.
+func settle(name, query string, found []place) (match, bool) {
+	if i := slices.IndexFunc(found, func(p place) bool { return strings.EqualFold(p.name, name) }); i >= 0 {
+		m := match{place: found[i], query: query}
+		for _, p := range found {
+			if strings.EqualFold(p.name, name) {
+				m.add(p)
+			}
+		}
+		return m, true
+	}
+	if slices.Equal(words(found[0].name), words(name)) {
+		return guess(query, [][]place{found}), true
+	}
+	return match{}, false
+}
+
+// add names another match, by its town where it shares the chosen one's name.
+func (m *match) add(p place) {
+	name := p.name
+	if name == m.name {
+		name = p.full
+	}
+	if len(m.others) < maxOthers && name != "" && name != m.name && name != m.full && !slices.Contains(m.others, name) {
+		m.others = append(m.others, name)
+	}
+}
+
+func words(s string) []string {
+	out := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	slices.Sort(out)
+	return out
+}
 
 // find is the place a name means. A name with a number reads as an address
 // first: among stops alone its street would match a stop in another town. Only
@@ -289,11 +332,16 @@ func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly b
 	}
 	stops, anywhere := []string{"stop"}, []string{"address", "poi"}
 	rounds := [][]string{stops, anywhere}
+	name, town := query, postcodePattern.FindStringSubmatch(query)
 	switch {
 	case stopsOnly:
 		rounds = rounds[:1]
+	case town != nil:
 	case digitPattern.MatchString(query):
 		rounds = [][]string{anywhere, stops}
+	}
+	if town != nil {
+		name = town[1]
 	}
 	var hits [][]place
 	for _, types := range rounds {
@@ -310,10 +358,13 @@ func (t *transit) find(ctx context.Context, arg, query, lang string, stopsOnly b
 			}
 			return match{}, fmt.Errorf("looking up %q failed: %w", query, err)
 		}
-		if i := slices.IndexFunc(found, func(p place) bool { return strings.EqualFold(p.name, query) }); i >= 0 {
-			return match{place: found[i], query: query}, nil
+		if m, ok := settle(name, query, found); ok {
+			return m, nil
 		}
 		hits = append(hits, found)
+		if town != nil {
+			break // the addresses of a bare town are any of its streets
+		}
 	}
 	if len(hits) == 0 {
 		return match{}, fmt.Errorf("no place found for %s %q; try the stop's or the town's name", arg, query)
@@ -331,11 +382,8 @@ func guess(query string, hits [][]place) match {
 	}
 	for i := range longest {
 		for _, found := range hits {
-			if i >= len(found) || len(m.others) == 4 {
-				continue
-			}
-			if name := found[i].name; name != m.name && !slices.Contains(m.others, name) {
-				m.others = append(m.others, name)
+			if i < len(found) {
+				m.add(found[i])
 			}
 		}
 	}
