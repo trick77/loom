@@ -49,6 +49,12 @@ func runStoredTurn(t *testing.T, cfg Config, store *fakeThreadStore, content str
 	return driveTurn(t, cfg, store, content, nil, nil)
 }
 
+// runLocatedTurn is runStoredTurn for a page that can tell its position.
+func runLocatedTurn(t *testing.T, cfg Config, store *fakeThreadStore, content string, locator Locator) turnOutcome {
+	t.Helper()
+	return driveTurn(t, cfg, store, content, nil, nil, locator)
+}
+
 // runStoredTurnWithInbox is runStoredTurn with the turn reading queued
 // messages from inbox.
 func runStoredTurnWithInbox(t *testing.T, cfg Config, store *fakeThreadStore, content string, inbox Inbox) turnOutcome {
@@ -62,7 +68,7 @@ func runScheduledTurn(t *testing.T, cfg Config, store *fakeThreadStore, content 
 	return driveTurn(t, cfg, store, content, nil, &ScheduledRun{})
 }
 
-func driveTurn(t *testing.T, cfg Config, store *fakeThreadStore, content string, inbox Inbox, scheduled *ScheduledRun) turnOutcome {
+func driveTurn(t *testing.T, cfg Config, store *fakeThreadStore, content string, inbox Inbox, scheduled *ScheduledRun, locator ...Locator) turnOutcome {
 	t.Helper()
 	cfg.Thread = store
 	e := New(cfg)
@@ -84,7 +90,12 @@ func driveTurn(t *testing.T, cfg Config, store *fakeThreadStore, content string,
 	}
 	titles := NewReasoningTitleTracker(ctx, cfg.LLM, stream, inference, testUser.ResponseLanguageName())
 	defer titles.Wait()
+	var page Locator
+	if len(locator) > 0 {
+		page = locator[0]
+	}
 	run := e.Prepare(RunConfig{
+		Locator:     page,
 		Stream:      stream,
 		Titles:      titles,
 		User:        testUser,

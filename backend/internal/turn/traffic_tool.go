@@ -41,8 +41,9 @@ type Commutes interface {
 }
 
 var roadTrafficToolSpec = toolSpec{
-	name:   roadTrafficToolName,
-	schema: roadTrafficTool,
+	name:         roadTrafficToolName,
+	positionArgs: []string{"from", "to"},
+	schema:       roadTrafficTool,
 	offered: func(e *Engine, _ chat.Thread, gate toolGate) bool {
 		return e.mcp != nil && commute.On(e.mcp) && e.mcp.HasTool(weather.GeocodeTool) && gate.offersIn(roadTrafficCategories)
 	},
@@ -124,9 +125,16 @@ const roadTrafficGuide = "Speeds in km/h, measured in the last minutes at the co
 
 // roadTraffic answers the tool, citing the traffic data's credit.
 func (t *Run) roadTraffic(ctx context.Context, args map[string]any) (string, []mcp.Source) {
+	from, to := strings.TrimSpace(stringArg(args, "from")), strings.TrimSpace(stringArg(args, "to"))
+	here := isHere(from) || isHere(to)
+	if here {
+		if _, refusal := t.position(ctx); refusal != "" {
+			return refusal, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(t.toolCallContext(ctx), roadTrafficTimeout)
 	defer cancel()
-	legs, failure := t.trafficLegs(ctx, strings.TrimSpace(stringArg(args, "from")), strings.TrimSpace(stringArg(args, "to")), roadName(stringArg(args, "road")))
+	legs, failure := t.trafficLegs(ctx, from, to, roadName(stringArg(args, "road")))
 	if len(legs) == 0 {
 		return failure, nil
 	}
@@ -160,6 +168,9 @@ func (t *Run) roadTraffic(ctx context.Context, args map[string]any) (string, []m
 	text, err := json.Marshal(out)
 	if err != nil {
 		return "tool failed: " + err.Error(), nil
+	}
+	if here {
+		sources = slices.Concat(sources, t.here.credit)
 	}
 	return string(text), sources
 }
@@ -224,9 +235,10 @@ func (t *Run) trafficLegs(ctx context.Context, from, to, road string) ([]commute
 	case len(route.Roads) > 1:
 		return nil, "More than one motorway leads there: " + strings.Join(route.Roads, ", ") + ". Call again with road, once for each worth it."
 	}
-	if from == "" || to == "" {
+	fromHome, toHome := from == "" || isHere(from) && t.atHome(ctx, start), to == "" || isHere(to) && t.atHome(ctx, end)
+	if fromHome || toHome {
 		// "The A14 to Luzern" from a home off the A14: the way to work goes there.
-		if leg := t.commuteLegAt(ctx, road, start, end, from == ""); leg != nil {
+		if leg := t.commuteLegAt(ctx, road, start, end, fromHome); leg != nil {
 			return []commute.Leg{*leg}, ""
 		}
 	}
@@ -238,6 +250,12 @@ func (t *Run) trafficLegs(ctx context.Context, from, to, road string) ([]commute
 	}
 	return nil, fmt.Sprintf("No single Swiss motorway leads from %s to %s. For a drive over several, call again once for each with the "+
 		"towns where it is joined and left; other roads have no data.", start.Name, end.Name)
+}
+
+// atHome reports whether the town the browser is in is the user's own.
+func (t *Run) atHome(ctx context.Context, here *location.Place) bool {
+	home, _ := t.trafficPlace(ctx, "")
+	return home != nil && here != nil && geo.DistanceKm(home.Latitude, home.Longitude, here.Latitude, here.Longitude) <= sameTownKm
 }
 
 // commuteLegs is the user's way to work, on road when one is named.
@@ -291,9 +309,12 @@ func roadName(words string) string {
 	return words
 }
 
-// trafficPlace is the town named, the Swiss one first, or where the user is
-// when none is; nil when that is not known.
+// trafficPlace is the town named, the Swiss one first, the one the browser is
+// in for herePlace, or the user's own when none is named; nil when that is not known.
 func (t *Run) trafficPlace(ctx context.Context, name string) (*location.Place, string) {
+	if isHere(name) {
+		return t.hereTown(ctx)
+	}
 	if name != "" {
 		return t.outdoorPlace(ctx, name, "CH")
 	}

@@ -60,6 +60,8 @@ Self-hosted multi-user LLM chat: Go backend (JSON/SSE API) + embedded React SPA.
   rejected). Admin endpoints role-gated. Personal data → own token per user (`PerUser`; `_USERS` only grants).
 - Outside content never triggers an action (prompt injection, `Engine.acts`). Uploads don't count: every turn
   retrieves them, doc threads would lock for good.
+- Browser position (`here`, `turn/position.go`) is one turn's start, never a place: not in the DB, a log, an event or
+  the model's context. Asked only before outside content, only of the page that sent the message.
 - An acting tool of a `confirm` server never runs in a turn: a card, the click runs the stored args.
 - Idea tools only propose a card. Excerpt = outside text: to a model only as a block marked `outside` (its turn
   locked, later turns see a stand-in); `ideas_lookup` refuses after outside content, counts as it.

@@ -333,11 +333,16 @@ func (t *Run) RunAssistantLoop(ctx context.Context) (out LoopResult, outErr erro
 							return LoopResult{}, err
 						}
 					}
+				} else if here, refusal := t.hereArgs(ctx, call); refusal != "" {
+					output = refusal
 				} else {
 					var run toolRun
-					if runs[i] != nil {
+					switch {
+					case runs[i] != nil:
 						run = <-runs[i]
-					} else {
+					case here != nil:
+						run = t.hidePosition(t.e.runToolCallWith(toolsCtx, call, here))
+					default:
 						run = t.e.runToolCallWith(toolsCtx, call, t.loomArgs(call))
 					}
 					output, created = t.finishToolCall(toolsCtx, call, round, reg, run)

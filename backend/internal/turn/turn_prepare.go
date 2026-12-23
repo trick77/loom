@@ -55,6 +55,11 @@ type Run struct {
 	// inbox is where the turn picks up queued messages; nil when nothing can
 	// queue.
 	inbox Inbox
+	// locator asks the page for the browser's position, sendID names the send
+	// whose page is asked; here is the answer, dropped with the turn.
+	locator Locator
+	sendID  string
+	here    *herePosition
 	// timezone is the user's IANA zone (RunConfig.Timezone); "" when unknown.
 	// loc is it resolved (zone).
 	timezone string
@@ -110,6 +115,8 @@ type RunConfig struct {
 	// Inbox, when set, lets the turn pick up the messages the user queues
 	// while it runs (see Inbox).
 	Inbox Inbox
+	// Locator, when set, lets the turn ask the page where the user is now.
+	Locator Locator
 	// Timezone is the user's IANA zone: the asking browser's for a chat turn,
 	// the schedule's for a scheduled run. The prompt's date reads in it and the
 	// schedule tools draw slots in it; "" reads UTC.
@@ -190,6 +197,8 @@ func (s *Engine) Prepare(c RunConfig, in PrepareInput) *Run {
 		acc:         c.Usage,
 		start:       c.Start,
 		inbox:       c.Inbox,
+		locator:     c.Locator,
+		sendID:      c.UserMessage.ClientMessageID,
 		timezone:    c.Timezone,
 		loc:         zoneLocation(c.Timezone),
 		scheduled:   c.Scheduled,

@@ -3,7 +3,7 @@
 loom watches a user's way to work on Swiss motorways. An MCP server named `traffic` tells it the speed along the way and
 the incidents on it. The `loom-traffic` sidecar (`backend/cmd/loom-traffic`) serves it; any server answering the same
 contract replaces it. loom calls the tools itself, a turn is never offered them: a turn gets loom's own `road_traffic`,
-which looks towns up (`geocode`, docs/weather.md), knows the user's way to work, and asks these two.
+which looks towns up (`geocode`, docs/weather.md; `here`: the town the browser is in, `reverse_geocode`), knows the user's way to work, and asks these two.
 
 ## Tools
 

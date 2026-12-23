@@ -83,8 +83,13 @@ func (s *trafficServer) service() fakeMCPService {
 
 func askTraffic(t *testing.T, e *Engine, args string) (string, trafficAnswer) {
 	t.Helper()
+	return askTrafficAt(t, e, args, nil)
+}
+
+func askTrafficAt(t *testing.T, e *Engine, args string, page Locator) (string, trafficAnswer) {
+	t.Helper()
 	r := offeredRun(e, chat.Thread{ID: "t1"}, newToolGate(string(classifier.Transit), "", ""))
-	r.start, r.timezone = evening, commute.Zone
+	r.start, r.timezone, r.locator = evening, commute.Zone, page
 	out, _, handled := r.executeBuiltInTool(context.Background(),
 		llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunction{Name: roadTrafficToolName, Arguments: args}}, newWebSourceRegistryAfter(0))
 	if !handled {
