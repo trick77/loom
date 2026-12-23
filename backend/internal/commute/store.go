@@ -12,8 +12,9 @@ import (
 	"github.com/trick77/loom/internal/sqlutil"
 )
 
-// speedRetention keeps enough weeks for the usual speed with holidays between.
-const speedRetention = 60 * 24 * time.Hour
+// speedRetention keeps enough workdays (some 85) that six weeks of school
+// holidays stay the smaller part, or their speed would become the usual one.
+const speedRetention = 120 * 24 * time.Hour
 
 const stamp = "2006-01-02 15:04:05"
 

@@ -135,13 +135,66 @@ func TestJudgeIgnoresOldSpeeds(t *testing.T) {
 	}
 }
 
-// Three Wednesdays are not yet a habit.
-func TestUsualNeedsFourDays(t *testing.T) {
-	all := fourWeeks(40)
-	if v, ok := usualSpeed(all, wednesday); !ok || v != 40 {
-		t.Fatalf("four weeks: %d %v", v, ok)
+// daysAt is one speed at 07:30 on each day before wednesday, by daysBefore.
+func daysAt(days int, speed func(daysBefore int, at time.Time) int) []Speed {
+	var out []Speed
+	for i := days; i > 0; i-- {
+		at := wednesday.AddDate(0, 0, -i)
+		out = append(out, Speed{At: at, Speed: speed(i, at)})
 	}
-	if _, ok := usualSpeed(all[7*24*60/4:], wednesday); ok {
-		t.Fatal("three weeks were enough")
+	return out
+}
+
+// Workdays are one kind, known after 15; a weekend day only counts for its
+// own, known after 4.
+func TestUsualByKindOfDay(t *testing.T) {
+	byKind := func(_ int, at time.Time) int {
+		switch at.Weekday() {
+		case time.Saturday:
+			return 90
+		case time.Sunday:
+			return 110
+		}
+		return 40
+	}
+	saturday := wednesday.AddDate(0, 0, 3)
+	for _, c := range []struct {
+		name string
+		days int
+		now  time.Time
+		want int
+		ok   bool
+	}{
+		{"15 workdays", 21, wednesday, 40, true},
+		{"14 workdays", 20, wednesday, 0, false},
+		{"four Saturdays", 28, saturday, 90, true},
+		{"three Saturdays", 21, saturday, 0, false},
+	} {
+		if v, ok := usualSpeed(daysAt(c.days, byKind), c.now); ok != c.ok || v != c.want {
+			t.Errorf("%s: %d %v", c.name, v, ok)
+		}
+	}
+}
+
+// Holidays need no calendar: the median drops them, both when the collecting
+// starts with them and after six weeks of summer.
+func TestUsualIgnoresHolidays(t *testing.T) {
+	for name, c := range map[string]struct {
+		days    int
+		holiday func(daysBefore int) bool
+	}{
+		// Three weeks, the first seven workdays of them free.
+		"Christmas": {21, func(d int) bool { return d > 12 }},
+		"summer":    {int(speedRetention.Hours() / 24), func(d int) bool { return d <= 42 }},
+	} {
+		speeds := daysAt(c.days, func(d int, _ time.Time) int {
+			if c.holiday(d) {
+				return 100
+			}
+			return 40
+		})
+		if v, ok := usualSpeed(speeds, wednesday); !ok || v != 40 {
+			t.Errorf("%s: %d %v", name, v, ok)
+		}
 	}
 }

@@ -105,7 +105,7 @@ func TestSpeedsAreKeptAndPruned(t *testing.T) {
 	ctx := context.Background()
 	st, _ := openStore(t)
 	now := time.Date(2027, 2, 10, 6, 30, 0, 0, time.UTC)
-	old := commute.Speed{Station: "a", At: now.AddDate(0, 0, -61), Speed: 80}
+	old := commute.Speed{Station: "a", At: now.AddDate(0, 0, -121), Speed: 80}
 	fresh := commute.Speed{Station: "a", At: now, Speed: 90}
 	if err := st.AddSpeeds(ctx, []commute.Speed{fresh, old, {Station: "b", At: now, Speed: 50}, fresh}); err != nil {
 		t.Fatal(err)

@@ -32,10 +32,14 @@ const (
 	// becomes the free speed.
 	freeWithin = 14 * 24 * time.Hour
 
-	// The usual speed is the median around this time on the same weekday,
-	// known once that many of them were seen.
-	usualAround = 15 * time.Minute
-	usualDays   = 4
+	// The usual speed is the median around this time on days of the same
+	// kind (dayKind), known once enough of them were seen. No calendar:
+	// holidays differ by canton, and the median drops them while they are
+	// fewer than the others. 15 workdays outweigh a Christmas fortnight's
+	// start, speedRetention six weeks of school holidays.
+	usualAround   = 15 * time.Minute
+	usualWorkdays = 15
+	usualWeekends = 4
 	// A way is unusually slow this far below the usual speed, both.
 	unusualShare = 0.70
 	unusualGap   = 15
@@ -108,7 +112,7 @@ type Push struct {
 
 // Pushes is what is worth a push, the gravest first: every unannounced
 // incident, whatever stands beside it, or without one the stretch that is
-// clearly slower than this weekday at this time, even where the daily jam
+// clearly slower than usual at this time, even where the daily jam
 // elsewhere is slower still.
 func (s Status) Pushes() []Push { return s.pushes }
 
@@ -224,25 +228,37 @@ func freeSpeed(speeds []Speed, now time.Time) int {
 	return percentile(all, freeShare)
 }
 
-// usualSpeed is the station's speed at this time on this weekday; false until
-// enough such days were seen. Today does not count.
+// dayKind is what a day is compared with: Monday to Friday are one kind,
+// Saturday and Sunday each their own. It is the kind's first weekday, and how
+// many such days make a habit.
+func dayKind(t time.Time) (time.Weekday, int) {
+	if d := t.Weekday(); d == time.Saturday || d == time.Sunday {
+		return d, usualWeekends
+	}
+	return time.Monday, usualWorkdays
+}
+
+// usualSpeed is the station's speed at this time on such a day; false until
+// enough of them were seen. Today does not count.
 func usualSpeed(speeds []Speed, now time.Time) (int, bool) {
 	minute := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
 	var all []int
 	days := map[string]bool{}
+	kind, enough := dayKind(now)
+	today := now.Format(time.DateOnly)
 	for _, s := range speeds {
 		at := s.At.In(now.Location())
-		day := at.Format(time.DateOnly)
-		if at.Weekday() != now.Weekday() || day == now.Format(time.DateOnly) {
+		if d := minute(at) - minute(now); d < -int(usualAround.Minutes()) || d > int(usualAround.Minutes()) {
 			continue
 		}
-		if d := minute(at) - minute(now); d < -int(usualAround.Minutes()) || d > int(usualAround.Minutes()) {
+		day := at.Format(time.DateOnly)
+		if k, _ := dayKind(at); k != kind || day == today {
 			continue
 		}
 		all = append(all, s.Speed)
 		days[day] = true
 	}
-	if len(days) < usualDays {
+	if len(days) < enough {
 		return 0, false
 	}
 	return percentile(all, 0.5), true
