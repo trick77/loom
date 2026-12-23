@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -204,7 +205,9 @@ func callState(c ojpCall) string {
 func platform(c ojpCall, lang string) string {
 	planned, estimated := c.PlannedQuay.in(lang), c.EstimatedQuay.in(lang)
 	switch {
-	case estimated != "" && planned != "" && estimated != planned:
+	case estimated != "" && planned != "" && samePlatform(planned, estimated):
+		return ", platform " + estimated
+	case estimated != "" && planned != "":
 		return fmt.Sprintf(", platform %s (CHANGED from %s)", estimated, planned)
 	case planned != "":
 		return ", platform " + planned
@@ -212,6 +215,32 @@ func platform(c ojpCall, lang string) string {
 		return ", platform " + estimated
 	}
 	return ""
+}
+
+// platformPattern is a track in a platform's name: a bay's letter, the number,
+// its sectors ("B2", "13AB", "12A-C").
+var platformPattern = regexp.MustCompile(`([A-Z]*)(\d+)([A-Z]*(?:-[A-Z]+)?)`)
+
+// samePlatform: one of the two may name a pair ("43/44") or the sectors
+// ("13AB") of the track the other names; a traveller changes nothing then.
+func samePlatform(planned, estimated string) bool {
+	if planned == estimated {
+		return true
+	}
+	for _, p := range platformPattern.FindAllStringSubmatch(strings.ToUpper(planned), -1) {
+		for _, e := range platformPattern.FindAllStringSubmatch(strings.ToUpper(estimated), -1) {
+			if p[1] == e[1] && p[2] == e[2] && sectorsMeet(strings.Trim(p[3], "-"), strings.Trim(e[3], "-")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sectorsMeet compares two ranges of sectors, from the first to the last
+// letter; without any it is the whole track.
+func sectorsMeet(a, b string) bool {
+	return a == "" || b == "" || a[0] <= b[len(b)-1] && b[0] <= a[len(a)-1]
 }
 
 // live is a timetabled time with its delay; without real time, the time only.

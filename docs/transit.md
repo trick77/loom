@@ -37,7 +37,11 @@ any value as the key.
 
 - `DepArrTime` is always sent: without it the keyless endpoint answers 400.
 - A ride or a call names its notices by `SituationFullRefs/SituationFullRef/SituationNumber` (the schema; the provider's
-  cookbook does not mention it). A notice repeats its texts per audience and length: the fullest is taken whole.
+  cookbook does not mention it, live answers do so). A notice repeats its texts per audience and length: the fullest is taken whole.
+- A place lookup answers gibberish with places too, only its `Probability` tells (0.35 at most, a real match 0.5 up).
+  A postcode does not steer it: `4153 Reinach` and `5734 Reinach` get the same stops, so the answer names the others.
+  `Place/Name` has the town behind it (`Bern (Bern)`), so the stop's own name is read. The keyless endpoint has neither.
+- A date outside the timetable is a plain `TRIP_NOTRIPFOUND`.
 - Real time covers the current operating day only.
 - The cookbook documents no errors; the codes read (`TRIP_…`, `STOPEVENT_…`) are the schema's.
 

@@ -308,8 +308,92 @@ func TestAddressLookup(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `no place found for from "Xqzzwv"`) {
 		t.Fatalf("unknown place: %v", err)
 	}
-	if n := len(fake.sent("OJPLocationInformationRequest")); n != 5 {
-		t.Fatalf("%d lookups, want two rounds for the address, Baden, and two for the unknown", n)
+	if n := len(fake.sent("OJPLocationInformationRequest")); n != 4 {
+		t.Fatalf("%d lookups, want one for the address, Baden, and two rounds for the unknown", n)
+	}
+}
+
+func TestPlatform(t *testing.T) {
+	quay := func(v string) ojpText {
+		if v == "" {
+			return nil
+		}
+		return ojpText{{Lang: "de", Text: v}}
+	}
+	for _, tc := range [][3]string{
+		{"43/44", "44", ", platform 44"},
+		{"44", "43/44", ", platform 43/44"},
+		{"13AB", "13", ", platform 13"},
+		{"13AB", "13CD", ", platform 13CD (CHANGED from 13AB)"},
+		{"13A-C", "13B", ", platform 13B"},
+		{"13A-C", "13D", ", platform 13D (CHANGED from 13A-C)"},
+		{"13ABC", "13CD", ", platform 13CD"},
+		{"A1", "B1", ", platform B1 (CHANGED from A1)"},
+		{"1A", "1B", ", platform 1B (CHANGED from 1A)"},
+		{"3", "13", ", platform 13 (CHANGED from 3)"},
+		{"43/44", "42", ", platform 42 (CHANGED from 43/44)"},
+		{"A", "B", ", platform B (CHANGED from A)"},
+		{"7", "", ", platform 7"},
+		{"", "7", ", platform 7"},
+		{"", "", ""},
+	} {
+		if got := platform(ojpCall{PlannedQuay: quay(tc[0]), EstimatedQuay: quay(tc[1])}, "de"); got != tc[2] {
+			t.Errorf("%q, %q: %q, want %q", tc[0], tc[1], got, tc[2])
+		}
+	}
+}
+
+// The live planner's place answers, cut down: a town behind every name, a
+// score, and noise for a name that is none.
+func TestLivePlaceAnswers(t *testing.T) {
+	result := func(kind, name, full, probability string) string {
+		return "<PlaceResult><Place>" + kind + name + `<Name><Text xml:lang="de">` + full + "</Text></Name>" +
+			"<GeoPosition><siri:Longitude>7.4442</siri:Longitude><siri:Latitude>46.94678</siri:Latitude></GeoPosition></Place>" +
+			"<Complete>true</Complete><Probability>" + probability + "</Probability></PlaceResult>"
+	}
+	stop := func(ref, name, town, probability string) string {
+		return result("<StopPlace><StopPlaceRef>"+ref+"</StopPlaceRef>", `<StopPlaceName><Text xml:lang="de">`+name+"</Text></StopPlaceName></StopPlace>",
+			name+" ("+town+")", probability)
+	}
+	fake := newFake()
+	fake.trips = disruptedTrip
+	fake.places = map[string]string{
+		"<Name>5400 Baden</Name>":          stop("ch:1:sloid:3504", "Baden", "Baden (AG)", "0.612") + stop("ch:1:sloid:9", "Baden, Kehl", "Baden (AG)", "0.533"),
+		"<Name>4153 Reinach</Name>":        stop("1", "Reinach AG", "Reinach AG", "0.572") + stop("2", "Reinach BL, Dorf", "Reinach BL", "0.552"),
+		"<Name>Bahnhof Bern</Name>":        stop("3", "Bern, Bahnhof", "Bern", "0.9") + stop("4", "Bern", "Bern", "0.8"),
+		"<Name>Dorf</Name>":                stop("5", "Dorf", "Aa", "0.9") + stop("6", "Dorf", "Bb", "0.9") + stop("7", "Dorfplatz", "Cc", "0.8"),
+		"<Name>Verkehrshaus Luzern</Name>": stop("ch:1:sloid:5010", "Luzern Verkehrshaus", "Luzern", "0.8"),
+		"<Name>Bundesplatz 3, Bern</Name>": result("<Address>", `<Name><Text xml:lang="de">Bern, Bundesplatz 3</Text></Name></Address>`, "Bundesplatz 3 (Bern)", "0.8"),
+		"<Name>Xqzzwv</Name>":              stop("8714412", "Xertigny", "Unbekannt", "0.262"),
+	}
+	svc := loomService(t, fake, testKey, fixedNow)
+	for query, name := range map[string]string{"5400 Baden": "Baden", "Verkehrshaus Luzern": "Luzern Verkehrshaus"} {
+		got, err := svc.CallTool(context.Background(), connectionsName, map[string]any{"from": query, "to": "Bundesplatz 3, Bern"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		contains(t, got, name+" → Bern, Bundesplatz 3, leaving")
+		if strings.Contains(got, "other matches") {
+			t.Errorf("%s was called a guess:\n%s", query, got)
+		}
+	}
+	if n := len(fake.sent("OJPLocationInformationRequest")); n != 3 {
+		t.Errorf("%d lookups, want one per place", n)
+	}
+	// Where the name leaves a choice, the answer says so.
+	for query, note := range map[string]string{
+		"4153 Reinach": `"4153 Reinach" was read as Reinach AG; other matches: Reinach BL, Dorf.`,
+		"Bahnhof Bern": `"Bahnhof Bern" was read as Bern, Bahnhof; other matches: Bern.`,
+		"Dorf":         `"Dorf" was read as Dorf; other matches: Dorf (Bb).`,
+	} {
+		got, err := svc.CallTool(context.Background(), connectionsName, map[string]any{"from": query, "to": "Bundesplatz 3, Bern"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		contains(t, got, note)
+	}
+	if got, err := svc.CallTool(context.Background(), departuresName, map[string]any{"stop": "Xqzzwv"}); err == nil || !strings.Contains(err.Error(), "no place found") {
+		t.Errorf("noise was taken for a stop: %q, %v", got, err)
 	}
 }
 
@@ -318,16 +402,16 @@ func TestAddressLookup(t *testing.T) {
 func TestBothKindsAreLookedUp(t *testing.T) {
 	fake := newFake()
 	fake.trips = disruptedTrip
-	fake.places["<Name>5400 Baden</Name></InitialInput><Restrictions><Type>address"] = stopResult("Badenerstrasse 5400", "")
-	fake.places["<Name>5400 Baden</Name></InitialInput><Restrictions><Type>stop"] = stopResult("Baden", "ch:1:sloid:3504")
+	fake.places["<Name>Baden 5</Name></InitialInput><Restrictions><Type>address"] = stopResult("Badenerstrasse 5", "")
+	fake.places["<Name>Baden 5</Name></InitialInput><Restrictions><Type>stop"] = stopResult("Baden", "ch:1:sloid:3504")
 	fake.places["<Name>Kunsthaus</Name></InitialInput><Restrictions><Type>stop"] = stopResult("Zürich, Kunsthaus", "ch:1:sloid:9")
 	fake.places["<Name>Kunsthaus</Name></InitialInput><Restrictions><Type>address"] = stopResult("Kunsthaus", "")
 	svc := loomService(t, fake, testKey, fixedNow)
-	got, err := svc.CallTool(context.Background(), connectionsName, map[string]any{"from": "5400 Baden", "to": "Bern"})
+	got, err := svc.CallTool(context.Background(), connectionsName, map[string]any{"from": "Baden 5", "to": "Bern"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, got, `"5400 Baden" was read as Badenerstrasse 5400; other matches: Baden.`)
+	contains(t, got, `"Baden 5" was read as Badenerstrasse 5; other matches: Baden.`)
 	got, err = svc.CallTool(context.Background(), connectionsName, map[string]any{"from": "Kunsthaus", "to": "Bern"})
 	if err != nil {
 		t.Fatal(err)
