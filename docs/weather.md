@@ -130,9 +130,14 @@ The sun is `internal/sun`. `day` is `today`, `tomorrow` or `week` (the next 7 da
   sink below a later day as warm.
 - A week day is dry under 0.5 mm and 40 %, wet from 3 mm (or 70 % with 1 mm), showers between; ranked: a day
   without time for the activity (polar night, too short, today already over) last, then strong wind, then cold,
-  then drier, calmer, sunnier, milder (the high stands in for feels-like). Today and tomorrow take their time left
-  and wind from their own windows, so the week never contradicts the day there. Times are planned for today and
+  then drier, calmer, sunnier, milder (the high stands in for feels-like). Today and tomorrow take their time left,
+  rain and wind from their own windows, so the week never contradicts the day there. Times are planned for today and
   tomorrow only (the hours reach 3 days).
+- A week day is `good` on its own: time for it, dry (never with a thunderstorm), not cold, no strong wind, else `against`
+  says why. The sun has no say, and heat past the comfort band is only named (`hot`). Today and tomorrow are judged by
+  their windows, the cold too; later days by totals that take in the night. "When is it good for
+  a jog?" is answered with every good day as equals, the rank only when the best is asked: with a rank alone a dry, grey
+  8 °C day came out as second choice. Each day carries its `weekday`: the model worked it out from the date, wrongly.
 - A run is 60 minutes, a ride 120 by default. The air is a note on the best window (index from moderate, pollen
   from a moderate load), never a rank: pollen is a day's mean, it cannot tell one hour from another.
 - The forecast's (and the noted air's) `attribution` sources are cited like an MCP result's.

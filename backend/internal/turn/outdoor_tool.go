@@ -80,8 +80,8 @@ func outdoorWindowsTool() llm.Tool {
 			Description: "When to go out for a run or a bike ride today or tomorrow: the best windows by the forecast, best first, " +
 				"each wholly in daylight (never before sunrise or after sunset, never already begun), dry ones before wet, then " +
 				"sunnier, then milder and calmer (wind and gusts weigh more on a ride), with sunrise, sunset and the time now at " +
-				"the place, the wind and the air when worth a word; or, for the week, its days ranked for going out. Call it for " +
-				"every question about when or whether to run, jog, ride or cycle; never work such a time out from the forecast " +
+				"the place, the wind and the air when worth a word; or, for the week, which of its days are good " +
+				"for going out, and their rank. Call it for every question about when or whether to run, jog, ride or cycle; never work such a time out from the forecast " +
 				"yourself and never propose a time outside the windows it returns. Without place it plans where the user is; " +
 				"with place it plans there.",
 			Parameters: map[string]any{
@@ -92,7 +92,7 @@ func outdoorWindowsTool() llm.Tool {
 					"minutes": map[string]any{"type": "integer", "minimum": 15, "maximum": 480,
 						"description": "How long, when the user says; by default a run 60, a ride 120."},
 					"day": map[string]any{"type": "string", "enum": []string{"today", "tomorrow", "week"},
-						"description": "Default today; week ranks the next 7 days (which day, not what time)."},
+						"description": "Default today; week judges the next 7 days (which days, not what time)."},
 					"place": map[string]any{"type": "string",
 						"description": "A town or postal code the user names, e.g. Luzern; leave out for where the user is."},
 					"country": map[string]any{"type": "string", "description": "ISO 3166-1 alpha-2 code of the place's country, e.g. CH."},
@@ -123,8 +123,13 @@ const outdoorGuide = "Times are the place's. Give the first window as the answer
 	"from windFrom, gusts); strong: warn, on a ride above all. cold: it feels below limits.cold °C (limits.coldSunny " +
 	"in the sun) for this activity: say so; a cold first window means every window listed is (the warmest leads): " +
 	"say it is too cold. none: dark (polar night), short (daylight shorter than the activity), over (too little daylight left " +
-	"today: offer tomorrow), noForecast. week: days by rank (1 best; a day with none ranks last, then strong wind, " +
-	"cold, rain, wind, sun); name the best day or two and why; times can be planned for today and tomorrow only. " +
+	"today: offer tomorrow), noForecast. week: recommend every day with good true, as equals, in date order, " +
+	"each with a short reason; little or no sun is never a drawback; hot: name the heat, early or late in the day is better. " +
+	"Then the other days briefly, with what is against them (time: see none). Past tomorrow rain and wind take in the night: " +
+	"say that a day with only these against it may still have dry or calm hours. No good day: say so " +
+	"and name the least bad by rank. Only when asked for the best day go by rank (1 best) and call one the best. Take each " +
+	"day's weekday as given, never work it out. low is mostly the night's: no reason against a day. Times can be planned " +
+	"for today and tomorrow only. " +
 	"Mention air only when given."
 
 // outdoorDayChart and outdoorWeekChart join the guide when the chart files
@@ -199,6 +204,11 @@ func (t *Run) outdoorWindows(ctx context.Context, args map[string]any) (string, 
 	if charts || day == "week" {
 		week = weather.Week(weather.WeekInput{Forecast: report.Forecast, Now: now, Loc: loc, Latitude: place.Latitude,
 			Longitude: place.Longitude, Activity: activity, Minutes: minutes, Planned: outlooks})
+	}
+	// The forecast may come without its days: an answer without them would
+	// read as a week without a good day.
+	if day == "week" && len(week) == 0 {
+		return "tool failed: the forecast for the days ahead is not available right now", nil
 	}
 	out := outdoorAnswer{Place: placeName(place), Activity: string(activity), Minutes: minutes, Limits: activity.Limits(),
 		Guide: outdoorGuide}

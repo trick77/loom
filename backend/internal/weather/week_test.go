@@ -1,6 +1,7 @@
 package weather
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,6 +131,88 @@ func TestWeekTakesThePlannedDays(t *testing.T) {
 		Activity: Ride, Minutes: 120, Planned: planned})
 	if week[0].Wind != "" || week[0].None != "" || week[0].Rank != 1 || week[1].None != NoneOver || week[1].Rank != 2 {
 		t.Fatalf("week = %+v", week)
+	}
+}
+
+// Good is a day's own verdict, not its place in the ranking: a dry, grey 8 °C
+// day is good for a run however many sunnier ones rank before it.
+func TestWeekGoodDays(t *testing.T) {
+	f := Forecast{Daily: []Day{
+		dayOf("2026-12-23", 9, 0, 0, 2, 5, 10, 90),    // planned: no time left
+		dayOf("2026-12-24", 8, 0, 0, 0, 5, 10, 90),    // dry, no sun
+		dayOf("2026-12-25", 8, 1.2, 50, 0, 5, 10, 90), // showers
+		dayOf("2026-12-26", 8, 6, 90, 0, 5, 10, 90),   // wet
+		dayOf("2026-12-27", 3, 0, 0, 0, 5, 10, 90),    // cold
+		dayOf("2026-12-28", 8, 0, 0, 2, 45, 60, 90),   // stormy
+		dayOf("2026-12-29", 8, 0, 0, 7.3, 25, 30, 90), // sunny, windy for a run
+	}}
+	in := WeekInput{Forecast: f, Now: time.Date(2026, 12, 23, 9, 0, 0, 0, zurich), Loc: zurich, Latitude: 47.05,
+		Longitude: 8.31, Activity: Run, Minutes: 60, Planned: []Outlook{{Date: "2026-12-23", None: NoneOver}}}
+	want := []struct {
+		weekday string
+		good    bool
+	}{{"Wednesday", false}, {"Thursday", true}, {"Friday", false}, {"Saturday", false}, {"Sunday", false},
+		{"Monday", false}, {"Tuesday", true}}
+	week := Week(in)
+	if len(week) != len(want) {
+		t.Fatalf("week = %+v", week)
+	}
+	for i, d := range week {
+		if d.Weekday != want[i].weekday || d.Good != want[i].good {
+			t.Errorf("%s = %s good %v, want %+v", d.Date, d.Weekday, d.Good, want[i])
+		}
+	}
+	// A ride's cold limit is 10: the same grey 8 °C day is not good.
+	in.Activity = Ride
+	if d := Week(in)[1]; d.Good || !d.Cold {
+		t.Fatalf("ride at 8 °C = %+v", d)
+	}
+}
+
+// A planned day is judged by its windows: rain at 03:00 does not speak against
+// a dry afternoon, and a day whose best window is wet or too cold is not good.
+func TestWeekGoodPlannedDays(t *testing.T) {
+	dry, nightRain := dayOf("2026-11-09", 6, 0, 0, 2, 5, 10, 90), dayOf("2026-11-09", 6, 4, 90, 2, 5, 10, 90)
+	for name, tc := range map[string]struct {
+		day     Day
+		window  Window
+		against string
+	}{
+		"night rain":  {nightRain, Window{Dry: true}, ""},
+		"wet windows": {dry, Window{}, AgainstRain},
+		"feels cold":  {dry, Window{Dry: true, Cold: true}, AgainstCold},
+		"strong wind": {dry, Window{Dry: true, Wind: WindStrong}, AgainstWind},
+	} {
+		d := Week(WeekInput{Forecast: Forecast{Daily: []Day{tc.day}}, Now: at(0, 9, 0), Loc: zurich, Latitude: 47.05,
+			Longitude: 8.31, Activity: Run, Minutes: 60, Planned: []Outlook{{Date: "2026-11-09", Windows: []Window{tc.window}}}})[0]
+		if got := strings.Join(d.Against, ","); got != tc.against || d.Good != (tc.against == "") {
+			t.Errorf("%s = %+v, want against %q", name, d, tc.against)
+		}
+	}
+}
+
+// Little rain does not make a thunderstorm's day dry; heat is named and the
+// day stays good.
+func TestWeekStormAndHeat(t *testing.T) {
+	storm, hot := dayOf("2026-07-14", 22, 0.4, 35, 5, 5, 10, 90), dayOf("2026-07-15", 34, 0, 0, 12, 5, 10, 90)
+	storm.Code = 95
+	week := Week(WeekInput{Forecast: Forecast{Daily: []Day{storm, hot}}, Now: time.Date(2026, 7, 13, 9, 0, 0, 0, zurich),
+		Loc: zurich, Latitude: 47.05, Longitude: 8.31, Activity: Run, Minutes: 60})
+	if week[0].Good || week[0].Rain != RainShowers || week[0].Hot || !week[1].Good || !week[1].Hot {
+		t.Fatalf("week = %+v", week)
+	}
+}
+
+// Santiago's clocks go forward at midnight: that Sunday has no 00:00.
+func TestWeekWeekdayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	week := Week(WeekInput{Forecast: Forecast{Daily: []Day{dayOf("2026-09-06", 15, 0, 0, 5, 5, 10, 90)}},
+		Now: time.Date(2026, 9, 5, 9, 0, 0, 0, loc), Loc: loc, Latitude: -33.45, Longitude: -70.67, Activity: Run, Minutes: 60})
+	if week[0].Weekday != "Sunday" {
+		t.Fatalf("weekday = %s", week[0].Weekday)
 	}
 }
 

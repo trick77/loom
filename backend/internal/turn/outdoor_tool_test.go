@@ -37,6 +37,8 @@ type weatherServer struct {
 	asked   []string
 	args    []map[string]any
 	callers []string
+	// noDays: the forecast comes with its hours only.
+	noDays bool
 }
 
 func (w *weatherServer) service() fakeMCPService {
@@ -62,6 +64,9 @@ func (w *weatherServer) service() fakeMCPService {
 				}
 				var days []string
 				for i := range 7 {
+					if w.noDays {
+						break
+					}
 					days = append(days, fmt.Sprintf(`{"date":"2026-11-%02d","high":%d,"low":2,"code":3,"precipitationSum":%d,`+
 						`"precipitationProbability":10,"sunshineHours":%d,"windSpeedMax":%d,"windGustsMax":30,"windDirection":250}`,
 						9+i, 8+i, i%2*5, i, 10+i*4))
@@ -175,6 +180,26 @@ func TestOutdoorWindowsElsewhere(t *testing.T) {
 	}
 	if w.asked[0] != weather.GeocodeTool || w.args[0]["country"] != "CH" || w.args[1]["latitude"] != 47.05 {
 		t.Fatalf("asked %v %v", w.asked, w.args)
+	}
+}
+
+// The week tells the model each day's weekday and whether it is good, the
+// days that are not included.
+func TestOutdoorWindowsWeek(t *testing.T) {
+	w := &weatherServer{}
+	r := outdoorRun(&Engine{mcp: w.service(), places: fakePlaces{place: home}}, morning)
+	out := callOutdoor(t, r, `{"activity":"run","day":"week"}`, nil)
+	a := answerOf(t, out)
+	if len(a.Week) != 7 || a.Week[0].Weekday != "Monday" || !a.Week[0].Good || a.Week[3].Weekday != "Thursday" || a.Week[3].Good {
+		t.Fatalf("week = %+v", a.Week)
+	}
+	if !strings.Contains(out, `"good":false`) {
+		t.Fatalf("a day that is not good does not say so: %s", out)
+	}
+	// Without its days the forecast must not read as a week without a good one.
+	w.noDays = true
+	if out := callOutdoor(t, r, `{"activity":"run","day":"week"}`, nil); !strings.HasPrefix(out, "tool failed") {
+		t.Fatalf("no days = %s", out)
 	}
 }
 
