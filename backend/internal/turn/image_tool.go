@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/inference"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // imageToolName is the image tool as loom addresses it: server imagegen, tool
@@ -162,7 +163,7 @@ func (t *Run) lockImageModel(ctx context.Context, created []artifact.Response) {
 	defer cancel()
 	updated, _, err := t.e.thread.SetThreadImageModelIfEmpty(lockCtx, t.user.ID, t.thread.ID, model)
 	if err != nil {
-		slog.Warn("image model not locked", "thread_id", t.thread.ID, "err", err)
+		slog.Warn("image model not locked", "thread_id", t.thread.ID, logging.Err(err))
 		return
 	}
 	t.thread.ImageModel = updated.ImageModel

@@ -8,6 +8,7 @@ import (
 	"github.com/trick77/loom/internal/loomuser"
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -69,7 +70,7 @@ func newServer(cfg config, svc *service, version string) http.Handler {
 		default:
 			// The bridge broke (Apple changed the web player) or Apple failed:
 			// the code tells loom's page which, the token is not at fault.
-			slog.WarnContext(r.Context(), "tunewire: token check failed", "err", err)
+			slog.WarnContext(r.Context(), "token check failed", logging.Err(err))
 			sidecar.WriteCode(w, http.StatusBadGateway, "could not check the token with Apple Music: "+err.Error(), errorKind(err))
 		}
 	})))

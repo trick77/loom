@@ -19,6 +19,7 @@ import (
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/weather"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // CommuteLLM reads the way to work from the user's facts; *llm.Client is one.
@@ -246,12 +247,12 @@ func (w *CommuteWorker) poll(ctx context.Context) {
 	if now.Sub(w.pruned) >= 24*time.Hour {
 		w.pruned = now
 		if err := s.commutes.Prune(ctx, now); err != nil {
-			slog.Warn("prune commutes failed", "err", err)
+			slog.Warn("prune commutes failed", logging.Err(err))
 		}
 	}
 	all, err := s.commutes.Watched(ctx)
 	if err != nil {
-		slog.Warn("list commutes failed", "err", err)
+		slog.Warn("list commutes failed", logging.Err(err))
 		return
 	}
 	// Half a poll of slack: the ticker is not exact.
@@ -296,7 +297,7 @@ func (w *CommuteWorker) poll(ctx context.Context) {
 	for route, codes := range routes {
 		reading, stations, err := w.read(ctx, route, codes, len(trips[route]) > 0, now)
 		if err != nil {
-			slog.Warn("read traffic failed", "err", err)
+			slog.Warn("read traffic failed", logging.Err(err))
 			continue
 		}
 		for _, t := range trips[route] {
@@ -370,7 +371,7 @@ func (w *CommuteWorker) endTrips(ctx context.Context, userIDs []string) {
 	}
 	for _, userID := range userIDs {
 		if err := w.s.schedules.ReadKind(ctx, userID, schedule.KindCommute); err != nil {
-			slog.Warn("read commute news failed", "user_id", userID, "err", err)
+			slog.Warn("read commute news failed", "user_id", userID, logging.Err(err))
 		}
 	}
 }
@@ -386,7 +387,7 @@ func (w *CommuteWorker) push(ctx context.Context, userID, day string, leg commut
 	}
 	user, found, err := s.users.FindByID(ctx, userID)
 	if err != nil || !found {
-		slog.Warn("commute push: user not found", "user_id", userID, "err", err)
+		slog.Warn("user not found", "area", "commute push", "user_id", userID, logging.Err(err))
 		return
 	}
 	for _, p := range pushes {
@@ -396,7 +397,7 @@ func (w *CommuteWorker) push(ctx context.Context, userID, day string, leg commut
 		}
 		claimed, err := s.commutes.ClaimPush(ctx, userID, day, leg.Leg, p.Key, most)
 		if err != nil {
-			slog.Warn("claim commute push failed", "user_id", userID, "err", err)
+			slog.Warn("claim commute push failed", "user_id", userID, logging.Err(err))
 			return
 		}
 		if claimed {
@@ -488,7 +489,7 @@ func (s *server) commuteToday(ctx context.Context, user auth.User, now time.Time
 	}
 	c, _, err := s.commutes.Get(ctx, user.ID)
 	if err != nil {
-		slog.Warn("read commute failed", "user_id", user.ID, "err", err)
+		slog.Warn("read commute failed", "user_id", user.ID, logging.Err(err))
 		return nil, time.Time{}
 	}
 	if c.Paused {
@@ -520,7 +521,7 @@ func (s *server) commuteToday(ctx context.Context, user auth.User, now time.Time
 		trip, err := s.commutes.Trip(ctx, user.ID, day, leg.Leg)
 		if err != nil || trip.Hidden {
 			if err != nil {
-				slog.Warn("read commute trip failed", "user_id", user.ID, "err", err)
+				slog.Warn("read commute trip failed", "user_id", user.ID, logging.Err(err))
 			}
 			continue
 		}
@@ -567,7 +568,7 @@ func (s *server) handleGetCommute(w http.ResponseWriter, r *http.Request) {
 func (s *server) spawnCommute(ctx context.Context, user auth.User) {
 	s.background.Spawn(context.WithoutCancel(ctx), "user_commute", func(ctx context.Context) {
 		if err := s.resolveCommute(ctx, user); err != nil {
-			slog.Warn("derive commute failed", "user_id", user.ID, "err", err)
+			slog.Warn("derive commute failed", "user_id", user.ID, logging.Err(err))
 		}
 	})
 }

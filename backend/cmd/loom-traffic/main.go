@@ -46,6 +46,6 @@ func serve() error {
 	if cfg.situationsKey == "" {
 		slog.Warn("TRAFFIC_SITUATIONS_KEY is unset: no incidents, speeds only")
 	}
-	slog.Info("traffic listening", "addr", cfg.addr, "tools", cfg.countersKey != "", "incidents", cfg.situationsKey != "")
+	slog.Info("started", "addr", cfg.addr, "tools_served", cfg.countersKey != "", "incidents", cfg.situationsKey != "")
 	return httpx.Serve(context.Background(), httpx.NewServer(cfg.addr, h), shutdownTimeout)
 }

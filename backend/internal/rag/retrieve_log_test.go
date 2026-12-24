@@ -28,7 +28,7 @@ func TestRetrieve_logsASlowSearch(t *testing.T) {
 		t.Fatalf("no slow search line, records = %v", logs.records)
 	}
 	a := attrsOf(r)
-	for k, v := range map[string]string{"user": "u1", "scopes": "[ p1]", "k": "5", "hits": "1"} {
+	for k, v := range map[string]string{"user_id": "u1", "scopes": "[ p1]", "k": "5", "hits": "1"} {
 		if a[k] != v {
 			t.Errorf("attr %s = %q, want %q (all: %v)", k, a[k], v, a)
 		}

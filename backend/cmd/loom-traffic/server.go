@@ -13,6 +13,7 @@ import (
 
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/loom/internal/ttlcache"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -197,11 +198,11 @@ func (t *traffic) runStatus(ctx context.Context, raw json.RawMessage) mcpserver.
 		return mcpserver.ErrorResult("traffic failed: " + err.Error())
 	}
 	if err != nil {
-		slog.Warn("counters failed", "err", err)
+		slog.Warn("counters failed", logging.Err(err))
 		stations = []station{}
 	}
 	if incidentsErr != nil {
-		slog.Warn("traffic messages failed", "err", incidentsErr)
+		slog.Warn("traffic messages failed", logging.Err(incidentsErr))
 	}
 	out.Stations, out.StationsKnown = stations, err == nil
 	out.IncidentsKnown = t.hasMessages() && incidentsErr == nil

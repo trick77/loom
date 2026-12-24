@@ -12,6 +12,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // ideasOn writes a 503 when the idea store is not wired (tests that build
@@ -167,7 +168,7 @@ func (s *server) handleDraftIdea(w http.ResponseWriter, r *http.Request) {
 		inference := llm.InferenceMetadata{UserID: user.ID, Username: user.Username, Purpose: "idea_draft", Round: 1}
 		drafted, err := s.ideaLLM.DraftIdea(llm.WithInferenceMetadata(ctx, inference), excerpt, reason, ideas.FormatDate(today), user.ResponseLanguageName())
 		if err != nil {
-			slog.Warn("draft idea failed", "user_id", user.ID, "err", err)
+			slog.Warn("draft idea failed", "user_id", user.ID, logging.Err(err))
 		} else {
 			out.Title = ideas.CleanLine(drafted.Title, ideas.MaxTitleRunes)
 			// A date only from a call without the passage: outside text
@@ -251,7 +252,7 @@ func (s *server) settleIdeaNotices(ctx context.Context, userID, ideaID string) {
 		return
 	}
 	if err := s.schedules.MarkIdeaRead(ctx, userID, ideaID); err != nil {
-		slog.Warn("mark idea notifications read failed", "idea_id", ideaID, "err", err)
+		slog.Warn("mark idea notifications read failed", "idea_id", ideaID, logging.Err(err))
 	}
 }
 

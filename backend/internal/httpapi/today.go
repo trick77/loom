@@ -15,6 +15,7 @@ import (
 	"github.com/trick77/loom/internal/sun"
 	"github.com/trick77/loom/internal/weather"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -215,12 +216,12 @@ func (s *server) handleToday(w http.ResponseWriter, r *http.Request) {
 		// background, the next visit shows it. Unchanged facts cost two queries.
 		s.background.Spawn(context.WithoutCancel(ctx), "user_location", func(ctx context.Context) {
 			if err := s.resolveLocation(ctx, user); err != nil {
-				slog.Warn("derive location failed", "user_id", user.ID, "err", err)
+				slog.Warn("derive location failed", "user_id", user.ID, logging.Err(err))
 			}
 		})
 		place, credit, err := s.placeHere(ctx, user)
 		if err != nil {
-			slog.Warn("read location failed", "user_id", user.ID, "err", err)
+			slog.Warn("read location failed", "user_id", user.ID, logging.Err(err))
 		}
 		// Ask only once the facts have been read and name no place: while a
 		// derivation is pending the memory may already know it, and an answer
@@ -263,7 +264,7 @@ func (s *server) handleToday(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		switch f := report.Forecast; {
 		case err != nil || len(f.Daily) == 0:
-			slog.Warn("forecast failed", "err", err, "days", len(f.Daily))
+			slog.Warn("forecast failed", logging.Err(err), "days", len(f.Daily))
 		case tomorrow:
 			out.Weather, out.Warning, out.Tonight = tomorrowForecast(f, local, shown)
 		default:
@@ -320,7 +321,7 @@ func (s *server) todayIdeas(ctx context.Context, user auth.User) []ideas.Idea {
 	}
 	items, err := s.ideas.FollowUpsForToday(ctx, user.ID, s.civilToday(user), todayFollowUps)
 	if err != nil {
-		slog.Warn("list idea follow-ups failed", "user_id", user.ID, "err", err)
+		slog.Warn("list idea follow-ups failed", "user_id", user.ID, logging.Err(err))
 		return []ideas.Idea{}
 	}
 	return items
@@ -334,7 +335,7 @@ func (s *server) todayRuns(ctx context.Context, user auth.User) []todayRun {
 	}
 	notes, err := s.schedules.ListUnread(ctx, user.ID, schedule.KindScheduleRun, todayRuns)
 	if err != nil {
-		slog.Warn("list unread runs failed", "user_id", user.ID, "err", err)
+		slog.Warn("list unread runs failed", "user_id", user.ID, logging.Err(err))
 		return runs
 	}
 	for _, n := range notes {

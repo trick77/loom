@@ -38,7 +38,7 @@ func serve() error {
 		return err
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, svc, version.Version))
-	slog.Info("strava listening", "addr", cfg.addr, "connections", svc.connections())
+	slog.Info("started", "addr", cfg.addr, "connections", svc.connections())
 	// Its own signal context: the collector stops as the drain begins, not
 	// after it.
 	ctx, cancel := run.Context(context.Background())

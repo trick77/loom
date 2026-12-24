@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Errors a caller tells the model about in plain words.
@@ -138,7 +140,7 @@ func (c *Client) Probe(ctx context.Context) {
 	// once, whether or not the tool was offered before.
 	mismatch := errors.Is(err, errTokenMismatch)
 	if mismatch && !c.tokenRejected.Swap(true) {
-		slog.Error("sandbox rejects loom's token; run_python stays off", "url", c.baseURL, "err", err)
+		slog.Error("sandbox rejects loom's token; run_python stays off", "url", c.baseURL, logging.Err(err))
 		return
 	}
 	if !mismatch {
@@ -148,9 +150,9 @@ func (c *Client) Probe(ctx context.Context) {
 	case err == nil && !was:
 		slog.Info("sandbox available, run_python offered", "url", c.baseURL)
 	case err != nil && was:
-		slog.Warn("sandbox unreachable, run_python withdrawn", "url", c.baseURL, "err", err)
+		slog.Warn("sandbox unreachable, run_python withdrawn", "url", c.baseURL, logging.Err(err))
 	case err != nil:
-		slog.Debug("sandbox still unreachable", "url", c.baseURL, "err", err)
+		slog.Debug("sandbox still unreachable", "url", c.baseURL, logging.Err(err))
 	}
 }
 
@@ -224,7 +226,7 @@ func (c *Client) Run(ctx context.Context, r Request) (Result, error) {
 		if ctx.Err() == nil && c.withdraw() {
 			// The sidecar is gone: withdraw the tool now rather than at the next
 			// probe; Watch brings it back once it answers again.
-			slog.Warn("sandbox unreachable, run_python withdrawn", "url", c.baseURL, "err", err)
+			slog.Warn("sandbox unreachable, run_python withdrawn", "url", c.baseURL, logging.Err(err))
 		}
 		return Result{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}

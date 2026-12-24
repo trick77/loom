@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // CompactVectors rebuilds vec_chunks when deleted vectors have left it bloated.
@@ -233,7 +235,7 @@ func (s *Store) measureVectors(ctx context.Context) (c VecCompaction, needed int
 func (s *Store) WarnVectorBloat(ctx context.Context, args ...any) {
 	c, needed, err := s.measureVectors(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "measuring the vector index failed", append(args, "err", err)...)
+		slog.WarnContext(ctx, "measuring the vector index failed", append(args, logging.Err(err))...)
 		return
 	}
 	if c.ChunksBefore > 2*needed {
@@ -258,7 +260,7 @@ func (s *Store) CompactVectorsAndLog(ctx context.Context, args ...any) (c VecCom
 	c, err := s.compactVectors(ctx, p)
 	stop()
 	if err != nil {
-		slog.WarnContext(ctx, "compacting the vector index failed", append(args, "err", err)...)
+		slog.WarnContext(ctx, "compacting the vector index failed", append(args, logging.Err(err))...)
 		return c, false
 	}
 	if c.Compacted {
@@ -291,7 +293,7 @@ func (s *Store) VacuumAndLog(ctx context.Context) {
 	start := time.Now()
 	before, err := s.dbBytes(ctx)
 	if err == nil {
-		slog.InfoContext(ctx, "vacuuming the database", "bytes_before", before)
+		slog.InfoContext(ctx, "vacuuming the database", "before_bytes", before)
 		stop := heartbeat(ctx, "vacuuming the database, still running", func() []any { return nil })
 		_, err = s.db.ExecContext(ctx, `VACUUM`)
 		stop()
@@ -305,10 +307,10 @@ func (s *Store) VacuumAndLog(ctx context.Context) {
 		after, err = s.dbBytes(ctx)
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "vacuuming the database failed", "err", err)
+		slog.WarnContext(ctx, "vacuuming the database failed", logging.Err(err))
 		return
 	}
-	slog.InfoContext(ctx, "database vacuumed", "bytes_before", before, "bytes_after", after, "took", took(start))
+	slog.InfoContext(ctx, "database vacuumed", "before_bytes", before, "after_bytes", after, "took", took(start))
 }
 
 func (s *Store) dbBytes(ctx context.Context) (int64, error) {
@@ -322,8 +324,7 @@ func (s *Store) dbBytes(ctx context.Context) (int64, error) {
 	return pages * size, nil
 }
 
-// took is a duration for a log line. As .String(): a JSON handler renders a
-// time.Duration as integer nanoseconds.
-func took(start time.Time) string {
-	return time.Since(start).Round(time.Millisecond).String()
+// took is a duration for a log line.
+func took(start time.Time) time.Duration {
+	return time.Since(start).Round(time.Millisecond)
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/trick77/loom/internal/inference"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/llmwire"
 )
 
@@ -38,7 +39,7 @@ func (ing *Ingester) ReembedMissing(ctx context.Context) (int, error) {
 				return total, err
 			}
 			if total > 0 || len(confirmed) > 0 {
-				slog.InfoContext(ctx, "rag: re-embedding finished", "chunks", total, "refused", len(confirmed))
+				slog.InfoContext(ctx, "re-embedding finished", "area", "rag", "chunks", total, "refused", len(confirmed))
 			}
 			return total, nil
 		}
@@ -51,7 +52,7 @@ func (ing *Ingester) ReembedMissing(ctx context.Context) (int, error) {
 				return total, err
 			}
 		}
-		slog.InfoContext(ctx, "rag: re-embedding", "chunks_done", total)
+		slog.InfoContext(ctx, "re-embedding", "area", "rag", "chunks_done", total)
 	}
 }
 
@@ -95,7 +96,7 @@ func (ing *Ingester) reembedGroup(ctx context.Context, group []MissingVector) (d
 	case !errors.Is(err, llmwire.ErrBadRequest):
 		return 0, nil, err
 	case len(group) == 1:
-		slog.WarnContext(ctx, "rag: embedding model refused a chunk", "chunk_id", group[0].ChunkID, "err", err)
+		slog.WarnContext(ctx, "embedding model refused a chunk", "area", "rag", "chunk_id", group[0].ChunkID, logging.Err(err))
 		return 0, group, nil
 	}
 	for _, m := range group {

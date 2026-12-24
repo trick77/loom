@@ -44,16 +44,16 @@ type startupCapability struct {
 
 func logStartupCapabilities(cfg config.Config, mcpConfig mcp.Config, runtime startupRuntime) {
 	for _, item := range startupCapabilities(cfg, mcpConfig, runtime) {
-		slog.Info("startup capability", "name", item.Name, "status", item.Status, "detail", item.Detail)
+		slog.Info("startup capability", "capability", item.Name, "state", item.Status, "detail", item.Detail)
 	}
 	// A model and its keys turn chat on, so a missing variable no longer fails
 	// boot the way a missing endpoint did: outside dev auth that is a
 	// deployment that cannot chat, and it must not pass as a routine line.
 	if !cfg.ChatEnabled && cfg.AuthMode != config.AuthModeDev {
-		slog.Warn("chat disabled: " + cfg.ChatMissing + " is unset, every turn will fail")
+		slog.Warn("chat disabled by an unset variable, every turn will fail", "variable", cfg.ChatMissing)
 	}
 	if cfg.DeepMissing != "" {
-		slog.Warn("deep chat model off: " + cfg.DeepMissing + " is unset, the composer offers the chat model only")
+		slog.Warn("deep chat model off by an unset variable, the composer offers the chat model only", "variable", cfg.DeepMissing)
 	}
 }
 

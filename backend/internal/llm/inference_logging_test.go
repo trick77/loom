@@ -89,7 +89,7 @@ func TestClassifyImageIntent_logsTheDecision(t *testing.T) {
 	if !line.attrs["needs_text"].Bool() {
 		t.Error("needs_text = false, want true")
 	}
-	if got := line.attrs["username"].String(); got != "jan" {
+	if got := line.attrs["user"].String(); got != "jan" {
 		t.Errorf("username = %q, want jan — the gate line must carry the same attribution as the chat line", got)
 	}
 	for key, value := range line.attrs {

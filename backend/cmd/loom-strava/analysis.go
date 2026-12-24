@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -334,7 +335,7 @@ func (v *metricsView) update(u metricsUpdate) (map[string]storedHRZones, bool) {
 	m.Athlete = v.athlete
 	if err := t.svc.store.saveMetrics(v.user, m); err != nil {
 		// Only a cost: the streams are fetched again next time.
-		slog.Error("strava: saving metrics failed", "err", err)
+		slog.Error("saving metrics failed", logging.Err(err))
 		return m.HRZones, false
 	}
 	v.m, v.loaded = m, true

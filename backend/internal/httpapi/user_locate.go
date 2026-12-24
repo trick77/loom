@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/weather"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // pointBody is a point as the page sends it.
@@ -63,7 +64,7 @@ func (s *server) handleLocate(w http.ResponseWriter, r *http.Request) {
 	place, credit, err := weather.Locate(ctx, s.mcp, geo.Coarse(*body.Latitude), geo.Coarse(*body.Longitude), weather.Language(user.ResponseLanguage))
 	if err != nil {
 		// The map provider busy or away: worth a retry, never loom's fault.
-		slog.Warn("locate failed", "user_id", user.ID, "err", err)
+		slog.Warn("locate failed", "user_id", user.ID, logging.Err(err))
 		httpx.WriteError(w, http.StatusServiceUnavailable, "the town could not be named right now, try again shortly")
 		return
 	}

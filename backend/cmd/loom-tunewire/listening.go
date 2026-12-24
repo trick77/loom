@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/applemusic"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -240,7 +241,7 @@ func writeRecentlyAdded(ctx context.Context, l *listing, items []applemusic.Item
 	defer l.endSection()
 	switch {
 	case err != nil:
-		slog.WarnContext(ctx, "tunewire: recently added failed", "err", err)
+		slog.WarnContext(ctx, "recently added failed", logging.Err(err))
 		l.line("(could not be read right now: %s)", plain(err.Error()))
 		return err
 	case len(items) == 0:
@@ -282,7 +283,7 @@ func writeForYou(ctx context.Context, svc *service, l *listing, recs []applemusi
 	l.line("\nApple's personal picks for the user (For You):")
 	switch {
 	case err != nil:
-		slog.WarnContext(ctx, "tunewire: recommendations failed", "err", err)
+		slog.WarnContext(ctx, "recommendations failed", logging.Err(err))
 		l.line("(could not be read right now: %s)", plain(err.Error()))
 		return nil, err
 	case len(recs) == 0:
@@ -332,7 +333,7 @@ func writeMix(ctx context.Context, svc *service, l *listing, mix *applemusic.Ite
 		l.line("(Apple does not know this mix in the %s storefront right now)", svc.ownerStorefront(ctx))
 	case err != nil:
 		// The picks follow; only the mix's tracks are missing.
-		slog.WarnContext(ctx, "tunewire: mix tracks failed", "err", err)
+		slog.WarnContext(ctx, "mix tracks failed", logging.Err(err))
 		l.line("(could not be read right now: %s)", plain(err.Error()))
 	case len(tracks) == 0:
 		l.line("(the mix is empty right now)")

@@ -8,6 +8,7 @@ import (
 	"github.com/trick77/loom/internal/loomuser"
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -67,7 +68,7 @@ func newServer(cfg config, svc *service, version string) http.Handler {
 		case errors.Is(err, errStore):
 			sidecar.WriteCode(w, http.StatusInternalServerError, err.Error(), sidecar.CodeStorage)
 		default:
-			slog.WarnContext(r.Context(), "strava: code exchange failed", "err", err)
+			slog.WarnContext(r.Context(), "code exchange failed", logging.Err(err))
 			sidecar.WriteCode(w, http.StatusBadGateway, "could not exchange the code with Strava: "+err.Error(), codeUpstream)
 		}
 	})

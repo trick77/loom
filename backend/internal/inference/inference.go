@@ -5,7 +5,7 @@
 // imagegen.FalClient (image generation) — can log with the same message and the
 // same attribution attrs as the chat client without importing package llm
 // (which they deliberately do not depend on). One ctx key, one log shape:
-// `msg="llm inference completed"` / `msg="llm inference failed"` covers every
+// the messages "llm inference completed" / "llm inference failed" cover every
 // model call in the app, so a single grep accounts for all of them.
 //
 // Prompts and inputs are never logged here, by design — only the metadata,
@@ -16,6 +16,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 type metadataKey struct{}
@@ -114,7 +116,7 @@ func LogCompleted(ctx context.Context, model string, duration time.Duration, ext
 // exactly one accounted-for line.
 func LogFailed(ctx context.Context, model string, duration time.Duration, err error, extra ...slog.Attr) {
 	attrs := BaseAttrs(ctx, model, duration)
-	attrs = append(attrs, slog.String("err", err.Error()))
+	attrs = append(attrs, logging.Err(err))
 	if cause := context.Cause(ctx); cause != nil {
 		attrs = append(attrs, slog.String("cancel_cause", cause.Error()))
 	}
@@ -128,13 +130,13 @@ func BaseAttrs(ctx context.Context, model string, duration time.Duration) []slog
 	metadata := MetadataFromContext(ctx)
 	attrs := []slog.Attr{
 		slog.String("model", model),
-		slog.Int64("duration_ms", duration.Milliseconds()),
+		slog.Duration("duration", duration),
 	}
 	if metadata.UserID != "" {
 		attrs = append(attrs, slog.String("user_id", metadata.UserID))
 	}
 	if metadata.Username != "" {
-		attrs = append(attrs, slog.String("username", metadata.Username))
+		attrs = append(attrs, slog.String("user", metadata.Username))
 	}
 	if metadata.ThreadID != "" {
 		attrs = append(attrs, slog.String("thread_id", metadata.ThreadID))

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/trick77/loom/internal/artifact"
+	"github.com/trick77/ship/kit/logging"
 )
 
 func (s *server) artifactsForThreadCleanup(ctx context.Context, userID, threadID string) ([]artifact.Artifact, error) {
@@ -33,11 +34,11 @@ func (s *server) cleanupArtifactFiles(userID string, artifacts []artifact.Artifa
 		}
 		abs, err := artifact.ResolveExisting(s.usersDir, userID, item.VolumeRelPath)
 		if err != nil {
-			slog.Warn("artifact cleanup skipped unsafe path", "artifact_id", item.ID, "err", err)
+			slog.Warn("artifact cleanup skipped unsafe path", "artifact_id", item.ID, logging.Err(err))
 			continue
 		}
 		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
-			slog.Warn("artifact cleanup failed", "artifact_id", item.ID, "err", err)
+			slog.Warn("artifact cleanup failed", "artifact_id", item.ID, logging.Err(err))
 		}
 		// The sidecar thumbnail lives outside the artifact's own relpath, so the
 		// remove above never reaches it; without this every image artifact in a

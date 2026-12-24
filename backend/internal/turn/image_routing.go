@@ -12,6 +12,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // imageRouting is this turn's image decision, derived from the semantic intent
@@ -86,9 +87,9 @@ func (s *Engine) classifyImageTurn(ctx context.Context, inf llm.InferenceMetadat
 		// answered as text, which looks like a routing bug from the outside.
 		if errors.Is(gateCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			slog.Warn("image-intent gate timed out; routing as non-image",
-				"thread_id", threadID, "waited_ms", time.Since(started).Milliseconds(), "timeout", timeout)
+				"thread_id", threadID, "waited", time.Since(started), "timeout", timeout)
 		} else {
-			slog.Warn("image-intent classification failed; routing as non-image", "thread_id", threadID, "err", err)
+			slog.Warn("image-intent classification failed; routing as non-image", "thread_id", threadID, logging.Err(err))
 		}
 	}
 	route := imageRoutingFor(intent, hasAttachedImage, threadHasImage)

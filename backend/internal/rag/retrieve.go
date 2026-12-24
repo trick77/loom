@@ -68,8 +68,8 @@ func (s *Store) Retrieve(ctx context.Context, userID string, projectID, threadID
 		return nil, err
 	}
 	if elapsed >= slowVectorSearch {
-		slog.WarnContext(ctx, "slow vector search", "user", userID, "scopes", scopes,
-			"k", k, "hits", len(out), "took", elapsed.String())
+		slog.WarnContext(ctx, "slow vector search", "user_id", userID, "scopes", scopes,
+			"k", k, "hits", len(out), "took", elapsed)
 	}
 	if len(out) > k {
 		out = out[:k]

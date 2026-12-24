@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // The collector reads every new activity in full (detail, streams, Strava's
@@ -42,7 +44,7 @@ const (
 // runCollector collects now and every collectEvery until ctx ends.
 func (s *service) runCollector(ctx context.Context) {
 	if len(s.collectFor) == 0 {
-		slog.WarnContext(ctx, "strava: STRAVA_USERS is empty: new activities are not read in the background")
+		slog.WarnContext(ctx, "STRAVA_USERS is empty: new activities are not read in the background")
 		return
 	}
 	tick := time.NewTicker(collectEvery)
@@ -75,7 +77,7 @@ func (s *service) collectAll(ctx context.Context) {
 			return
 		}
 		if err := s.collect(ctx, u); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "strava: collecting new activities stopped", "err", err)
+			slog.WarnContext(ctx, "collecting new activities stopped", logging.Err(err))
 		}
 	}
 }

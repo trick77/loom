@@ -154,7 +154,7 @@ func (c *EmbedClient) Embed(ctx context.Context, inputs []string) (EmbedResult, 
 
 	resp, warnings, err := c.wire.Embed(ctx, llmwire.EmbedRequest{Model: c.model, Inputs: inputs})
 	for _, w := range warnings {
-		slog.DebugContext(ctx, "embed: wire warning", slog.String("model", c.model), slog.String("warning", w.String()))
+		slog.DebugContext(ctx, "wire warning", slog.String("area", "embed"), slog.String("model", c.model), slog.String("warning", w.String()))
 	}
 	if err != nil {
 		err = embedError(err)

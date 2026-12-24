@@ -8,6 +8,7 @@ import (
 
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // maybeRefreshProjectDescriptionAsync refreshes a project's auto-generated
@@ -22,7 +23,7 @@ func (s *server) maybeRefreshProjectDescriptionAsync(parent context.Context, use
 		ctx, cancel := context.WithTimeout(ctx, memoryBackgroundTimeout)
 		defer cancel()
 		if err := s.refreshProjectDescriptionIfDue(ctx, user, projectID); err != nil {
-			slog.Warn("background project description refresh failed", "project_id", projectID, "err", err)
+			slog.Warn("background project description refresh failed", "project_id", projectID, logging.Err(err))
 		}
 	})
 }
@@ -69,7 +70,7 @@ func (s *server) refreshProjectDescriptionIfDue(ctx context.Context, user auth.U
 	inference := llm.InferenceMetadata{UserID: user.ID, Username: user.Username, Purpose: "project_description", Round: 1}
 	description, err := s.llm.GenerateProjectDescription(llm.WithInferenceMetadata(ctx, inference), project.Name, titles, user.ResponseLanguageName())
 	if err != nil {
-		slog.Warn("generate project description failed", "project_id", projectID, "err", err)
+		slog.Warn("generate project description failed", "project_id", projectID, logging.Err(err))
 		return nil
 	}
 	if strings.TrimSpace(description) == "" {
@@ -79,7 +80,7 @@ func (s *server) refreshProjectDescriptionIfDue(ctx context.Context, user auth.U
 	// description the user hand-edited between the load above and here is never
 	// clobbered. The current titled-thread count is recorded as the new gate baseline.
 	if _, _, err := s.thread.SetAutoProjectDescription(ctx, user.ID, projectID, description, len(titles)); err != nil {
-		slog.Warn("persist project description failed", "project_id", projectID, "err", err)
+		slog.Warn("persist project description failed", "project_id", projectID, logging.Err(err))
 	}
 	return nil
 }

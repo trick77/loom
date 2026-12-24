@@ -12,6 +12,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/sqlutil"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // ErrNotFound is an idea, thread or message the user does not have, or one
@@ -315,7 +316,7 @@ func (s *Store) List(ctx context.Context, userID, state string, today time.Time)
 		return nil, invalid("status must be open or done")
 	}
 	if err := s.Purge(ctx, userID); err != nil {
-		slog.Warn("purge ideas", "user_id", userID, "err", err)
+		slog.Warn("purge ideas failed", "user_id", userID, logging.Err(err))
 	}
 	order := `(remind_on IS NOT NULL AND remind_on <= ?) DESC, created_at DESC, rowid DESC`
 	args := []any{userID, state, FormatDate(today)}
@@ -348,7 +349,7 @@ func (s *Store) List(ctx context.Context, userID, state string, today time.Time)
 // purge, one query: the idea tools' lookup.
 func (s *Store) Search(ctx context.Context, userID string, includeDone bool, query string, today time.Time) ([]Idea, error) {
 	if err := s.Purge(ctx, userID); err != nil {
-		slog.Warn("purge ideas", "user_id", userID, "err", err)
+		slog.Warn("purge ideas failed", "user_id", userID, logging.Err(err))
 	}
 	states := `('open')`
 	if includeDone {

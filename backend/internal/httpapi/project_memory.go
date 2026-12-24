@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // projectMemoryScope wires the project memory into the shared memory mechanism.
@@ -64,7 +65,7 @@ func (s *server) projectContextForThread(ctx context.Context, userID string, thr
 	}
 	project, err := s.findProject(ctx, userID, *thread.ProjectID)
 	if err != nil {
-		slog.Warn("load project for context failed", "err", err)
+		slog.Warn("load project for context failed", logging.Err(err))
 		return ""
 	}
 	if project == nil {
@@ -72,7 +73,7 @@ func (s *server) projectContextForThread(ctx context.Context, userID string, thr
 	}
 	memory, _, err := s.thread.GetProjectMemory(ctx, userID, *thread.ProjectID)
 	if err != nil {
-		slog.Warn("load project memory failed", "err", err)
+		slog.Warn("load project memory failed", logging.Err(err))
 		memory = chat.ProjectMemory{}
 	}
 	block := renderProjectContext(*project, memory.Content)
@@ -97,7 +98,7 @@ func (s *server) countOtherProjectThreads(ctx context.Context, userID string, th
 	}
 	count, err := s.thread.CountOtherThreads(ctx, userID, thread.ID, chat.ListThreadsOptions{ProjectID: thread.ProjectID})
 	if err != nil {
-		slog.Warn("count project threads failed", "err", err)
+		slog.Warn("count project threads failed", logging.Err(err))
 		return 0
 	}
 	return count
@@ -137,7 +138,7 @@ func (s *server) maybeRefreshProjectMemoryAsync(parent context.Context, user aut
 		ctx, cancel := context.WithTimeout(ctx, memoryBackgroundTimeout)
 		defer cancel()
 		if err := s.refreshProjectMemoryIfDue(ctx, user, projectID); err != nil {
-			slog.Warn("background project memory refresh failed", "project_id", projectID, "err", err)
+			slog.Warn("background project memory refresh failed", "project_id", projectID, logging.Err(err))
 		}
 	})
 }

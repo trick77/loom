@@ -101,7 +101,7 @@ func (s *Store) ReplaceChunks(ctx context.Context, userID, documentID string, ch
 		return err
 	}
 	// A re-index replaced the document's vectors; the old ones' storage stays.
-	s.warnBloatAfterDelete(ctx, replaced, "user", userID, "document", documentID)
+	s.warnBloatAfterDelete(ctx, replaced, "user_id", userID, "document_id", documentID)
 	return nil
 }
 
@@ -135,7 +135,7 @@ func collectChunkRowids(ctx context.Context, tx *sql.Tx, query string, args ...a
 // the chunk and document rows are removed.
 func (s *Store) DeleteThreadScopeDocuments(ctx context.Context, userID, threadID string) error {
 	const scope = `d.user_id = ? AND d.project_id IS NULL AND d.thread_id = ?`
-	return s.deleteScopeDocuments(ctx, []any{"user", userID, "thread", threadID}, scope, userID, threadID)
+	return s.deleteScopeDocuments(ctx, []any{"user_id", userID, "thread_id", threadID}, scope, userID, threadID)
 }
 
 // DeleteProjectScopeDocuments removes every document, chunk, and embedding for a
@@ -156,7 +156,7 @@ func (s *Store) DeleteProjectScopeDocuments(ctx context.Context, userID, project
 		d.project_id = ?
 		OR (d.project_id IS NULL AND d.thread_id IN (
 			SELECT t.id FROM threads t WHERE t.user_id = ? AND t.project_id = ?)))`
-	return s.deleteScopeDocuments(ctx, []any{"user", userID, "project", projectID}, scope, userID, projectID, userID, projectID)
+	return s.deleteScopeDocuments(ctx, []any{"user_id", userID, "project_id", projectID}, scope, userID, projectID, userID, projectID)
 }
 
 // deleteScopeDocuments deletes the embeddings, chunks, and documents matching a
@@ -224,6 +224,6 @@ func (s *Store) DeleteDocument(ctx context.Context, userID, id string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.warnBloatAfterDelete(ctx, deleted, "user", userID, "document", id)
+	s.warnBloatAfterDelete(ctx, deleted, "user_id", userID, "document_id", id)
 	return nil
 }

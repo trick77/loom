@@ -8,6 +8,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/ideas"
 	"github.com/trick77/loom/internal/schedule"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -40,7 +41,7 @@ func (s *server) sendIdeaFollowUps(ctx context.Context) {
 	for ctx.Err() == nil {
 		page, err := s.ideas.FollowUpsDue(ctx, latest, cursor, ideaFollowUpBatch)
 		if err != nil {
-			slog.Warn("list idea follow-ups failed", "err", err)
+			slog.Warn("list idea follow-ups failed", logging.Err(err))
 			return
 		}
 		for _, f := range page {
@@ -72,7 +73,7 @@ func (s *server) sendIdeaFollowUp(ctx context.Context, f ideas.FollowUp, now tim
 		(idea.DueOn == nil && *idea.RemindOn < ideas.FormatDate(local.AddDate(0, 0, -ideas.FollowUpWindowDays)))
 	claimed, err := s.ideas.ClaimFollowUp(ctx, idea.UserID, idea.ID, *idea.RemindOn)
 	if err != nil {
-		slog.Warn("claim idea follow-up failed", "idea_id", idea.ID, "err", err)
+		slog.Warn("claim idea follow-up failed", "idea_id", idea.ID, logging.Err(err))
 		return
 	}
 	if !claimed || stale {

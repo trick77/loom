@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/usage"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // stopProjectThreadStreams terminates any turn still generating on a thread of the
@@ -21,7 +22,7 @@ func (s *server) stopProjectThreadStreams(ctx context.Context, userID, projectID
 	for _, archived := range []bool{false, true} {
 		ids, err := s.thread.ListThreadIDs(ctx, userID, chat.ListThreadsOptions{ProjectID: &projectID, Archived: archived})
 		if err != nil {
-			slog.Warn("list project threads for stream stop failed", "project_id", projectID, "archived", archived, "err", err)
+			slog.Warn("list project threads for stream stop failed", "project_id", projectID, "archived", archived, logging.Err(err))
 			continue
 		}
 		for _, threadID := range ids {

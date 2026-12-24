@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/secret"
 )
 
@@ -92,7 +93,7 @@ func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
 			slog.Info("sandbox job cancelled by the client")
 			return
 		}
-		slog.Error("sandbox job failed", "err", err)
+		slog.Error("sandbox job failed", logging.Err(err))
 		writeError(w, http.StatusInternalServerError, "sandbox error")
 		return
 	}

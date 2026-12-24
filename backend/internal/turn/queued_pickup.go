@@ -7,6 +7,7 @@ import (
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // pickUp is the outcome of a tool boundary's look at the inbox.
@@ -33,7 +34,7 @@ func (t *Run) pickUpQueued(ctx context.Context, prefix, rounds []llm.Message, b 
 	}
 	has, err := t.inbox.HasQueued(ctx)
 	if err != nil {
-		slog.Warn("check queued messages failed", "thread_id", t.thread.ID, "err", err)
+		slog.Warn("check queued messages failed", "thread_id", t.thread.ID, logging.Err(err))
 		return pickUp{}
 	}
 	if !has {
@@ -43,12 +44,12 @@ func (t *Run) pickUpQueued(ctx context.Context, prefix, rounds []llm.Message, b 
 	// messages that caused it.
 	ctx = context.WithoutCancel(ctx)
 	if _, err := t.persistSegment(ctx, b, artifacts, sources); err != nil {
-		slog.Warn("persist turn segment failed", "thread_id", t.thread.ID, "err", err)
+		slog.Warn("persist turn segment failed", "thread_id", t.thread.ID, logging.Err(err))
 		return pickUp{}
 	}
 	queued, err := t.inbox.Consume(ctx)
 	if err != nil {
-		slog.Warn("consume queued messages failed", "thread_id", t.thread.ID, "err", err)
+		slog.Warn("consume queued messages failed", "thread_id", t.thread.ID, logging.Err(err))
 		return pickUp{split: true}
 	}
 	if len(queued) == 0 {

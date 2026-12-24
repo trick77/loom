@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/trick77/loom/internal/inference"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/schedule"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/waittest"
 )
 
@@ -107,6 +110,36 @@ func TestScheduledRunNotifiesWithTheSummary(t *testing.T) {
 	if f.sllm.summaryLanguage != testUser.ResponseLanguageName() {
 		t.Fatalf("summary language = %q, want the user's %q", f.sllm.summaryLanguage, testUser.ResponseLanguageName())
 	}
+}
+
+// A run's lines carry its id, those logged further down the call too.
+func TestScheduledRunLogsItsRunID(t *testing.T) {
+	ctx := context.Background()
+	f := newScheduleFixture(t)
+	f.sllm.findings = []llm.Finding{{Key: "dune-part-three", Label: "Dune: Part Three", Source: 1}}
+	s := newRunnerServer(t, f, researchClient("Dune: Part Three opens 17 Dec [1]."))
+	sch := newRunnerSchedule(t, f)
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(logging.NewECSHandler(&logs, slog.LevelWarn, "loom", "test", nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	// No summary is set: runSummary warns and falls back to the answer.
+	s.runSchedule(ctx, sch, timedRun)
+
+	runs, err := f.store.ListRuns(ctx, testUser.ID, sch.ID, 1)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, `"message":"summarize scheduled run failed"`) {
+			if !strings.Contains(line, `"trace.id":"`+runs[0].ID+`"`) {
+				t.Errorf("line without the run's id %s: %s", runs[0].ID, line)
+			}
+			return
+		}
+	}
+	t.Fatalf("no summary warning in %s", logs.String())
 }
 
 func TestScheduledRunAnnouncesNewsOnAReportedItem(t *testing.T) {

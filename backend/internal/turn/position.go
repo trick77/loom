@@ -17,6 +17,7 @@ import (
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/loom/internal/weather"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // herePlace is what the model writes for where the user is now. The point
@@ -78,7 +79,7 @@ func (t *Run) position(ctx context.Context) (Point, string) {
 		p, err := t.locator.Position(askCtx, t.sendID)
 		t.here = &herePosition{point: Point{Latitude: geo.Fine(p.Latitude), Longitude: geo.Fine(p.Longitude)}, err: err}
 		if err != nil {
-			slog.Info("no position from the browser", "thread_id", t.thread.ID, "err", err)
+			slog.Info("no position from the browser", "thread_id", t.thread.ID, logging.Err(err))
 			t.tripStart.rearm()
 		}
 	}

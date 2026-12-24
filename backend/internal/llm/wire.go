@@ -148,11 +148,12 @@ func logWarnings(ctx context.Context, model string, warnings []llmwire.Warning) 
 				level = slog.LevelWarn
 			}
 		}
-		slog.LogAttrs(ctx, level, "llm: wire warning",
+		slog.LogAttrs(ctx, level, "wire warning",
+			slog.String("area", "llm"),
 			slog.String("model", model),
 			slog.String("kind", string(w.Kind)),
 			slog.String("feature", w.Feature),
-			slog.String("details", w.Details))
+			slog.String("detail", w.Details))
 	}
 }
 
@@ -167,11 +168,11 @@ var warnedUnpriced sync.Map
 func streamProgressAttrs(res llmwire.StreamResult) []slog.Attr {
 	attrs := []slog.Attr{
 		slog.Int64("stream_bytes", res.Bytes),
-		slog.Int64("max_idle_ms", res.MaxDataGap.Milliseconds()),
-		slog.Int64("headers_ms", res.Timing.Headers.Milliseconds()),
+		slog.Duration("max_idle", res.MaxDataGap),
+		slog.Duration("headers", res.Timing.Headers),
 	}
 	if res.Timing.FirstData > 0 {
-		attrs = append(attrs, slog.Int64("first_token_ms", res.Timing.FirstData.Milliseconds()))
+		attrs = append(attrs, slog.Duration("first_token", res.Timing.FirstData))
 	}
 	return attrs
 }

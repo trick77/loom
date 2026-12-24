@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/usage"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // CostSettler books everything a streamed turn spent, whichever way the
@@ -124,7 +125,7 @@ func (c *CostSettler) bookOnThread(ctx context.Context) {
 		return
 	}
 	if _, err := c.e.thread.AddMessageCost(ctx, c.user.ID, c.booked.ID, delta); err != nil {
-		slog.Warn("book turn cost on thread failed", "message_id", c.booked.ID, "cost_nano_usd", delta, "err", err)
+		slog.Warn("book turn cost on thread failed", "message_id", c.booked.ID, "cost_nano_usd", delta, logging.Err(err))
 		return
 	}
 	c.booked.CostNanoUSD = full

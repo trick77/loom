@@ -10,6 +10,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // DBTX is the minimal database surface the store needs (satisfied by *sql.DB).
@@ -44,7 +46,7 @@ func Record(store Counters, counter string, fn func() error) {
 		return
 	}
 	if err := fn(); err != nil {
-		slog.Warn("usage counter update failed", "counter", counter, "err", err)
+		slog.Warn("usage counter update failed", "counter", counter, logging.Err(err))
 	}
 }
 

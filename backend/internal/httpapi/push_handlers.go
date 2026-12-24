@@ -13,6 +13,7 @@ import (
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/webpush"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // PushSender delivers Web Push messages; *webpush.Sender is one.
@@ -158,7 +159,7 @@ func (s *server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, webpush.ErrGone):
 			httpx.WriteError(w, http.StatusGone, "the push service no longer knows this device")
 		case err != nil:
-			slog.Warn("test push failed", "err", err)
+			slog.Warn("test push failed", logging.Err(err))
 			httpx.WriteError(w, http.StatusBadGateway, "the push service refused the message")
 		default:
 			w.WriteHeader(http.StatusNoContent)
@@ -187,11 +188,11 @@ func (s *server) pushTo(ctx context.Context, userID string, sub webpush.Stored, 
 	case errors.Is(err, webpush.ErrGone):
 		slog.Info("dropping gone push subscription", "stale_key", sub.VAPIDKey != s.push.PublicKey())
 		if derr := s.pushStore.DeleteGone(store, userID, sub.Subscription); derr != nil {
-			slog.Warn("drop gone push subscription failed", "err", derr)
+			slog.Warn("drop gone push subscription failed", logging.Err(derr))
 		}
 	case err == nil:
 		if merr := s.pushStore.MarkSent(store, userID, sub.Endpoint, s.clock()); merr != nil {
-			slog.Warn("mark push sent failed", "err", merr)
+			slog.Warn("mark push sent failed", logging.Err(merr))
 		}
 	}
 	return err
@@ -219,7 +220,7 @@ func (s *server) pushNotification(ctx context.Context, userID string, n schedule
 	s.background.Spawn(context.WithoutCancel(ctx), "push:"+userID, func(ctx context.Context) {
 		subs, err := s.pushStore.List(ctx, userID)
 		if err != nil {
-			slog.Warn("list push subscriptions failed", "err", err)
+			slog.Warn("list push subscriptions failed", logging.Err(err))
 			return
 		}
 		var wg sync.WaitGroup
@@ -228,7 +229,7 @@ func (s *server) pushNotification(ctx context.Context, userID string, n schedule
 				ctx, cancel := context.WithTimeout(ctx, pushDeviceTimeout)
 				defer cancel()
 				if err := s.pushTo(ctx, userID, sub, p); err != nil && !errors.Is(err, webpush.ErrGone) {
-					slog.Warn("push notification failed", "err", err)
+					slog.Warn("push notification failed", logging.Err(err))
 				}
 			})
 		}

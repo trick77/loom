@@ -16,6 +16,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/loom/internal/usage"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // toolRun is the outcome of an MCP tool call's network half: everything
@@ -34,7 +35,7 @@ type toolRun struct {
 	// costNanoUSD is what the server reported the call cost (its images).
 	costNanoUSD int64
 	err         error
-	durationMS  int64
+	duration    time.Duration
 }
 
 // runToolCall performs the MCP call itself. It touches no per-turn state, so a
@@ -71,7 +72,7 @@ func (s *Engine) runToolCallWith(ctx context.Context, call llm.ToolCall, extra m
 	result, err := s.mcp.CallToolResult(callCtx, call.Function.Name, sent)
 	return toolRun{arguments: arguments, output: result.Text, sources: result.Sources, files: result.Files,
 		images: result.Images, documents: result.Documents, droppedImages: result.DroppedImages, droppedDocuments: result.DroppedDocuments,
-		costNanoUSD: result.CostNanoUSD, err: err, durationMS: time.Since(start).Milliseconds()}
+		costNanoUSD: result.CostNanoUSD, err: err, duration: time.Since(start)}
 }
 
 // toolCallDuration bounds one MCP call: a server that returns artifacts
@@ -120,7 +121,7 @@ func (t *Run) finishToolCall(ctx context.Context, call llm.ToolCall, round int, 
 func (t *Run) finishToolText(ctx context.Context, call llm.ToolCall, round int, reg *webSourceRegistry, run toolRun) string {
 	args := summarizeForLog(call.Function.Arguments)
 	if run.argsErr != nil {
-		slog.Warn("tool call rejected: invalid arguments", "tool", call.Function.Name, "round", round, "args", args, "err", run.argsErr)
+		slog.Warn("tool call rejected, invalid arguments", "tool", call.Function.Name, "round", round, "args", args, logging.Err(run.argsErr))
 		return capToolOutput("tool failed: invalid arguments: " + run.argsErr.Error())
 	}
 	// Any server's text can carry instructions, except loom's own file and
@@ -129,9 +130,9 @@ func (t *Run) finishToolText(ctx context.Context, call llm.ToolCall, round int, 
 	if policy := t.e.toolPolicy(call.Function.Name); !policy.documentGenerator && !policy.imageGenerator {
 		t.readOutside = true
 	}
-	arguments, output, err, durationMS := run.arguments, run.output, run.err, run.durationMS
+	arguments, output, err := run.arguments, run.output, run.err
 	if err != nil {
-		slog.Warn("tool call failed", "tool", call.Function.Name, "round", round, "args", args, "duration_ms", durationMS, "err", err)
+		slog.Warn("tool call failed", "tool", call.Function.Name, "round", round, "args", args, "duration", run.duration, logging.Err(err))
 		// A failed PDF extraction is reported as is: a browser on a PDF URL only
 		// snapshots its PDF viewer.
 		if fallback := t.e.toolPolicy(call.Function.Name).fallback; fallback != nil && !mcp.IsPDFExtractionError(err) {
@@ -146,7 +147,7 @@ func (t *Run) finishToolText(ctx context.Context, call llm.ToolCall, round int, 
 		t.observeToolCall(call.Function.Name, arguments, nil, false, false)
 		return capToolOutput("tool failed: " + err.Error())
 	}
-	slog.Info("tool call completed", "tool", call.Function.Name, "round", round, "args", args, "duration_ms", durationMS, "result_bytes", len(output))
+	slog.Info("tool call completed", "tool", call.Function.Name, "round", round, "args", args, "duration", run.duration, "result_bytes", len(output))
 	t.e.countToolCall(ctx, t.user, call.Function.Name)
 	// Annotate web-search/fetch results with [n] citation markers and register
 	// their source URLs before capping, so the model can cite them inline.
@@ -304,7 +305,7 @@ func (t *Run) keepToolArtifacts(ctx context.Context, toolName string, run toolRu
 	keep := func(spec artifactSpec, describe func(*artifact.Response) string) {
 		stored, err := t.e.persistArtifactBytes(persistCtx, t.user, t.thread, spec)
 		if err != nil {
-			slog.Warn("tool artifact not stored", "tool", toolName, "thread_id", t.thread.ID, "err", err)
+			slog.Warn("tool artifact not stored", "tool", toolName, "thread_id", t.thread.ID, logging.Err(err))
 			lines.WriteString("\n\n" + toolFailedPrefix + ": " + err.Error())
 			return
 		}
@@ -649,7 +650,7 @@ func (t *Run) runCiting(ctx context.Context, spec *toolSpec, call llm.ToolCall, 
 	}
 	start := time.Now()
 	output, sources := spec.cites(ctx, t, args)
-	logArgs := []any{"tool", call.Function.Name, "args", summarizeForLog(call.Function.Arguments), "duration_ms", time.Since(start).Milliseconds()}
+	logArgs := []any{"tool", call.Function.Name, "args", summarizeForLog(call.Function.Arguments), "duration", time.Since(start)}
 	if strings.HasPrefix(output, toolFailedPrefix) {
 		slog.Warn("tool call failed", append(logArgs, "err", output)...)
 	} else {

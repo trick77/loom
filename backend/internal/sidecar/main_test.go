@@ -1,7 +1,10 @@
 package sidecar
 
 import (
+	"encoding/json"
 	"errors"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +13,55 @@ import (
 	"testing"
 )
 
+// restoreLogging undoes what dispatch's "serve" installs process-wide.
+func restoreLogging(t *testing.T) {
+	t.Helper()
+	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(logger)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+}
+
+// A served sidecar logs ECS lines under its own name, the failed start too.
+func TestDispatchServeLogsECS(t *testing.T) {
+	restoreLogging(t)
+	for name, c := range map[string]struct {
+		err      error
+		messages []string
+		errText  string
+	}{
+		"clean":  {nil, []string{"started", "stopped"}, ""},
+		"failed": {errors.New("boom"), []string{"started", "fatal"}, "boom"},
+	} {
+		var stderr strings.Builder
+		dispatch("loom-thing", "THING_ADDR", ":1", []string{"serve"}, func(string) string { return "" }, &stderr, func() error {
+			slog.Info("started")
+			return c.err
+		})
+		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+		if len(lines) != len(c.messages) {
+			t.Fatalf("%s: lines = %q, want %v", name, lines, c.messages)
+		}
+		var last map[string]any
+		for i, line := range lines {
+			last = nil
+			if err := json.Unmarshal([]byte(line), &last); err != nil {
+				t.Fatalf("%s: %q is no JSON: %v", name, line, err)
+			}
+			if last["message"] != c.messages[i] || last["service.name"] != "loom-thing" {
+				t.Errorf("%s: line %q, want %s of loom-thing", name, line, c.messages[i])
+			}
+		}
+		if got, _ := last["error.message"].(string); got != c.errText {
+			t.Errorf("%s: error.message = %q, want %q", name, got, c.errText)
+		}
+	}
+}
+
 func TestDispatch(t *testing.T) {
+	restoreLogging(t)
 	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/healthz" {
 			w.WriteHeader(http.StatusNotFound)
@@ -32,16 +83,16 @@ func TestDispatch(t *testing.T) {
 		args   []string
 		serve  func() error
 		code   int
-		stderr string
+		stderr string // for a person; serve logs instead
 	}{
 		"no command":   {nil, serve, 2, "usage: loom-thing serve|healthcheck\n"},
 		"unknown":      {[]string{"run"}, serve, 1, "loom-thing: unknown command \"run\"\n"},
 		"serve":        {[]string{"serve"}, serve, 0, ""},
-		"serve failed": {[]string{"serve"}, failing, 1, "loom-thing: boom\n"},
+		"serve failed": {[]string{"serve"}, failing, 1, ""},
 		"healthcheck":  {[]string{"healthcheck"}, serve, 0, ""},
 	} {
 		var stderr strings.Builder
-		if code := dispatch("loom-thing", "THING_ADDR", ":1", c.args, getenv, &stderr, c.serve); code != c.code || stderr.String() != c.stderr {
+		if code := dispatch("loom-thing", "THING_ADDR", ":1", c.args, getenv, &stderr, c.serve); code != c.code || (stderr.String() != c.stderr && !strings.HasPrefix(name, "serve")) {
 			t.Errorf("%s: %d %q, want %d %q", name, code, stderr.String(), c.code, c.stderr)
 		}
 	}

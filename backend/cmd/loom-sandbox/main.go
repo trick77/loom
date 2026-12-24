@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 func main() {
@@ -25,7 +27,14 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "serve":
-		err = serve()
+		// Only the service logs: exec-child's stderr is the job's own output.
+		if _, err = logging.Setup(logging.Options{Format: logging.ECS, Service: "loom-sandbox"}); err == nil {
+			err = serve()
+		}
+		if err != nil {
+			slog.Error("fatal", logging.Err(err))
+			os.Exit(1)
+		}
 	case "healthcheck":
 		err = healthcheck(envOr("SANDBOX_ADDR", defaultAddr), os.Getenv("SANDBOX_TOKEN"))
 	case childCommand:
@@ -58,7 +67,7 @@ func serve() error {
 		Handler:           newServer(cfg, exec),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	slog.Info("sandbox listening", "addr", cfg.addr, "slots", cfg.slots)
+	slog.Info("started", "addr", cfg.addr, "slots", cfg.slots)
 	return srv.ListenAndServe()
 }
 

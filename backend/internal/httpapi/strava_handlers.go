@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/strava"
 	kitauth "github.com/trick77/ship/kit/auth"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // StravaService is the loom-strava sidecar's connection routes, each for one
@@ -86,7 +87,7 @@ func (s *server) handleStravaConnect(w http.ResponseWriter, r *http.Request) {
 	state := base64.RawURLEncoding.EncodeToString(kitauth.RandomKey())
 	target, err := s.strava.AuthorizeURL(r.Context(), user.ID, s.stravaRedirectURI(), state)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "strava authorize URL failed", "err", err)
+		slog.ErrorContext(r.Context(), "strava authorize URL failed", logging.Err(err))
 		s.backToSettings(w, r, "unavailable")
 		return
 	}
@@ -155,14 +156,14 @@ func (s *server) handleStravaCallback(w http.ResponseWriter, r *http.Request) {
 		case strava.CodeMalformed:
 			// A code the sidecar could not use: a bug somewhere, logged; the
 			// user starts again like after a refusal.
-			slog.ErrorContext(r.Context(), "strava connect failed", "err", err)
+			slog.ErrorContext(r.Context(), "strava connect failed", logging.Err(err))
 			outcome = strava.CodeRejected
 		default:
-			slog.ErrorContext(r.Context(), "strava connect failed", "err", err)
+			slog.ErrorContext(r.Context(), "strava connect failed", logging.Err(err))
 		}
 		s.backToSettings(w, r, outcome)
 	default:
-		slog.ErrorContext(r.Context(), "strava connect failed", "err", err)
+		slog.ErrorContext(r.Context(), "strava connect failed", logging.Err(err))
 		s.backToSettings(w, r, "unavailable")
 	}
 }

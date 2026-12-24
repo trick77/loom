@@ -41,6 +41,6 @@ func serve() error {
 	if cfg.upstreamURL == "" {
 		slog.Warn("SHOP_UPSTREAM_URL is off: serving no tool, product search stays off")
 	}
-	slog.Info("shop listening", "addr", cfg.addr, "product_search", cfg.upstreamURL != "")
+	slog.Info("started", "addr", cfg.addr, "product_search", cfg.upstreamURL != "")
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }

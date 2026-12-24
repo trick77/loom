@@ -15,6 +15,7 @@ import (
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/weather"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // LocationLLM reads where the user is from their facts; *llm.Client is one.
@@ -298,7 +299,7 @@ func (s *server) placeHere(ctx context.Context, user auth.User) (p *location.Pla
 	// A located town that cannot be read leaves the memory's place, not none.
 	located, err := s.locations.Located(ctx, user.ID)
 	if err != nil {
-		slog.Warn("read located place failed, using the memory's", "user_id", user.ID, "err", err)
+		slog.Warn("read located place failed, using the memory's", "user_id", user.ID, logging.Err(err))
 	} else if located != nil {
 		return &located.Place, &located.Credit, nil
 	}

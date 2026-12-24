@@ -9,6 +9,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // ProjectThreadsToolName is the built-in tool the model calls to read the other
@@ -64,7 +65,7 @@ func (s *Engine) projectThreadsDigest(ctx context.Context, userID string, thread
 		Limit:     maxProjectSummaryThreads + 2,
 	})
 	if err != nil {
-		slog.Warn("read_project_threads: list threads failed", "project_id", *thread.ProjectID, "err", err)
+		slog.Warn("list threads failed", "area", "read_project_threads", "project_id", *thread.ProjectID, logging.Err(err))
 		return "tool failed: could not list the project's threads: " + err.Error()
 	}
 
@@ -114,7 +115,7 @@ func (s *Engine) projectThreadsDigest(ctx context.Context, userID string, thread
 	}
 	tails, err := s.thread.ListRecentMessagesForThreads(ctx, userID, ids, maxRecentMessagesPerThread)
 	if err != nil {
-		slog.Warn("project threads digest: batch list failed; loading per thread", "err", err)
+		slog.Warn("batch list failed; loading per thread", "area", "project threads digest", logging.Err(err))
 	}
 	for i, t := range others {
 		fmt.Fprintf(&b, "\n=== Thread %d: %s ===\n", i+1, strings.TrimSpace(displayThreadTitle(t)))

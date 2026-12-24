@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -67,7 +68,7 @@ func (s *Engine) documentInlineContext(ctx context.Context, userID string, threa
 
 		doc, ok, err := s.documents.Get(ctx, userID, id)
 		if err != nil {
-			slog.Warn("document attachment lookup failed", "document_id", id, "err", err)
+			slog.Warn("document attachment lookup failed", "document_id", id, logging.Err(err))
 			continue
 		}
 		if !ok || !documentInThreadScope(doc.ProjectID, doc.ThreadID, thread) {
@@ -76,7 +77,7 @@ func (s *Engine) documentInlineContext(ctx context.Context, userID string, threa
 		}
 		text, err := s.documents.FullText(ctx, userID, id)
 		if err != nil {
-			slog.Warn("document attachment extraction failed", "document_id", id, "err", err)
+			slog.Warn("document attachment extraction failed", "document_id", id, logging.Err(err))
 			continue
 		}
 		text = strings.TrimSpace(text)

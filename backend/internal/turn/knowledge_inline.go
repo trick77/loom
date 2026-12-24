@@ -8,6 +8,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/rag"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // knowledgeInlineContext injects, in full, the indexed knowledge documents in the
@@ -36,7 +37,7 @@ func (s *Engine) knowledgeInlineContext(ctx context.Context, userID string, thre
 	threadID := thread.ID
 	docs, err := s.documents.IndexedDocsInScope(ctx, userID, thread.ProjectID, &threadID)
 	if err != nil {
-		slog.Warn("knowledge inline: list indexed docs failed", "err", err)
+		slog.Warn("list indexed docs failed", "area", "knowledge inline", logging.Err(err))
 		return "", nil, nil, false
 	}
 	if len(docs) == 0 {
@@ -71,7 +72,7 @@ func (s *Engine) knowledgeInlineContext(ctx context.Context, userID string, thre
 	for _, d := range chosen {
 		text, err := s.documents.FullText(ctx, userID, d.ID)
 		if err != nil {
-			slog.Warn("knowledge inline: extraction failed", "document_id", d.ID, "err", err)
+			slog.Warn("extraction failed", "area", "knowledge inline", "document_id", d.ID, logging.Err(err))
 			continue
 		}
 		text = strings.TrimSpace(text)

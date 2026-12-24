@@ -215,7 +215,7 @@ func TestLogWarnings_CapAndCostAreWarnings(t *testing.T) {
 	logWarnings(context.Background(), model, warnings)
 	logWarnings(context.Background(), model, warnings)
 
-	levels := capture.levels("llm: wire warning")
+	levels := capture.levels("wire warning")
 	want := []slog.Level{slog.LevelWarn, slog.LevelWarn, slog.LevelWarn, slog.LevelDebug}
 	if len(levels) != len(want) {
 		t.Fatalf("levels = %v, want %v", levels, want)

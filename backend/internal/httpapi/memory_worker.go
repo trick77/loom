@@ -8,6 +8,7 @@ import (
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/background"
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // MemoryWorker runs the periodic, activity-gated memory refresh so generation no
@@ -68,7 +69,7 @@ func (w *MemoryWorker) runOnce(ctx context.Context) {
 	}
 	users, err := s.users.ListUsers(ctx)
 	if err != nil {
-		slog.Warn("memory sweep: list users failed", "err", err)
+		slog.Warn("list users failed", "area", "memory sweep", logging.Err(err))
 		return
 	}
 	for _, user := range users {
@@ -80,12 +81,12 @@ func (w *MemoryWorker) runOnce(ctx context.Context) {
 		// unchanged since the last time cost two queries.
 		w.safely("location:"+user.ID, func() {
 			if err := s.resolveLocation(ctx, user); err != nil {
-				slog.Warn("memory sweep: deriving the user's location failed", "user_id", user.ID, "err", err)
+				slog.Warn("deriving the user's location failed", "area", "memory sweep", "user_id", user.ID, logging.Err(err))
 			}
 		})
 		w.safely("commute:"+user.ID, func() {
 			if err := s.resolveCommute(ctx, user); err != nil {
-				slog.Warn("memory sweep: deriving the user's commute failed", "user_id", user.ID, "err", err)
+				slog.Warn("deriving the user's commute failed", "area", "memory sweep", "user_id", user.ID, logging.Err(err))
 			}
 		})
 		w.safely("projects:"+user.ID, func() { w.refreshProjectMemories(ctx, user) })
@@ -108,9 +109,9 @@ func (w *MemoryWorker) refreshUserMemory(ctx context.Context, user auth.User) {
 	switch {
 	case err == nil:
 	case isFactRefreshSkippable(err):
-		slog.Info("memory sweep: user facts refresh deferred to the next sweep", "user_id", user.ID, "err", err)
+		slog.Info("user facts refresh deferred to the next sweep", "area", "memory sweep", "user_id", user.ID, logging.Err(err))
 	default:
-		slog.Warn("memory sweep: user facts refresh failed", "user_id", user.ID, "err", err)
+		slog.Warn("user facts refresh failed", "area", "memory sweep", "user_id", user.ID, logging.Err(err))
 	}
 }
 
@@ -119,7 +120,7 @@ func (w *MemoryWorker) refreshUserMemory(ctx context.Context, user auth.User) {
 func (w *MemoryWorker) refreshProjectMemories(ctx context.Context, user auth.User) {
 	projects, err := w.s.thread.ListProjects(ctx, user.ID, false)
 	if err != nil {
-		slog.Warn("memory sweep: list projects failed", "user_id", user.ID, "err", err)
+		slog.Warn("list projects failed", "area", "memory sweep", "user_id", user.ID, logging.Err(err))
 		return
 	}
 	for _, project := range projects {
@@ -134,7 +135,7 @@ func (w *MemoryWorker) refreshProjectMemory(ctx context.Context, user auth.User,
 	rctx, cancel := context.WithTimeout(ctx, memoryBackgroundTimeout)
 	defer cancel()
 	if err := w.s.refreshMemoryIfDue(rctx, user, w.s.projectMemoryScope(user, project), memoryProjectDebounce); err != nil {
-		slog.Warn("memory sweep: project memory refresh failed", "project_id", project.ID, "err", err)
+		slog.Warn("project memory refresh failed", "area", "memory sweep", "project_id", project.ID, logging.Err(err))
 	}
 	// Refresh the project's big-picture description (a summary of its thread titles)
 	// as the count-gated backstop to the per-title trigger: the gate is a cheap no-op
@@ -142,6 +143,6 @@ func (w *MemoryWorker) refreshProjectMemory(ctx context.Context, user auth.User,
 	// debounce window that no later trigger swept up. Best-effort; errors are logged
 	// inside refreshProjectDescriptionIfDue.
 	if err := w.s.refreshProjectDescriptionIfDue(rctx, user, project.ID); err != nil {
-		slog.Warn("memory sweep: project description refresh failed", "project_id", project.ID, "err", err)
+		slog.Warn("project description refresh failed", "area", "memory sweep", "project_id", project.ID, logging.Err(err))
 	}
 }

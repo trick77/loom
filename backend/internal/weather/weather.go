@@ -18,6 +18,7 @@ import (
 
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // The weather server's tools as a turn and the start page call them.
@@ -63,7 +64,7 @@ func GetWeather(ctx context.Context, c Caller, lat, lon float64, zone string, da
 			a, sources, err := GetAir(airCtx, c, lat, lon, zone, airDays)
 			if err != nil {
 				if airCtx.Err() == nil {
-					slog.Warn("air quality failed", "err", err)
+					slog.Warn("air quality failed", logging.Err(err))
 				}
 				return
 			}

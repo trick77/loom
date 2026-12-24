@@ -9,6 +9,7 @@ import (
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // PersistAssistantTurn turns a finished loop result into the stored assistant
@@ -113,14 +114,14 @@ func (t *Run) citationsJSON(web []webSource) json.RawMessage {
 func MarshalTurnJSON(threadID string, trace []ActivityTraceEvent, blocks []ContentBlock) (traceJSON, blocksJSON []byte) {
 	traceJSON = []byte("[]")
 	if encoded, err := json.Marshal(trace); err != nil {
-		slog.Warn("marshal activity trace failed", "thread_id", threadID, "err", err)
+		slog.Warn("marshal activity trace failed", "thread_id", threadID, logging.Err(err))
 	} else if trace != nil {
 		traceJSON = encoded
 	}
 	blocksJSON = []byte("[]")
 	if len(blocks) > 0 {
 		if encoded, err := json.Marshal(blocks); err != nil {
-			slog.Warn("marshal content blocks failed", "thread_id", threadID, "err", err)
+			slog.Warn("marshal content blocks failed", "thread_id", threadID, logging.Err(err))
 		} else {
 			blocksJSON = encoded
 		}

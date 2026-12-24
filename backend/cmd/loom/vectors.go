@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/rag"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // reconcileVectorWidth rebuilds the vector table when the configured
@@ -35,10 +36,10 @@ func reconcileVectorWidth(ctx context.Context, store *rag.Store, model rag.Embed
 	switch {
 	case width != model.Width:
 		slog.Warn("embedding model width changed; rebuilding vectors and re-embedding every document",
-			"model", model.ID, "from", width, "to", model.Width)
+			"model", model.ID, "from_width", width, "to_width", model.Width)
 	case known && recorded != model.ID:
 		slog.Warn("embedding model changed; rebuilding vectors and re-embedding every document",
-			"model", model.ID, "from", recorded)
+			"model", model.ID, "from_model", recorded)
 	case unrecordedVectors:
 		slog.Warn("vectors from an unrecorded embedding model; re-embedding every document once",
 			"model", model.ID)
@@ -70,7 +71,7 @@ func reembedUntilDone(ctx context.Context, run func(context.Context) (int, error
 		if err == nil || ctx.Err() != nil {
 			return
 		}
-		slog.Error("rag: re-embedding failed; retrying", "err", err, "retry_in", delay.String())
+		slog.Error("re-embedding failed; retrying", "area", "rag", logging.Err(err), "retry_in", delay)
 		if !wait(ctx, delay) {
 			return
 		}
