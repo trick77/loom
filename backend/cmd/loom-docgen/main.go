@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"time"
 
@@ -41,8 +40,7 @@ func serve() error {
 		return err
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, generators(gotenberg), version.Version))
-	slog.Info("started", "addr", cfg.addr, "gotenberg", cfg.gotenbergURL)
-	return httpx.Serve(context.Background(), srv, shutdownTimeout)
+	return sidecar.Serve(context.Background(), srv, shutdownTimeout, "gotenberg", cfg.gotenbergURL)
 }
 
 // requireGotenberg fails boot while Gotenberg does not answer: up, the

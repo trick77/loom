@@ -9,7 +9,6 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"sync"
@@ -38,13 +37,12 @@ func serve() error {
 		return err
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, svc, version.Version))
-	slog.Info("started", "addr", cfg.addr, "connections", svc.connections())
 	// Its own signal context: the collector stops as the drain begins, not
 	// after it.
 	ctx, cancel := run.Context(context.Background())
 	var collector sync.WaitGroup
 	collector.Go(func() { svc.runCollector(ctx) })
-	err = httpx.Serve(context.Background(), srv, shutdownTimeout)
+	err = sidecar.Serve(context.Background(), srv, shutdownTimeout, "connections", svc.connections())
 	// Waited for: a token refresh under way must reach the disk.
 	cancel()
 	collector.Wait()

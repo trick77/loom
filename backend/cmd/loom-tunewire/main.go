@@ -10,7 +10,6 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -44,8 +43,7 @@ func serve() error {
 	dev.Seed(svc.devToken())
 	dev.OnNew = svc.keepDevToken
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, svc, version.Version))
-	slog.Info("started", "addr", cfg.addr, "storefront", cfg.storefront, "accounts", svc.accounts())
-	return httpx.Serve(context.Background(), srv, shutdownTimeout)
+	return sidecar.Serve(context.Background(), srv, shutdownTimeout, "storefront", cfg.storefront, "accounts", svc.accounts())
 }
 
 // shutdownTimeout lets a running tool call finish on SIGTERM; tools give up
