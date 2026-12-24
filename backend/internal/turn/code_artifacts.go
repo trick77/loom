@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/trick77/loom/internal/artifact"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Code/XML blocks below these bounds are treated as illustrative snippets and
@@ -82,7 +83,7 @@ func (t *Run) extractCodeArtifacts(ctx context.Context, content string, existing
 	for _, q := range qualifyingCodeBlocks(content) {
 		response, err := t.createCodeArtifact(ctx, q)
 		if err != nil {
-			slog.Warn("auto code artifact failed", "thread_id", t.thread.ID, "filename", q.filename, "err", err)
+			slog.Warn("auto code artifact failed", "thread_id", t.thread.ID, "file", q.filename, logging.Err(err))
 			continue
 		}
 		_ = t.stream.SendJSON("artifact", response)

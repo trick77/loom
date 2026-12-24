@@ -13,6 +13,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // timezoneHeader carries the browser's IANA timezone: schedule slots are
@@ -44,7 +45,7 @@ func (s *server) rememberTimezone(ctx context.Context, user auth.User, r *http.R
 	}
 	if tz != user.Timezone && s.users != nil {
 		if err := s.users.SetTimezone(ctx, user.ID, tz); err != nil {
-			slog.Warn("keep timezone", "user_id", user.ID, "err", err)
+			slog.Warn("keep timezone failed", "user_id", user.ID, logging.Err(err))
 		}
 	}
 	return tz

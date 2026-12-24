@@ -10,6 +10,7 @@ import (
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // The settings routes of loom's per-user sidecars (Apple Music, Strava) share
@@ -51,11 +52,11 @@ func writeSidecar(w http.ResponseWriter, r *http.Request, v any, err error, stat
 			status = http.StatusServiceUnavailable
 		}
 		if status >= http.StatusInternalServerError && status != http.StatusBadGateway {
-			slog.ErrorContext(r.Context(), "sidecar failed", "err", err)
+			slog.ErrorContext(r.Context(), "sidecar failed", logging.Err(err))
 		}
 		httpx.WriteJSON(w, status, map[string]string{"error": e.Reason, "code": e.Code})
 	default:
-		slog.ErrorContext(r.Context(), "sidecar failed", "err", err)
+		slog.ErrorContext(r.Context(), "sidecar failed", logging.Err(err))
 		httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": unavailableText, "code": "unavailable"})
 	}
 }

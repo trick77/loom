@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/ideas"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // maxPastedTextsBytes caps the serialized paste-blocks column. The block text is
@@ -82,7 +83,7 @@ func (s *Engine) ResolveSentAttachments(ctx context.Context, userID string, thre
 			var err error
 			found, err = s.artifacts.GetMany(ctx, userID, imageIDs)
 			if err != nil {
-				slog.Warn("sent image attachment lookup failed", "err", err)
+				slog.Warn("sent image attachment lookup failed", logging.Err(err))
 				found = nil
 			}
 		}
@@ -118,7 +119,7 @@ func (s *Engine) ResolveSentAttachments(ctx context.Context, userID string, thre
 			seen[id] = true
 			doc, ok, err := s.documents.Get(ctx, userID, id)
 			if err != nil {
-				slog.Warn("sent document attachment lookup failed", "document_id", id, "err", err)
+				slog.Warn("sent document attachment lookup failed", "document_id", id, logging.Err(err))
 				continue
 			}
 			if !ok || !documentInThreadScope(doc.ProjectID, doc.ThreadID, thread) {
@@ -140,7 +141,7 @@ func (s *Engine) ResolveSentAttachments(ctx context.Context, userID string, thre
 	}
 	encoded, err := json.Marshal(attachments)
 	if err != nil {
-		slog.Warn("encode sent attachments failed", "err", err)
+		slog.Warn("encode sent attachments failed", logging.Err(err))
 		return json.RawMessage("[]")
 	}
 	return encoded

@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/classifier"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Run is one persisted chat turn's fixed state: who asks, in which thread,
@@ -430,7 +431,7 @@ func (t *Run) prepare(in PrepareInput) turnPlan {
 		if sourceID := imageRoute.sourceID; sourceID != "" {
 			if parts, partsErr := t.e.imageContentParts(in.ReqCtx, t.user.ID, t.userMessage.Content, []string{sourceID}); partsErr != nil {
 				slog.Warn("auto-attach of prior image failed; continuing without source image",
-					"thread_id", t.thread.ID, "artifact_id", sourceID, "err", partsErr)
+					"thread_id", t.thread.ID, "artifact_id", sourceID, logging.Err(partsErr))
 			} else {
 				imageParts = parts
 				editSourceID, editSourceModel = sourceID, imageRoute.sourceModel
@@ -453,7 +454,7 @@ func (t *Run) prepare(in PrepareInput) turnPlan {
 	if imageArtifactRequired && editSourceID != "" {
 		if src, ok, srcErr := t.e.loadEditSourceImage(in.ReqCtx, t.user.ID, editSourceID); srcErr != nil {
 			slog.Warn("load edit source image failed; generating without source image",
-				"thread_id", t.thread.ID, "artifact_id", editSourceID, "err", srcErr)
+				"thread_id", t.thread.ID, "artifact_id", editSourceID, logging.Err(srcErr))
 		} else if ok {
 			src.Model = editSourceModel
 			editSource = &src

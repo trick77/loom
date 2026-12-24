@@ -8,6 +8,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/loom/internal/toolactions"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // An acting tool of a confirm server (mcp.json "confirm": true) never runs
@@ -65,7 +66,7 @@ func (t *Run) proposeAction(ctx context.Context, call llm.ToolCall) (string, *Ac
 	}
 	action, err := t.e.actions.Propose(ctx, t.user.ID, t.thread.ID, call.Function.Name, arguments)
 	if err != nil {
-		slog.Warn("tool action not recorded", "tool", call.Function.Name, "err", err)
+		slog.Warn("tool action not recorded", "tool", call.Function.Name, logging.Err(err))
 		return "tool failed: could not show the card; ask the user to try again later", nil
 	}
 	return actionProposed, &ActionCard{

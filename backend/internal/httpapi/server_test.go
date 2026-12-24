@@ -167,7 +167,7 @@ func TestAuthCallbackLogsFailureWithoutLeakingSecrets(t *testing.T) {
 	}
 
 	logOutput := logBuf.String()
-	if !strings.Contains(logOutput, "oidc callback failed") {
+	if !strings.Contains(logOutput, "OIDC callback failed") {
 		t.Fatalf("log output missing failure message: %s", logOutput)
 	}
 	if !strings.Contains(logOutput, "idp.example.com") {

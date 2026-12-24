@@ -9,6 +9,7 @@ import (
 
 	"github.com/trick77/loom/internal/imagescale"
 	"github.com/trick77/ship/kit/fsx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // A thumbnail's shorter side is ThumbnailShortSide: the Artifacts library crops
@@ -151,7 +152,7 @@ func GenerateThumbnailBestEffort(usersDir, userID, mimeType string, src []byte, 
 	}
 	thumbRel, err := WriteThumbnail(usersDir, userID, volumeRelPath, src)
 	if err != nil {
-		slog.Warn("generate artifact thumbnail failed", "path", volumeRelPath, "err", err)
+		slog.Warn("generate artifact thumbnail failed", "file", volumeRelPath, logging.Err(err))
 		return ""
 	}
 	return thumbRel

@@ -12,6 +12,7 @@ import (
 	"github.com/trick77/loom/internal/imagescale"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const maxImageAttachmentsPerMessage = 5
@@ -100,12 +101,12 @@ func (s *Engine) readImageArtifact(userID string, item artifact.Artifact) ([]byt
 	}
 	abs, err := artifact.ResolveExisting(s.usersDir, userID, item.VolumeRelPath)
 	if err != nil {
-		slog.Warn("image path rejected", "artifact_id", item.ID, "err", err)
+		slog.Warn("image path rejected", "artifact_id", item.ID, logging.Err(err))
 		return nil, fmt.Errorf("image path rejected")
 	}
 	raw, err := os.ReadFile(abs) //nolint:gosec // path comes from artifact.ResolveExisting, which rejects absolute paths and .. and verifies containment under the user root after symlink resolution
 	if err != nil {
-		slog.Warn("image unreadable", "artifact_id", item.ID, "err", err)
+		slog.Warn("image unreadable", "artifact_id", item.ID, logging.Err(err))
 		return nil, fmt.Errorf("image is unreadable")
 	}
 	return raw, nil

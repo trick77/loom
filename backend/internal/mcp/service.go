@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Server origin labels reported by ServerStatus: a built-in server is wired from
@@ -324,7 +325,7 @@ func NewServiceFromConfigs(ctx context.Context, required, bestEffort Config, htt
 		tools, err := client.ListTools(ctx)
 		if err != nil {
 			if logger != nil {
-				logger.Warn("MCP server discovery failed", "server", serverName, "err", err)
+				logger.Warn("MCP server discovery failed", "server", serverName, logging.Err(err))
 			}
 			_ = client.Close()
 			service.servers = append(service.servers, &registeredServer{name: serverName})

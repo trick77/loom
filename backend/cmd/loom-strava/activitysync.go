@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strconv"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // The activity store under the user's dataMu: the index is loaded once per
@@ -40,7 +42,7 @@ func (s *service) indexLocked(user string, sl *slot) *activityIndex {
 	if x != nil && x.Athlete != 0 && athlete != 0 && x.Athlete != athlete {
 		// The bodies go with the index: none would be counted or found.
 		if err := s.store.deleteActivities(user); err != nil {
-			slog.Error("strava: deleting the stored activities failed", "err", err)
+			slog.Error("deleting the stored activities failed", logging.Err(err))
 		}
 		x = nil
 	}
@@ -58,7 +60,7 @@ func (s *service) flushLocked(user string, sl *slot) {
 	}
 	if err := s.store.saveIndex(user, sl.index); err != nil {
 		// Only a cost: the list is read from Strava again.
-		slog.Error("strava: saving the activity index failed", "err", err)
+		slog.Error("saving the activity index failed", logging.Err(err))
 		return
 	}
 	sl.indexDirty = false
@@ -133,7 +135,7 @@ func (s *service) keepBody(user string, athlete, id int64, kind string, body []b
 	}
 	n, err := s.store.writeBody(user, id, kind, body)
 	if err != nil {
-		slog.Error("strava: storing an activity failed", "kind", kind, "err", err)
+		slog.Error("storing an activity failed", "kind", kind, logging.Err(err))
 		return
 	}
 	if kind != kindStreams {
@@ -241,7 +243,7 @@ func (s *service) dropLocked(user string, sl *slot, ids []int64) {
 	// A deleted ride may have set the max or the LTHR.
 	if loaded && mErr == nil && dropEntries(&m, drop, true, s.now()) {
 		if err := s.store.saveMetrics(user, m); err != nil {
-			slog.Error("strava: saving metrics failed", "err", err)
+			slog.Error("saving metrics failed", logging.Err(err))
 		}
 	}
 	// A deleted run may have set the threshold pace (whether the metrics
@@ -276,7 +278,7 @@ func (s *service) dropSideLocked(user string, keys []string, bests bool) {
 		}
 		if gone {
 			if err := s.store.saveBests(user, bf); err != nil {
-				slog.Error("strava: saving best efforts failed", "err", err)
+				slog.Error("saving best efforts failed", logging.Err(err))
 			}
 		}
 	}
@@ -291,7 +293,7 @@ func (s *service) dropSideLocked(user string, keys []string, bests bool) {
 	}
 	if gone {
 		if err := s.store.saveTemps(user, tf); err != nil {
-			slog.Error("strava: saving temperatures failed", "err", err)
+			slog.Error("saving temperatures failed", logging.Err(err))
 		}
 	}
 }
@@ -383,7 +385,7 @@ func (s *service) forgetLocked(user string, sl *slot, id int64) {
 	// The activity is still on Strava: its zones move, its count stays.
 	if m, err := s.store.loadMetrics(user); err == nil && dropEntries(&m, []string{key}, false, s.now()) {
 		if err := s.store.saveMetrics(user, m); err != nil {
-			slog.Error("strava: saving metrics failed", "err", err)
+			slog.Error("saving metrics failed", logging.Err(err))
 		}
 	}
 	// Its start may have been corrected: the weather is looked up again.
@@ -457,7 +459,7 @@ func (s *service) listActivities(ctx context.Context, user string, after, before
 		if never {
 			return nil, false, err
 		}
-		slog.WarnContext(ctx, "strava: list sync failed, answering from the store", "err", err)
+		slog.WarnContext(ctx, "list sync failed, answering from the store", logging.Err(err))
 	}
 	return list, more, nil
 }

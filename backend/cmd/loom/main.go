@@ -51,23 +51,28 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(httpx.Healthcheck(httpx.LocalURL(env.New(os.Getenv).String("BACKEND_ADDR", ":8080"), "/healthz")))
 	}
-	// kit's text handler: RFC3339 timestamps, and the request id on every line
-	// a handler logs with its request's context. A bad BACKEND_LOG_LEVEL fails
-	// boot instead of logging at info.
-	if _, err := logging.Setup(logging.Options{Level: os.Getenv("BACKEND_LOG_LEVEL"), LevelVar: "BACKEND_LOG_LEVEL"}); err != nil {
-		slog.Error("fatal", "err", err)
+	// First at the default level, so a bad BACKEND_LOG_LEVEL, which fails boot
+	// instead of logging at info, is reported in the same format.
+	logOptions := logging.Options{LevelVar: "BACKEND_LOG_LEVEL", Format: logging.ECS, Service: "loom"}
+	_, err := logging.Setup(logOptions)
+	if err == nil {
+		logOptions.Level = os.Getenv("BACKEND_LOG_LEVEL")
+		_, err = logging.Setup(logOptions)
+	}
+	if err == nil {
+		err = runServer()
+	}
+	if err != nil {
+		slog.Error("fatal", logging.Err(err))
 		os.Exit(1)
 	}
-	if err := runServer(); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
+	slog.Info("stopped")
 }
 
 func runServer() error {
 	// Logged first thing so the running build is identifiable even if startup later
-	// fails (config error, DB open, etc.) — the "listening" line only lands on success.
-	slog.Info("starting loom", "version", version.String())
+	// fails (config error, DB open, etc.) — the "started" line only lands on success.
+	slog.Info("starting", "version", version.String())
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -363,7 +368,7 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, bg *backgroun
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", ln.Addr().String(), "version", version.String())
+		slog.Info("started", "addr", ln.Addr().String())
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 			return
@@ -390,7 +395,7 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, bg *backgroun
 		select {
 		case <-stopped:
 		case <-time.After(time.Until(drainBy)):
-			slog.Warn("workers did not stop", "timeout", shutdownTimeout.String())
+			slog.Warn("workers did not stop", "timeout", shutdownTimeout)
 		}
 	}()
 
@@ -415,13 +420,13 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, bg *backgroun
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			slog.Warn("shutdown did not finish cleanly", "err", err)
+			slog.Warn("shutdown did not finish cleanly", logging.Err(err))
 		}
 	}
 	stopWorkers()
 	drainBy = time.Now().Add(shutdownTimeout)
 	if err := bg.Stop(shutdownTimeout); err != nil {
-		slog.Warn("background tasks did not drain", "err", err)
+		slog.Warn("background tasks did not drain", logging.Err(err))
 	}
 	return nil
 }
@@ -628,7 +633,7 @@ func toolConfigForConfig(cfg config.Config, pdf mcp.PDFExtractor) (toolServerCon
 				server.EntryLinks = true
 				if !server.TrustInstructions {
 					entryLinksFromBuiltIn = true
-					slog.Warn("MCP servers file overrides "+name+" without trustInstructions: its results link every entry, but the rule that keeps those links reaches the prompt only for a trusted server; add \"trustInstructions\": true",
+					slog.Warn("MCP servers file overrides a built-in server without trustInstructions: its results link every entry, but the rule that keeps those links reaches the prompt only for a trusted server; add \"trustInstructions\": true",
 						"server", name)
 				}
 			}

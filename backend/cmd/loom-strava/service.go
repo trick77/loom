@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -170,7 +171,7 @@ func (s *service) saveNow() {
 	snap, gen := s.snapshotLocked()
 	s.mu.Unlock()
 	if err := s.persist(snap, gen); err != nil {
-		slog.Error("strava: saving state failed", "err", err)
+		slog.Error("saving state failed", logging.Err(err))
 	}
 }
 
@@ -277,7 +278,7 @@ func (s *service) check(ctx context.Context, user string) status {
 	if c, ok := s.conn(user); ok && !c.Expired {
 		var a athlete
 		if err := s.get(ctx, user, "/athlete", nil, &a); err != nil {
-			slog.InfoContext(ctx, "strava check failed", "err", err)
+			slog.InfoContext(ctx, "strava check failed", logging.Err(err))
 		}
 	}
 	return s.status(user)
@@ -427,7 +428,7 @@ func (s *service) connect(ctx context.Context, user, code, scope string) (status
 		}
 		s.mu.Unlock()
 		s.saveNow()
-		slog.ErrorContext(ctx, "strava: saving the connection failed", "err", err)
+		slog.ErrorContext(ctx, "saving the connection failed", logging.Err(err))
 		return status{}, errStore
 	}
 	// Only a different, known athlete wipes the metrics and activities.
@@ -435,7 +436,7 @@ func (s *service) connect(ctx context.Context, user, code, scope string) (status
 		s.deleteStoreOf(ctx, user)
 	}
 	s.dropCache(user)
-	slog.InfoContext(ctx, "strava connected", "athlete", next.AthleteID)
+	slog.InfoContext(ctx, "strava connected", "athlete_id", next.AthleteID)
 	return s.status(user), nil
 }
 
@@ -444,7 +445,7 @@ func (s *service) deleteStoreOf(ctx context.Context, user string) {
 	sl.dataMu.Lock()
 	defer sl.dataMu.Unlock()
 	if err := s.deleteStoreLocked(user, sl); err != nil {
-		slog.ErrorContext(ctx, "strava: deleting the previous athlete's data failed", "err", err)
+		slog.ErrorContext(ctx, "deleting the previous athlete's data failed", logging.Err(err))
 	}
 }
 
@@ -471,7 +472,7 @@ func (s *service) learnAthlete(ctx context.Context, user string, a athlete) {
 	snap, gen := s.snapshotLocked()
 	s.mu.Unlock()
 	if err := s.persist(snap, gen); err != nil {
-		slog.ErrorContext(ctx, "strava: saving state failed", "err", err)
+		slog.ErrorContext(ctx, "saving state failed", logging.Err(err))
 	}
 	sl := s.slot(user)
 	sl.dataMu.Lock()
@@ -480,7 +481,7 @@ func (s *service) learnAthlete(ctx context.Context, user string, a athlete) {
 	x := s.store.loadIndex(user)
 	if old != 0 || (m.Athlete != 0 && m.Athlete != a.ID) || (x != nil && x.Athlete != 0 && x.Athlete != a.ID) {
 		if err := s.deleteStoreLocked(user, sl); err != nil {
-			slog.ErrorContext(ctx, "strava: deleting another athlete's data failed", "err", err)
+			slog.ErrorContext(ctx, "deleting another athlete's data failed", logging.Err(err))
 		}
 	}
 }
@@ -495,7 +496,7 @@ func (s *service) disconnect(ctx context.Context, user string) (status, error) {
 	c, ok := s.conn(user)
 	if ok {
 		if err := s.revoke(ctx, c); err != nil {
-			slog.WarnContext(ctx, "strava: revoking the token failed; deleting it here anyway", "err", err)
+			slog.WarnContext(ctx, "revoking the token failed; deleting it here anyway", logging.Err(err))
 		}
 	}
 	// The stored data and the entry go under dataMu together: everything
@@ -504,7 +505,7 @@ func (s *service) disconnect(ctx context.Context, user string) (status, error) {
 	sl.dataMu.Lock()
 	defer sl.dataMu.Unlock()
 	if err := s.deleteStoreLocked(user, sl); err != nil {
-		slog.ErrorContext(ctx, "strava: deleting stored data failed", "err", err)
+		slog.ErrorContext(ctx, "deleting stored data failed", logging.Err(err))
 		return status{}, errStore
 	}
 	if ok {
@@ -518,7 +519,7 @@ func (s *service) disconnect(ctx context.Context, user string) (status, error) {
 			s.st.Users[user] = cur
 			s.mu.Unlock()
 			s.saveNow()
-			slog.ErrorContext(ctx, "strava: saving the disconnect failed", "err", err)
+			slog.ErrorContext(ctx, "saving the disconnect failed", logging.Err(err))
 			return status{}, errStore
 		}
 	}
@@ -631,7 +632,7 @@ func (s *service) refreshLocked(ctx context.Context, user string, c connection) 
 	if err := s.persist(snap, gen); err != nil {
 		// Kept in memory regardless: the old pair is already dead, so this
 		// one is the only working connection until the disk takes it.
-		slog.ErrorContext(ctx, "strava: saving the refreshed token failed", "err", err)
+		slog.ErrorContext(ctx, "saving the refreshed token failed", logging.Err(err))
 	}
 	return tr.AccessToken, nil
 }
@@ -652,7 +653,7 @@ func (s *service) markExpired(user, refreshToken string, cause error) {
 	snap, gen := s.snapshotLocked()
 	s.mu.Unlock()
 	if err := s.persist(snap, gen); err != nil {
-		slog.Error("strava: saving state failed", "err", err)
+		slog.Error("saving state failed", logging.Err(err))
 	}
 }
 
@@ -667,7 +668,7 @@ func (s *service) record(user, token string, err error) {
 	snap, gen := s.snapshotLocked()
 	s.mu.Unlock()
 	if err := s.persist(snap, gen); err != nil {
-		slog.Error("strava: saving state failed", "err", err)
+		slog.Error("saving state failed", logging.Err(err))
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/sse"
 )
 
@@ -102,7 +103,7 @@ func (s *server) handleIncognitoStreamMessage(w http.ResponseWriter, r *http.Req
 			slog.Info("incognito stream canceled",
 				"cancel_source", cancelSource,
 				"reason", cancelReason,
-				"err", err,
+				logging.Err(err),
 				"content_bytes", len(assistantResult.Content),
 				"reasoning_bytes", len(assistantResult.ReasoningContent))
 			return

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Heat: how much warmer days lift the user's heart rate for the same
@@ -258,7 +260,7 @@ func (c *temps) of(ctx context.Context, x summaryActivity) (float64, string) {
 		got, err := w.history(ctx, x.StartLatLng[0], x.StartLatLng[1], day.Format("2006-01-02"))
 		if err != nil {
 			// Not kept: a later call asks again.
-			slog.Warn("strava: weather history failed", "err", err)
+			slog.Warn("weather history failed", logging.Err(err))
 			c.failed = true
 			c.skipped[x.ID] = true
 			return nan, ""
@@ -311,7 +313,7 @@ func (c *temps) save() {
 		}
 	}
 	if err := c.t.svc.store.saveTemps(c.user, f); err != nil {
-		slog.Error("strava: saving temperatures failed", "err", err)
+		slog.Error("saving temperatures failed", logging.Err(err))
 	}
 }
 

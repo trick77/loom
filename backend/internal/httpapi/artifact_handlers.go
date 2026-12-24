@@ -18,6 +18,7 @@ import (
 	"github.com/trick77/loom/internal/imagescale"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const multipartUploadOverheadBytes = 1 << 20
@@ -303,7 +304,7 @@ func (s *server) resolveOrCreateThumbnail(ctx context.Context, userID string, fo
 func (s *server) recordThumbnail(ctx context.Context, userID string, found artifact.Artifact, thumbRel string) {
 	if found.ThumbnailRelPath != thumbRel {
 		if err := s.artifacts.SetThumbnailRelPath(ctx, userID, found.ID, thumbRel); err != nil {
-			slog.Warn("persist artifact thumbnail path failed", "artifact_id", found.ID, "err", err)
+			slog.Warn("persist artifact thumbnail path failed", "artifact_id", found.ID, logging.Err(err))
 		}
 	}
 	artifact.RemoveLegacyThumbnail(s.usersDir, userID, found.VolumeRelPath)

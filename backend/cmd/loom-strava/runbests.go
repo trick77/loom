@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -243,7 +244,7 @@ func (t *tools) addBests(user string, athleteID int64, add map[string]runEfforts
 	}
 	if err := t.svc.store.saveBests(user, f); err != nil {
 		// Only a cost: the details are decoded again next time.
-		slog.Error("strava: saving best efforts failed", "err", err)
+		slog.Error("saving best efforts failed", logging.Err(err))
 	}
 }
 

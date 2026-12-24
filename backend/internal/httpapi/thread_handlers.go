@@ -11,6 +11,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/usage"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // threadDeleteStopTimeout bounds how long a delete waits for a canceled turn on
@@ -378,7 +379,7 @@ func (s *server) handleBulkDeleteThreads(w http.ResponseWriter, r *http.Request)
 		// Skips are logged so a silently-dropped thread is still traceable.
 		found, err := s.deleteThreadWithData(r.Context(), user.ID, threadID)
 		if err != nil {
-			slog.Warn("bulk delete: skip thread, delete failed", "thread_id", threadID, "err", err)
+			slog.Warn("thread delete failed, skipped", "area", "bulk delete", "thread_id", threadID, logging.Err(err))
 			continue
 		}
 		if !found {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/loomuser"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/mcpserver"
 )
 
@@ -520,7 +521,7 @@ func (t *tools) recentStreams(ctx context.Context, user string, a athlete, d det
 	}
 	s, err := t.svc.streams(ctx, user, d.ID, false)
 	if err != nil {
-		slog.Warn("strava: streams for get_activity unavailable", "activity", d.ID, "err", err)
+		slog.Warn("streams for get_activity unavailable", "activity_id", d.ID, logging.Err(err))
 		return series{}, mcpserver.File{}, "the streams read failed"
 	}
 	if s.n == 0 {

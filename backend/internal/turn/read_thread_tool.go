@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // readThreadToolName is the built-in tool the model calls to load the full
@@ -53,7 +54,7 @@ func (s *Engine) readThreadDigest(ctx context.Context, userID, threadID string, 
 	}
 	thread, ok, err := s.thread.GetThread(ctx, userID, threadID)
 	if err != nil {
-		slog.Warn("read_thread: get thread failed", "thread_id", threadID, "err", err)
+		slog.Warn("get thread failed", "area", "read_thread", "thread_id", threadID, logging.Err(err))
 		return "tool failed: could not load that thread: " + err.Error()
 	}
 	if !ok {

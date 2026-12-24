@@ -13,6 +13,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/turn"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // turnChain drives one registered stream on a thread: the turn a send
@@ -96,7 +97,7 @@ func (s *server) startHandOffChain(parent context.Context, user auth.User, threa
 func (c *turnChain) run(first *turnInput) {
 	defer func() {
 		if p := recover(); p != nil {
-			slog.Error("panic recovered mid-stream", "err", p, "thread_id", c.threadID, "stack", string(debug.Stack()))
+			slog.Error("panic recovered mid-stream", "panic", p, "thread_id", c.threadID, "stack", string(debug.Stack()))
 			c.s.activeStreams.finishIfIdle(c.stream, true, nil)
 			c.endWith("error", map[string]string{"error": "internal server error"})
 		}
@@ -115,7 +116,7 @@ func (c *turnChain) run(first *turnInput) {
 		}
 		next, err := c.nextFromQueue()
 		if err != nil {
-			slog.Warn("start follow-up turn failed", "thread_id", c.threadID, "err", err)
+			slog.Warn("start follow-up turn failed", "thread_id", c.threadID, logging.Err(err))
 			c.returnQueue()
 			c.endWith("done", struct{}{})
 			return
@@ -155,7 +156,7 @@ func (c *turnChain) returnQueue() {
 		queued, err = c.s.thread.DrainQueued(context.WithoutCancel(c.liveCtx), c.user.ID, c.threadID)
 	})
 	if err != nil {
-		slog.Warn("return queued messages failed", "thread_id", c.threadID, "err", err)
+		slog.Warn("return queued messages failed", "thread_id", c.threadID, logging.Err(err))
 		c.noHandOff = true
 		return
 	}
@@ -167,7 +168,7 @@ func (c *turnChain) returnQueue() {
 func (c *turnChain) hasQueued() bool {
 	has, err := c.s.thread.HasQueued(context.WithoutCancel(c.liveCtx), c.user.ID, c.threadID)
 	if err != nil {
-		slog.Warn("check queued messages failed", "thread_id", c.threadID, "err", err)
+		slog.Warn("check queued messages failed", "thread_id", c.threadID, logging.Err(err))
 	}
 	return has
 }
@@ -255,7 +256,7 @@ func (c *turnChain) needsTitle(ctx context.Context, thread chat.Thread, userMess
 	sch, err := c.s.schedules.GetSchedule(ctx, c.user.ID, *thread.ScheduleID)
 	if err != nil {
 		if !errors.Is(err, schedule.ErrNotFound) {
-			slog.Warn("schedule lookup for thread title failed", "thread_id", thread.ID, "err", err)
+			slog.Warn("schedule lookup for thread title failed", "thread_id", thread.ID, logging.Err(err))
 		}
 		return false
 	}
@@ -348,7 +349,7 @@ func (c *turnChain) runTurn(in turnInput) {
 		// stop.
 		titleCtx := context.WithoutCancel(streamCtx)
 		if err := run.GenerateAndSendThreadTitle(titleCtx, assistantMessage); err != nil {
-			slog.Warn("thread title generation failed", "thread_id", threadID, "error", err)
+			slog.Warn("thread title generation failed", "thread_id", threadID, logging.Err(err))
 		}
 	}
 
@@ -378,7 +379,7 @@ func (c *turnChain) runTurn(in turnInput) {
 				"thread_id", threadID,
 				"cancel_source", cancelSource,
 				"reason", cancelReason,
-				"err", err,
+				logging.Err(err),
 				"content_bytes", len(assistantResult.Content),
 				"reasoning_bytes", len(assistantResult.ReasoningContent),
 				"tool_calls", len(assistantResult.ToolCalls))
@@ -422,7 +423,7 @@ func (c *turnChain) runTurn(in turnInput) {
 
 	assistantMessage, err := run.PersistAssistantTurn(detached, &assistantResult)
 	if err != nil {
-		slog.Warn("persist assistant message failed", "thread_id", threadID, "err", err)
+		slog.Warn("persist assistant message failed", "thread_id", threadID, logging.Err(err))
 		failTurn(assistantContent, "persist assistant message failed")
 		return
 	}

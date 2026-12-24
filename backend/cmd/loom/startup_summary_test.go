@@ -34,7 +34,7 @@ func TestLogStartupCapabilitiesWarnsWithoutChatKeyOutsideDev(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	logStartupCapabilities(config.Config{AuthMode: config.AuthModeOIDC, ChatMissing: "LLMWIRE_EXAMPLE_API_KEY"}, mcp.Config{}, startupRuntime{})
-	if !strings.Contains(buf.String(), "level=WARN msg=\"chat disabled: LLMWIRE_EXAMPLE_API_KEY is unset") {
+	if got := buf.String(); !strings.Contains(got, "level=WARN msg=\"chat disabled") || !strings.Contains(got, "variable=LLMWIRE_EXAMPLE_API_KEY") {
 		t.Fatalf("no warning without a chat key:\n%s", buf.String())
 	}
 	buf.Reset()

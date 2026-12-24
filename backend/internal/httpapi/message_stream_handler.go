@@ -13,6 +13,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/sse"
 )
 
@@ -189,7 +190,7 @@ func (s *server) handleStopStreamMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
-		slog.Warn("drain queued messages failed", "thread_id", threadID, "err", err)
+		slog.Warn("drain queued messages failed", "thread_id", threadID, logging.Err(err))
 	}
 	if len(queued) == 0 {
 		w.WriteHeader(http.StatusNoContent)
@@ -316,7 +317,7 @@ func sseOpenFailed(w http.ResponseWriter, r *http.Request, err error) {
 // only write a 500 into the open stream.
 func recoverToStream(stream turn.Emitter, r *http.Request) {
 	if p := recover(); p != nil {
-		slog.Error("panic recovered mid-stream", "err", p, "path", r.URL.Path, "stack", string(debug.Stack()))
+		slog.Error("panic recovered mid-stream", "panic", p, "path", r.URL.Path, "stack", string(debug.Stack()))
 		_ = stream.SendJSON("error", map[string]string{"error": "internal server error"})
 	}
 }

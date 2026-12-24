@@ -15,6 +15,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // User memory tuning (one row per fact, see chat.UserFact).
@@ -53,12 +54,12 @@ const (
 func (s *server) userContextForUser(ctx context.Context, userID string) string {
 	var blocks []string
 	if directives, err := s.thread.ListUserDirectives(ctx, userID); err != nil {
-		slog.Warn("load user directives failed", "err", err)
+		slog.Warn("load user directives failed", logging.Err(err))
 	} else if block := renderUserDirectives(directives); block != "" {
 		blocks = append(blocks, block)
 	}
 	if facts, err := s.thread.ListActiveUserFacts(ctx, userID); err != nil {
-		slog.Warn("load user facts failed", "err", err)
+		slog.Warn("load user facts failed", logging.Err(err))
 	} else if block := renderUserFacts(facts, time.Now()); block != "" {
 		blocks = append(blocks, block)
 	}
@@ -79,7 +80,7 @@ func (s *server) locatedBlock(ctx context.Context, userID string) string {
 	}
 	l, err := s.locations.Located(ctx, userID)
 	if err != nil {
-		slog.Warn("load located place failed", "err", err)
+		slog.Warn("load located place failed", logging.Err(err))
 		return ""
 	}
 	if l == nil {
@@ -253,7 +254,7 @@ func (s *server) applyUserFactsShrinking(ctx context.Context, user auth.User, me
 			n /= 2
 			continue
 		}
-		slog.Warn("user facts: skipping a message the model cannot fold in", "user_id", user.ID, "message_id", messages[0].ID, "err", err)
+		slog.Warn("skipping a message the model cannot fold in", "area", "user facts", "user_id", user.ID, "message_id", messages[0].ID, logging.Err(err))
 		return s.applyUserFactsBatch(ctx, user, messages[:1], true)
 	}
 }
@@ -287,7 +288,7 @@ func (s *server) applyUserFactsBatch(ctx context.Context, user auth.User, messag
 		}
 		var excluded string
 		if directives, err := s.thread.ListUserDirectives(ctx, user.ID); err != nil {
-			slog.Warn("load directives for user facts failed", "err", err)
+			slog.Warn("load directives for user facts failed", logging.Err(err))
 		} else {
 			excluded = directiveContentLines(directives)
 		}
@@ -350,7 +351,7 @@ func (s *server) consolidateUserFactsIfDue(ctx context.Context, user auth.User, 
 		if isFactRefreshSkippable(err) {
 			// A merge reply that does not fit or parse would fail the same way
 			// every sweep: skip this week's pass instead of retrying hourly.
-			slog.Warn("user facts: merge pass skipped until next week", "user_id", user.ID, "facts", len(facts), "err", err)
+			slog.Warn("merge pass skipped until next week", "area", "user facts", "user_id", user.ID, "facts", len(facts), logging.Err(err))
 			return s.thread.MarkUserFactsConsolidated(ctx, user.ID)
 		}
 		if err != nil {

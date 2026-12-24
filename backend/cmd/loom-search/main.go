@@ -36,6 +36,6 @@ func serve() error {
 	if cfg.tavilyKey == "" {
 		slog.Warn("SEARCH_TAVILY_API_KEY is unset: serving no tool, web search stays off")
 	}
-	slog.Info("search listening", "addr", cfg.addr, "web_search", cfg.tavilyKey != "")
+	slog.Info("started", "addr", cfg.addr, "web_search", cfg.tavilyKey != "")
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }

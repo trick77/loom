@@ -24,7 +24,7 @@ func TestStreamFailureMessageLogsAGenericFailure(t *testing.T) {
 	}
 
 	got := log.String()
-	for _, want := range []string{"level=ERROR", `msg="message stream failed"`, "thread_id=t1",
+	for _, want := range []string{"level=ERROR", `msg="stream failed"`, "stream=message", "thread_id=t1",
 		`err="retrieve: disk I/O error"`, "content_bytes=3"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log = %q, want %q", got, want)

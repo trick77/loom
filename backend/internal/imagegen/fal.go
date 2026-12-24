@@ -130,7 +130,7 @@ func (c *FalClient) Generate(ctx context.Context, input GenerateRequest) (Genera
 		return fail(err)
 	}
 	done := append(shape,
-		slog.String("request_id", submitted.RequestID),
+		slog.String("fal_request_id", submitted.RequestID),
 		slog.Int("image_bytes", len(body)),
 	)
 	inference.LogCompleted(ctx, model, time.Since(start), done...)

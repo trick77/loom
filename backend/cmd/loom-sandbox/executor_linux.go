@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"golang.org/x/sys/unix"
 )
 
@@ -133,7 +134,7 @@ func (e *linuxExecutor) run(ctx context.Context, j job) (runResponse, error) {
 		// Reap the killed child; its "signal: killed" adds nothing to the
 		// cancel.
 		if err := <-done; err != nil {
-			slog.Debug("sandbox job reaped after cancel", "err", err)
+			slog.Debug("sandbox job reaped after cancel", logging.Err(err))
 		}
 		return runResponse{}, ctx.Err()
 	}

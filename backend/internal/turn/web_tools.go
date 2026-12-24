@@ -8,6 +8,7 @@ import (
 
 	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/loom/internal/usage"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // The web tools loom knows by name. Their names live here, in the policy
@@ -153,12 +154,12 @@ func fetchBrowserFallback(ctx context.Context, t *Run, arguments map[string]any,
 		return "", false
 	}
 	if _, err := t.e.mcp.CallTool(ctx, obscuraNavigateToolName, map[string]any{"url": url}); err != nil {
-		slog.Warn("obscura fallback navigate failed", "url", url, "round", round, "err", err)
+		slog.Warn("obscura fallback navigate failed", "url", url, "round", round, logging.Err(err))
 		return "", false
 	}
 	snapshot, err := t.e.mcp.CallTool(ctx, obscuraSnapshotToolName, map[string]any{})
 	if err != nil {
-		slog.Warn("obscura fallback snapshot failed", "url", url, "round", round, "err", err)
+		slog.Warn("obscura fallback snapshot failed", "url", url, "round", round, logging.Err(err))
 		return "", false
 	}
 	slog.Info("fetch failed, obscura fallback succeeded", "url", url, "round", round, "result_bytes", len(snapshot))

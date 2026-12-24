@@ -15,6 +15,7 @@ import (
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/schedule"
 	"github.com/trick77/loom/internal/turn"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -114,7 +115,7 @@ func (w *ScheduleWorker) Run(ctx context.Context) {
 	}
 	interrupted, err := s.schedules.ResetInterrupted(ctx)
 	if err != nil {
-		slog.Warn("reset interrupted schedule runs failed", "err", err)
+		slog.WarnContext(ctx, "reset interrupted schedule runs failed", logging.Err(err))
 	}
 	for _, run := range interrupted {
 		s.closeInterruptedRun(ctx, run)
@@ -131,7 +132,7 @@ func (w *ScheduleWorker) Run(ctx context.Context) {
 		if now := s.clock(); now.Sub(pruned) >= schedulePruneEvery {
 			pruned = now
 			if err := s.schedules.Prune(ctx, now); err != nil {
-				slog.Warn("prune schedule data failed", "err", err)
+				slog.WarnContext(ctx, "prune schedule data failed", logging.Err(err))
 			}
 			s.pruneRunThreads(ctx, now)
 		}
@@ -150,7 +151,7 @@ func (w *ScheduleWorker) startDue(ctx context.Context) {
 	now := s.clock()
 	due, err := s.schedules.DueSchedules(ctx, now, 20)
 	if err != nil {
-		slog.Warn("list due schedules failed", "err", err)
+		slog.WarnContext(ctx, "list due schedules failed", logging.Err(err))
 		return
 	}
 	for _, sch := range due {
@@ -161,7 +162,7 @@ func (w *ScheduleWorker) startDue(ctx context.Context) {
 		if err != nil || !claimed {
 			s.runs.done(sch.UserID)
 			if err != nil {
-				slog.Warn("claim schedule failed", "schedule_id", sch.ID, "err", err)
+				slog.WarnContext(ctx, "claim schedule failed", "schedule_id", sch.ID, logging.Err(err))
 			}
 			continue
 		}
@@ -188,7 +189,7 @@ func (s *server) startScheduleRun(ctx context.Context, sch schedule.Schedule, tr
 		}
 		now := s.clock()
 		if err := s.schedules.Release(detached, sch.UserID, sch.ID, now, schedule.NextRun(current, now)); err != nil {
-			slog.Warn("release schedule failed", "schedule_id", sch.ID, "err", err)
+			slog.WarnContext(ctx, "release schedule failed", "schedule_id", sch.ID, logging.Err(err))
 		}
 		s.runs.done(sch.UserID)
 	}
@@ -236,13 +237,15 @@ func (s *server) runSchedule(ctx context.Context, sch schedule.Schedule, trigger
 	// previous one, not this run in progress.
 	memory, err := s.schedules.LoadMemory(detached, sch.UserID, sch.ID)
 	if err != nil {
-		slog.Warn("load schedule memory failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "load schedule memory failed", "schedule_id", sch.ID, logging.Err(err))
 	}
 	runID, err := s.schedules.StartRun(detached, sch.UserID, sch.ID, start)
 	if err != nil {
-		slog.Warn("start schedule run failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "start schedule run failed", "schedule_id", sch.ID, logging.Err(err))
 		return
 	}
+	ctx = logging.With(ctx, "run_id", runID)
+	detached = context.WithoutCancel(ctx)
 	run := schedule.Run{ID: runID, Status: schedule.StatusFailed}
 	// noteThread is set while the thread holds this run's prompt without a
 	// reply; whatever ends the run then leaves a line saying why.
@@ -260,12 +263,12 @@ func (s *server) runSchedule(ctx context.Context, sch schedule.Schedule, trigger
 	finish := func() {
 		run.DurationMS = s.clock().Sub(start).Milliseconds()
 		if err := s.schedules.FinishRun(detached, sch.UserID, run, s.clock()); err != nil {
-			slog.Warn("finish schedule run failed", "schedule_id", sch.ID, "err", err)
+			slog.WarnContext(ctx, "finish schedule run failed", "schedule_id", sch.ID, logging.Err(err))
 		}
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			slog.Error("panic recovered in scheduled run", "err", p, "schedule_id", sch.ID, "stack", string(debug.Stack()))
+			slog.ErrorContext(ctx, "panic recovered in scheduled run", "panic", p, "schedule_id", sch.ID, "stack", string(debug.Stack()))
 			run.Status, run.Error = schedule.StatusFailed, "internal error"
 			if noteThread != "" {
 				s.persistRunNote(detached, sch.UserID, noteThread, "This scheduled run failed: internal error")
@@ -305,17 +308,17 @@ func (s *server) runSchedule(ctx context.Context, sch schedule.Schedule, trigger
 		Title: sch.Name, ScheduleID: &sch.ID,
 	})
 	if err != nil {
-		slog.Warn("create run thread failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "create run thread failed", "schedule_id", sch.ID, logging.Err(err))
 		run.Error = "could not open a thread for the run"
 		return
 	}
 	// A thread the run cannot record or give its prompt would sit in the
 	// recents empty, unreachable from the run: it goes again.
 	dropThread := func(message string, err error) {
-		slog.Warn("set up run thread failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "set up run thread failed", "schedule_id", sch.ID, logging.Err(err))
 		run.Error = message
 		if _, err := s.thread.DeleteThread(detached, user.ID, thread.ID); err != nil {
-			slog.Warn("delete run thread failed", "thread_id", thread.ID, "err", err)
+			slog.WarnContext(ctx, "delete run thread failed", "thread_id", thread.ID, logging.Err(err))
 		}
 	}
 	if err := s.schedules.AttachRunThread(detached, user.ID, runID, thread.ID); err != nil {
@@ -421,7 +424,7 @@ func (s *server) runSchedule(ctx context.Context, sch schedule.Schedule, trigger
 	}
 	assistant, err := turnRun.PersistAssistantTurn(detached, &result)
 	if err != nil {
-		slog.Warn("persist scheduled answer failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "persist scheduled answer failed", "schedule_id", sch.ID, logging.Err(err))
 		failWith("could not store the answer", "This scheduled run failed: its answer could not be stored.")
 		return
 	}
@@ -467,7 +470,7 @@ func (s *server) runSchedule(ctx context.Context, sch schedule.Schedule, trigger
 		// spending too, so it matches the thread's cost.
 		cost, _ := usageTotal.Cost()
 		if err := s.schedules.SetRunUsage(detached, user.ID, runID, int64(usageTotal.Total().TotalTokens), cost); err != nil {
-			slog.Warn("record run usage failed", "schedule_id", sch.ID, "err", err)
+			slog.WarnContext(ctx, "record run usage failed", "schedule_id", sch.ID, logging.Err(err))
 		}
 		return s.announceRun(detached, user, sch, thread, trigger, schedule.Notification{
 			Kind:       schedule.KindScheduleRun,
@@ -491,7 +494,7 @@ const unreadRunLimit = 5
 func (s *server) announceRun(ctx context.Context, user auth.User, sch schedule.Schedule, thread chat.Thread, trigger runTrigger, news schedule.Notification) bool {
 	unread, err := s.schedules.CreateRunNews(ctx, user.ID, news, trigger == timedRun)
 	if err != nil {
-		slog.Warn("create run news failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "create run news failed", "schedule_id", sch.ID, logging.Err(err))
 		return false
 	}
 	s.pushNotification(ctx, user.ID, news)
@@ -510,7 +513,7 @@ func (s *server) disableAfterUnread(ctx context.Context, user auth.User, sch sch
 		return
 	}
 	if err := s.schedules.Disable(ctx, user.ID, sch.ID, schedule.DisabledUnread, s.clock()); err != nil {
-		slog.Warn("disable schedule failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "disable schedule failed", "schedule_id", sch.ID, logging.Err(err))
 		return
 	}
 	s.persistRunNote(ctx, user.ID, thread.ID, fmt.Sprintf("The news of %d runs in a row went unread, so the schedule was disabled.", unreadRunLimit))
@@ -528,7 +531,7 @@ func (s *server) disableAfterUnread(ctx context.Context, user auth.User, sch sch
 func (s *server) runSummary(ctx context.Context, user auth.User, sch schedule.Schedule, answer string) string {
 	summary, err := s.scheduleLLM.SummarizeRun(ctx, sch.Prompt, answer, user.ResponseLanguageName())
 	if summary = schedule.PlainLine(summary, llm.RunSummaryMaxChars); err != nil || summary == "" {
-		slog.Warn("summarize scheduled run failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "summarize scheduled run failed", "schedule_id", sch.ID, logging.Err(err))
 		return schedule.Teaser(answer)
 	}
 	return summary
@@ -542,7 +545,7 @@ func (s *server) runSummary(ctx context.Context, user auth.User, sch schedule.Sc
 func (s *server) recordFindings(ctx context.Context, userID string, sch schedule.Schedule, result turn.LoopResult, seen []schedule.ToolOutcome) (found []schedule.Finding, extracted bool) {
 	items, err := s.scheduleLLM.ExtractFindings(ctx, sch.Prompt, result.Content)
 	if err != nil {
-		slog.Warn("extract findings failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "extract findings failed", "schedule_id", sch.ID, logging.Err(err))
 	}
 	urls := result.SourceURLs()
 	found = make([]schedule.Finding, 0, len(items))
@@ -550,7 +553,7 @@ func (s *server) recordFindings(ctx context.Context, userID string, sch schedule
 		found = append(found, schedule.Finding{Label: item.Label, SourceURL: urls[item.Source]})
 	}
 	if err := s.schedules.RecordRun(context.WithoutCancel(ctx), userID, sch.ID, seen, found, s.clock()); err != nil {
-		slog.Warn("record schedule memory failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "record schedule memory failed", "schedule_id", sch.ID, logging.Err(err))
 	}
 	return found, err == nil
 }
@@ -561,7 +564,7 @@ func (s *server) recordFindings(ctx context.Context, userID string, sch schedule
 func (s *server) previousRunTimedOut(ctx context.Context, sch schedule.Schedule, runID string) bool {
 	runs, err := s.schedules.ListRuns(ctx, sch.UserID, sch.ID, 2)
 	if err != nil {
-		slog.Warn("list schedule runs failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "list schedule runs failed", "schedule_id", sch.ID, logging.Err(err))
 		return false
 	}
 	for _, r := range runs {
@@ -577,7 +580,7 @@ func (s *server) previousRunTimedOut(ctx context.Context, sch schedule.Schedule,
 func (s *server) disableAfterTimeout(ctx context.Context, user auth.User, sch schedule.Schedule, thread chat.Thread) {
 	minutes := int(schedule.RunTimeout / time.Minute)
 	if err := s.schedules.Disable(ctx, user.ID, sch.ID, schedule.DisabledTimeout, s.clock()); err != nil {
-		slog.Warn("disable schedule failed", "schedule_id", sch.ID, "err", err)
+		slog.WarnContext(ctx, "disable schedule failed", "schedule_id", sch.ID, logging.Err(err))
 	}
 	s.persistRunNote(ctx, user.ID, thread.ID, fmt.Sprintf("Two scheduled runs in a row took longer than %d minutes, so the schedule was disabled.", minutes))
 	s.notify(ctx, user.ID, schedule.Notification{
@@ -596,14 +599,14 @@ func (s *server) disableAfterTimeout(ctx context.Context, user auth.User, sch sc
 func (s *server) dropEmptyRunThread(ctx context.Context, userID, threadID string) (dropped, takenUp bool) {
 	untouched, err := s.thread.IsUntouchedRunThread(ctx, userID, threadID)
 	if err != nil {
-		slog.Warn("check run thread failed", "thread_id", threadID, "err", err)
+		slog.WarnContext(ctx, "check run thread failed", "thread_id", threadID, logging.Err(err))
 		return false, false
 	}
 	if !untouched {
 		return false, true
 	}
 	if _, err := s.deleteThreadWithData(ctx, userID, threadID); err != nil {
-		slog.Warn("drop empty run thread failed", "thread_id", threadID, "err", err)
+		slog.WarnContext(ctx, "drop empty run thread failed", "thread_id", threadID, logging.Err(err))
 		return false, false
 	}
 	return true, false
@@ -616,18 +619,18 @@ func (s *server) dropEmptyRunThread(ctx context.Context, userID, threadID string
 func (s *server) replaceRunThreads(ctx context.Context, userID, scheduleID, keepThreadID string, withNews bool) {
 	ids, err := s.thread.ReplaceableScheduleThreads(ctx, userID, scheduleID, keepThreadID, withNews)
 	if err != nil {
-		slog.Warn("list replaceable run threads failed", "schedule_id", scheduleID, "err", err)
+		slog.WarnContext(ctx, "list replaceable run threads failed", "schedule_id", scheduleID, logging.Err(err))
 		return
 	}
 	for _, id := range ids {
 		if withNews {
 			if err := s.schedules.DeleteThreadNews(ctx, userID, id); err != nil {
-				slog.Warn("drop replaced run news failed", "thread_id", id, "err", err)
+				slog.WarnContext(ctx, "drop replaced run news failed", "thread_id", id, logging.Err(err))
 				continue
 			}
 		}
 		if _, err := s.deleteThreadWithData(ctx, userID, id); err != nil {
-			slog.Warn("replace run thread failed", "thread_id", id, "err", err)
+			slog.WarnContext(ctx, "replace run thread failed", "thread_id", id, logging.Err(err))
 		}
 	}
 }
@@ -637,12 +640,12 @@ func (s *server) replaceRunThreads(ctx context.Context, userID, scheduleID, keep
 func (s *server) pruneRunThreads(ctx context.Context, now time.Time) {
 	refs, err := s.thread.StaleScheduleThreads(ctx, now.Add(-runThreadRetention), runThreadPruneBatch)
 	if err != nil {
-		slog.Warn("list stale run threads failed", "err", err)
+		slog.WarnContext(ctx, "list stale run threads failed", logging.Err(err))
 		return
 	}
 	for _, ref := range refs {
 		if _, err := s.deleteThreadWithData(ctx, ref.UserID, ref.ThreadID); err != nil {
-			slog.Warn("prune run thread failed", "thread_id", ref.ThreadID, "err", err)
+			slog.WarnContext(ctx, "prune run thread failed", "thread_id", ref.ThreadID, logging.Err(err))
 		}
 	}
 }
@@ -661,13 +664,13 @@ func (s *server) closeInterruptedRun(ctx context.Context, run schedule.Interrupt
 // thread never holds a prompt without a reply.
 func (s *server) persistRunNote(ctx context.Context, userID, threadID, note string) {
 	if _, err := s.thread.AddMessageWithCitations(ctx, userID, threadID, chat.RoleAssistant, note, chat.MessageTokenUsage{}, nil, nil, nil, nil, false); err != nil {
-		slog.Warn("persist scheduled run note failed", "thread_id", threadID, "err", err)
+		slog.WarnContext(ctx, "persist scheduled run note failed", "thread_id", threadID, logging.Err(err))
 	}
 }
 
 func (s *server) notify(ctx context.Context, userID string, n schedule.Notification) {
 	if err := s.schedules.CreateNotification(ctx, userID, n); err != nil {
-		slog.Warn("create notification failed", "err", err)
+		slog.WarnContext(ctx, "create notification failed", logging.Err(err))
 	}
 	s.pushNotification(ctx, userID, n)
 }

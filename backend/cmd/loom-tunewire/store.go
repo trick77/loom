@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/trick77/ship/kit/fsx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const stateFile = "state.json"
@@ -75,9 +76,9 @@ func (s fileStore) load() (state, error) {
 		// rewrites the file anyway.
 		st.LegacyToken = ""
 		if err := s.save(st); err != nil {
-			slog.Warn("tunewire: could not rewrite the state file without the old shared token", "err", err)
+			slog.Warn("could not rewrite the state file without the old shared token", logging.Err(err))
 		} else {
-			slog.Info("tunewire: dropped the old shared Apple Music token; each user connects their own")
+			slog.Info("dropped the old shared Apple Music token; each user connects their own")
 		}
 	}
 	return st, nil

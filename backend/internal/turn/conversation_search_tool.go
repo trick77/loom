@@ -9,6 +9,7 @@ import (
 
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // conversationSearchToolName is the built-in tool the model calls to full-text
@@ -69,7 +70,7 @@ func (s *Engine) conversationSearchDigest(ctx context.Context, userID string, th
 
 	hits, err := s.thread.SearchMessages(ctx, userID, query, projectID, thread.ID, conversationSearchMaxResults)
 	if err != nil {
-		slog.Warn("conversation_search: search failed", "err", err)
+		slog.Warn("search failed", "area", "conversation_search", logging.Err(err))
 		return "tool failed: search failed: " + err.Error()
 	}
 	if len(hits) == 0 {

@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // queueMessageRequest is a message sent while a turn runs. Queued messages
@@ -76,7 +77,7 @@ func (s *server) handleQueueMessage(w http.ResponseWriter, r *http.Request) {
 		// failed save only warns: the message is queued, and failing here
 		// would hand the draft back for a second send.
 		if _, err := s.saveSendChatSlot(r.Context(), user.ID, thread, body.ChatSlot); err != nil {
-			slog.Warn("save queued message chat slot failed", "thread_id", threadID, "err", err)
+			slog.Warn("save queued message chat slot failed", "thread_id", threadID, logging.Err(err))
 		}
 		return nil
 	}
@@ -125,13 +126,13 @@ func (s *server) resumeQueuedTurns(ctx context.Context) {
 	}
 	threads, err := s.thread.ThreadsWithQueued(ctx)
 	if err != nil {
-		slog.Warn("list queued threads failed", "err", err)
+		slog.Warn("list queued threads failed", logging.Err(err))
 		return
 	}
 	for _, q := range threads {
 		user, found, err := s.users.FindByID(ctx, q.UserID)
 		if err != nil || !found {
-			slog.Warn("resume queued turn: user not found", "user_id", q.UserID, "thread_id", q.ThreadID, "err", err)
+			slog.Warn("user not found", "area", "resume queued turn", "user_id", q.UserID, "thread_id", q.ThreadID, logging.Err(err))
 			continue
 		}
 		s.startQueuedChain(ctx, user, q.ThreadID)

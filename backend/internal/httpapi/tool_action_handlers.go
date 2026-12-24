@@ -14,6 +14,7 @@ import (
 	"github.com/trick77/loom/internal/toolactions"
 	"github.com/trick77/loom/internal/turn"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // actionCallTimeout bounds the call a click runs. It outlives the request:
@@ -140,7 +141,7 @@ func (s *server) runToolAction(ctx context.Context, user auth.User, action toola
 		if errors.As(err, &toolErr) {
 			return toolactions.StateFailed, toolactions.Result{Text: capText(toolErr.Text)}
 		}
-		slog.Warn("tool action failed", "tool", action.Tool, "err", redactErr(err))
+		slog.Warn("tool action failed", "tool", action.Tool, logging.Err(redactErr(err)))
 		return toolactions.StateFailed, toolactions.Result{}
 	}
 	return toolactions.StateDone, toolactions.Result{Text: capText(res.Text), Items: res.Items, Link: res.Link}

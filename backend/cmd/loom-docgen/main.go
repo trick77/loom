@@ -41,7 +41,7 @@ func serve() error {
 		return err
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, generators(gotenberg), version.Version))
-	slog.Info("docgen listening", "addr", cfg.addr, "gotenberg", cfg.gotenbergURL)
+	slog.Info("started", "addr", cfg.addr, "gotenberg", cfg.gotenbergURL)
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }
 

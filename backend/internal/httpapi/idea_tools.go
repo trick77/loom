@@ -12,6 +12,7 @@ import (
 	"github.com/trick77/loom/internal/chat"
 	"github.com/trick77/loom/internal/ideas"
 	"github.com/trick77/loom/internal/turn"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // ideaToolRunner answers the idea tools (turn.IdeaTools) from the idea
@@ -52,7 +53,7 @@ func lookupField(s string) string {
 func (r ideaToolRunner) Lookup(ctx context.Context, user auth.User, includeDone bool, query string) string {
 	items, err := r.s.ideas.Search(ctx, user.ID, includeDone, query, r.s.civilToday(user))
 	if err != nil {
-		slog.Warn("ideas lookup failed", "user_id", user.ID, "err", err)
+		slog.Warn("ideas lookup failed", "user_id", user.ID, logging.Err(err))
 		return "tool failed: the ideas could not be read."
 	}
 	var b strings.Builder
@@ -131,7 +132,7 @@ func (r ideaToolRunner) proposeSave(ctx context.Context, user auth.User, threadI
 		if errors.As(err, &validation) {
 			return "Not proposed: " + validation.Msg + ".", nil
 		}
-		slog.Warn("propose idea failed", "user_id", user.ID, "err", err)
+		slog.Warn("propose idea failed", "user_id", user.ID, logging.Err(err))
 		return ideaFailed, nil
 	}
 	return ideaProposedSave, ideaCardOf(idea, turn.IdeaActionSave)
@@ -143,7 +144,7 @@ func (r ideaToolRunner) proposeOn(ctx context.Context, user auth.User, id, actio
 		return ideaUnknownID, nil
 	}
 	if err != nil {
-		slog.Warn("propose on idea failed", "user_id", user.ID, "err", err)
+		slog.Warn("propose on idea failed", "user_id", user.ID, logging.Err(err))
 		return ideaFailed, nil
 	}
 	if action == turn.IdeaActionDone {

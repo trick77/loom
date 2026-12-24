@@ -7,6 +7,7 @@ import (
 
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +31,7 @@ func (s *server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Warn, not Error: a user abandoning the consent screen reaches this
 		// path too, so it is not necessarily a server fault.
-		slog.Warn("oidc callback failed", "err", redactErr(err))
+		slog.Warn("OIDC callback failed", logging.Err(redactErr(err)))
 		http.Redirect(w, r, "/?auth_error=oidc_callback_failed", http.StatusFound)
 		return
 	}

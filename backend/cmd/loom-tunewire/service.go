@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/applemusic"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -157,7 +158,7 @@ func (s *service) check(ctx context.Context, user string) status {
 	}
 	n, exact, err := s.api.LibrarySize(ctx, tok)
 	if err != nil {
-		slog.InfoContext(ctx, "tunewire check failed", "err", err)
+		slog.InfoContext(ctx, "tunewire check failed", logging.Err(err))
 	}
 	s.record(user, tok, err, countOf(n, exact))
 	return s.status(user)
@@ -226,7 +227,7 @@ func (s *service) record(user, token string, err error, count *int) {
 	}
 	s.st.Users[user] = a
 	if err := s.store.save(s.st); err != nil {
-		slog.Error("tunewire: saving state failed", "err", err)
+		slog.Error("saving state failed", logging.Err(err))
 	}
 }
 
@@ -404,7 +405,7 @@ func (s *service) SetToken(ctx context.Context, user, raw string) (status, error
 	}
 	s.mu.Unlock()
 	if err != nil {
-		slog.ErrorContext(ctx, "tunewire: saving the token failed", "err", err)
+		slog.ErrorContext(ctx, "saving the token failed", logging.Err(err))
 		return status{}, errStore
 	}
 	s.artists.forget(user)
@@ -427,7 +428,7 @@ func (s *service) ClearToken(user string) (status, error) {
 	}
 	s.mu.Unlock()
 	if err != nil {
-		slog.Error("tunewire: saving the cleared state failed", "err", err)
+		slog.Error("saving the cleared state failed", logging.Err(err))
 		return status{}, errStore
 	}
 	s.artists.forget(user)
@@ -456,7 +457,7 @@ func (s *service) keepDevToken(t applemusic.Token) {
 	defer s.mu.Unlock()
 	s.st.DevToken, s.st.DevTokenExp = t.Value, t.Expires
 	if err := s.store.save(s.st); err != nil {
-		slog.Error("tunewire: saving state failed", "err", err)
+		slog.Error("saving state failed", logging.Err(err))
 	}
 }
 

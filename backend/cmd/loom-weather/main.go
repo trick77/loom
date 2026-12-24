@@ -36,6 +36,6 @@ func serve() error {
 	if cfg.token == "" {
 		slog.Warn("WEATHER_TOKEN is unset: refusing every tool call, the weather stays off")
 	}
-	slog.Info("weather listening", "addr", cfg.addr)
+	slog.Info("started", "addr", cfg.addr)
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }

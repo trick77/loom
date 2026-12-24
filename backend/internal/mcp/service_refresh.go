@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 	"unicode/utf8"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -65,7 +67,7 @@ func (s *Service) Refresh(ctx context.Context, logger *slog.Logger) time.Duratio
 		cancel()
 		if err != nil {
 			if logger != nil {
-				logger.Warn("MCP server refresh failed", "server", srv.name, "err", err)
+				logger.Warn("MCP server refresh failed", "server", srv.name, logging.Err(err))
 			}
 			if srv.client == nil {
 				_ = client.Close()

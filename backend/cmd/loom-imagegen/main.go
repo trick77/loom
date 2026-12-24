@@ -31,7 +31,7 @@ func serve() error {
 		return err
 	}
 	srv := httpx.NewServer(cfg.addr, newServer(cfg, newService(cfg), version.Version))
-	slog.Info("imagegen listening", "addr", cfg.addr, "model", cfg.model, "typography_model", cfg.typographyModel)
+	slog.Info("started", "addr", cfg.addr, "model", cfg.model, "typography_model", cfg.typographyModel)
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }
 

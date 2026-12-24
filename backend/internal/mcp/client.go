@@ -20,6 +20,7 @@ import (
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/loomuser"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const (
@@ -847,7 +848,7 @@ func (c *stdioClient) call(ctx context.Context, method string, params any, out a
 		// Wait for doCall to unwind after the close (it may still write out).
 		// Its error is mostly the closed pipe; the cancel already says why.
 		if err := <-done; err != nil {
-			slog.Debug("mcp stdio call unwound after cancel", "server", c.serverName, "err", err)
+			slog.Debug("mcp stdio call unwound after cancel", "server", c.serverName, logging.Err(err))
 		}
 		return ctx.Err()
 	}

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/trick77/loom/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 type streamUserError struct {
@@ -34,16 +35,16 @@ func StreamFailureMessage(err error, result LoopResult, label, threadID string) 
 	case errors.As(err, &userErr):
 		return userErr.message
 	case errors.Is(err, llm.ErrStreamStalled):
-		slog.Warn(label+" stream stalled",
+		slog.Warn("stream stalled", "stream", label,
 			"thread_id", threadID,
 			"content_bytes", len(result.Content),
 			"reasoning_bytes", len(result.ReasoningContent))
 		return llm.ErrStreamStalled.Error()
 	default:
 		// The client only learns "stream failed"; this line is where why lives.
-		slog.Error(label+" stream failed",
+		slog.Error("stream failed", "stream", label,
 			"thread_id", threadID,
-			"err", err,
+			logging.Err(err),
 			"content_bytes", len(result.Content),
 			"reasoning_bytes", len(result.ReasoningContent))
 		return "stream failed"

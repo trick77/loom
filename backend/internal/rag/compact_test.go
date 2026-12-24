@@ -235,15 +235,15 @@ func TestCompactVectorsAtBoot_compactsAndVacuumsABloatedTable(t *testing.T) {
 	var before, after int64
 	v.Attrs(func(at slog.Attr) bool {
 		switch at.Key {
-		case "bytes_before":
+		case "before_bytes":
 			before = at.Value.Int64()
-		case "bytes_after":
+		case "after_bytes":
 			after = at.Value.Int64()
 		}
 		return true
 	})
 	if after <= 0 || after >= before {
-		t.Errorf("bytes_before = %d, bytes_after = %d, want it to shrink", before, after)
+		t.Errorf("before_bytes = %d, after_bytes = %d, want it to shrink", before, after)
 	}
 }
 
@@ -276,13 +276,13 @@ func TestCompactVectorsAtBoot_saysEachRewriteBeforeItRuns(t *testing.T) {
 	}
 	var before int64
 	records[4].Attrs(func(at slog.Attr) bool {
-		if at.Key == "bytes_before" {
+		if at.Key == "before_bytes" {
 			before = at.Value.Int64()
 		}
 		return true
 	})
 	if before <= 0 {
-		t.Errorf("vacuum start line has no bytes_before: %v", records[4])
+		t.Errorf("vacuum start line has no before_bytes: %v", records[4])
 	}
 }
 

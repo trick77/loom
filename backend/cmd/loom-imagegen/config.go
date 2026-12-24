@@ -71,7 +71,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	// Longer is cut, not refused: 2m30s was the documented maximum, and an
 	// install that set it must still boot.
 	if cfg.pollTimeout > maxPollTimeout {
-		slog.Warn("IMAGEGEN_POLL_TIMEOUT past the call limit, using the most allowed", "set", cfg.pollTimeout, "used", maxPollTimeout)
+		slog.Warn("IMAGEGEN_POLL_TIMEOUT past the call limit, using the most allowed", "given", cfg.pollTimeout, "max", maxPollTimeout)
 		cfg.pollTimeout = maxPollTimeout
 	}
 	if err := r.Err(); err != nil {

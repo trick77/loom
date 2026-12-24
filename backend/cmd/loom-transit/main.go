@@ -40,6 +40,6 @@ func serve() error {
 	if cfg.ojpKey == "" {
 		slog.Warn("TRANSIT_OJP_KEY is unset: serving no tool, public transport stays off")
 	}
-	slog.Info("transit listening", "addr", cfg.addr, "tools", cfg.ojpKey != "")
+	slog.Info("started", "addr", cfg.addr, "tools_served", cfg.ojpKey != "")
 	return httpx.Serve(context.Background(), srv, shutdownTimeout)
 }

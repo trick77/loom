@@ -554,7 +554,7 @@ func loadSandbox(cfg *Config) {
 	if problem := sandboxProblem(cfg); problem != "" {
 		// Loud, and repeated in the startup summary: a misconfigured optional
 		// feature must not stop chat, but it must not go unnoticed either.
-		slog.Error("run_python disabled: " + problem)
+		slog.Error("run_python disabled", "problem", problem)
 		cfg.SandboxURL, cfg.SandboxToken = "", ""
 		cfg.SandboxTimeout = maxSandboxTimeout
 		cfg.SandboxProblem = problem

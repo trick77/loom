@@ -32,6 +32,7 @@ import (
 	"github.com/trick77/loom/internal/rag"
 	"github.com/trick77/loom/internal/sandbox"
 	"github.com/trick77/loom/internal/usage"
+	"github.com/trick77/ship/kit/logging"
 )
 
 const sandboxToolName = "run_python"
@@ -147,7 +148,7 @@ func (s *Engine) sandboxInputs(ctx context.Context, userID string, thread chat.T
 	threadID := thread.ID
 	docs, err := s.documents.DocumentsInScope(ctx, userID, thread.ProjectID, &threadID, limit)
 	if err != nil {
-		slog.Warn("sandbox input listing failed", "thread_id", thread.ID, "err", err)
+		slog.Warn("sandbox input listing failed", "thread_id", thread.ID, logging.Err(err))
 		return nil
 	}
 	var inputs []sandboxInput
@@ -290,7 +291,7 @@ func (s *Engine) runSandboxTool(ctx context.Context, stream Emitter, user auth.U
 	defer func() {
 		attrs := []any{
 			"tool", call.Function.Name, "thread_id", thread.ID, "user_id", user.ID,
-			"arg_bytes", len(call.Function.Arguments), "duration_ms", time.Since(start).Milliseconds(),
+			"arg_bytes", len(call.Function.Arguments), "duration", time.Since(start),
 			"artifacts", len(created),
 		}
 		if strings.HasPrefix(output, toolFailedPrefix) {
@@ -323,7 +324,7 @@ func (s *Engine) runSandboxTool(ctx context.Context, stream Emitter, user auth.U
 		if ctx.Err() != nil {
 			return "tool failed: cancelled", nil
 		}
-		slog.Warn("sandbox run failed", "thread_id", thread.ID, "err", err)
+		slog.Warn("sandbox run failed", "thread_id", thread.ID, logging.Err(err))
 		if errors.Is(err, sandbox.ErrBusy) {
 			return "tool failed: the Python sandbox is busy; try again in a moment or answer without it", nil
 		}
@@ -506,7 +507,7 @@ func (s *Engine) namedSandboxFiles(ctx context.Context, userID string, thread ch
 			read = func(budget int) ([]byte, error) {
 				data, err := s.readSandboxInput(userID, in.doc, budget)
 				if err != nil {
-					slog.Warn("sandbox input unreadable", "document_id", in.doc.ID, "err", err)
+					slog.Warn("sandbox input unreadable", "document_id", in.doc.ID, logging.Err(err))
 				}
 				return data, err
 			}
@@ -608,7 +609,7 @@ func (s *Engine) persistSandboxFile(ctx context.Context, user auth.User, thread 
 		Thumbnail:       ext == ".png",
 	})
 	if err != nil {
-		slog.Warn("sandbox output not persisted", "file", f.Name, "err", err)
+		slog.Warn("sandbox output not persisted", "file", f.Name, logging.Err(err))
 		return artifact.Response{}, "could not be saved"
 	}
 	// The size lets the card reserve its box: a chart placed mid-answer would

@@ -15,6 +15,7 @@ import (
 	"github.com/trick77/loom/internal/geo"
 	"github.com/trick77/loom/internal/sidecar"
 	"github.com/trick77/loom/internal/ttlcache"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/ratelimit"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -416,7 +417,7 @@ func (w *weather) runForecast(ctx context.Context, raw json.RawMessage) mcpserve
 	if dailyErr != nil {
 		// The hours stand on their own: answer them without days rather than
 		// not at all. Not kept, so the next call asks for the days again.
-		slog.Warn("daily forecast failed, answering the hours only", "err", dailyErr)
+		slog.Warn("daily forecast failed, answering the hours only", logging.Err(dailyErr))
 		daily = forecastPart{}
 	}
 	forecast := forecastOf(hourly, daily, p.days, w.now())

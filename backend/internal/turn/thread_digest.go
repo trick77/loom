@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/trick77/loom/internal/chat"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // maxRecentMessagesPerThread bounds how many of a thread's most recent messages
@@ -38,7 +39,7 @@ const minPerThreadDigestBytes = 600
 func (s *Engine) renderThreadDigest(ctx context.Context, userID string, t chat.Thread, byteBudget int, loc *time.Location) string {
 	messages, err := s.thread.ListRecentMessages(ctx, userID, t.ID, maxRecentMessagesPerThread)
 	if err != nil {
-		slog.Warn("thread digest: list messages failed", "thread_id", t.ID, "err", err)
+		slog.Warn("list messages failed", "area", "thread digest", "thread_id", t.ID, logging.Err(err))
 		return threadActivityLine(t, loc) + "(could not load this thread's messages)\n"
 	}
 	return renderThreadDigestMessages(t, messages, byteBudget, loc)

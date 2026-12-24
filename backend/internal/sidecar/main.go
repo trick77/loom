@@ -3,12 +3,14 @@ package sidecar
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/trick77/ship/kit/env"
 	"github.com/trick77/ship/kit/fsx"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Main is a sidecar binary's main: "serve" runs serve, "healthcheck" probes
@@ -28,7 +30,15 @@ func dispatch(name, addrEnv, defaultAddr string, args []string, getenv func(stri
 	var err error
 	switch args[0] {
 	case "serve":
-		err = serve()
+		if _, err = logging.Setup(logging.Options{Format: logging.ECS, Service: name, Writer: stderr}); err == nil {
+			err = serve()
+		}
+		if err != nil {
+			slog.Error("fatal", logging.Err(err))
+			return 1
+		}
+		slog.Info("stopped")
+		return 0
 	case "healthcheck":
 		// Read like serve reads it (trimmed, empty is unset), or the probe
 		// would miss a server listening fine.

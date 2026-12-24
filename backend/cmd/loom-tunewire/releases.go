@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/applemusic"
 	"github.com/trick77/toolkit/mcpserver"
 )
@@ -425,7 +426,7 @@ func runNewReleases(ctx context.Context, svc *service, args json.RawMessage) mcp
 		if err != nil {
 			// One list missing narrows the artists; the rest still count, and
 			// the answer says which one is missing.
-			slog.WarnContext(ctx, "tunewire: new_releases input failed", "input", inputs[i], "err", err)
+			slog.WarnContext(ctx, "new_releases input failed", "input", inputs[i], logging.Err(err))
 			soft = cmp.Or(soft, err)
 			missing = append(missing, inputs[i])
 		}

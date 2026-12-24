@@ -19,6 +19,7 @@ import (
 	"github.com/trick77/loom/internal/location"
 	"github.com/trick77/loom/internal/mcp"
 	"github.com/trick77/loom/internal/weather"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // roadTrafficToolName answers "how is the traffic on the A14?". loom's own:
@@ -147,7 +148,7 @@ func (t *Run) roadTraffic(ctx context.Context, args map[string]any) (string, []m
 		// One direction failing leaves the other; it is then not known.
 		reading, err := commute.Read(ctx, t.e.mcp, leg.Codes())
 		if err != nil {
-			slog.Warn("read traffic failed", "err", err)
+			slog.Warn("read traffic failed", logging.Err(err))
 			failed, reading = err, commute.Reading{Sources: sources}
 		}
 		way := trafficWay{Road: leg.Road, From: leg.From, To: leg.To, Covers: leg.Points[0].Name + " - " + leg.Points[len(leg.Points)-1].Name,
