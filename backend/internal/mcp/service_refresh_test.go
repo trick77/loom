@@ -1,10 +1,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,6 +35,36 @@ func toggleServer(t *testing.T, up *atomic.Bool, toolName *atomic.Value) *httpte
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// A server that is down is named with its cause, at the start and at each
+// refresh; loom runs on without its tools.
+func TestDownServerIsLogged(t *testing.T) {
+	var up atomic.Bool
+	var name atomic.Value
+	name.Store("search")
+	server := toggleServer(t, &up, &name)
+	cfg := Config{Servers: map[string]ServerConfig{"peeq": {Transport: TransportStreamableHTTP, URL: server.URL}}}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	wantLine := func(msg string) {
+		t.Helper()
+		got := logs.String()
+		logs.Reset()
+		if !strings.Contains(got, `level=WARN msg="`+msg+`" server=peeq err=`) || !strings.Contains(got, "502") {
+			t.Errorf("log = %q, want %q for peeq with the 502", got, msg)
+		}
+	}
+
+	service, err := NewServiceFromConfigs(t.Context(), Config{}, cfg, server.Client(), logger)
+	if err != nil {
+		t.Fatalf("NewServiceFromConfigs() error: %v", err)
+	}
+	wantLine("MCP server discovery failed")
+	if next := service.Refresh(t.Context(), logger); next != downServerRetryInterval || len(service.Tools()) != 0 {
+		t.Fatalf("Refresh() next = %v with tools %v", next, service.Tools())
+	}
+	wantLine("MCP server refresh failed")
 }
 
 func TestRefreshRegistersLateServerAndPicksUpChanges(t *testing.T) {

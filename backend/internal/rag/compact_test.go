@@ -395,6 +395,29 @@ func TestCompactVectorsAtBoot_aFailedCheckOnlyWarns(t *testing.T) {
 	}
 }
 
+// The index is looked at on the way out of a delete: a look that fails says
+// which one, and is no claim of bloat.
+func TestVectorUpkeepLogsADeadDatabase(t *testing.T) {
+	s, _ := newTestStore(t)
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	logs := captureLogs(t)
+
+	s.WarnVectorBloat(t.Context(), "document_id", "d1")
+	s.VacuumAndLog(t.Context())
+
+	for msg, document := range map[string]string{"measuring the vector index failed": "d1", "vacuuming the database failed": ""} {
+		r, ok := logs.find(msg)
+		if a := attrsOf(r); !ok || r.Level != slog.LevelWarn || a["err"] == "" || a["document_id"] != document {
+			t.Errorf("%s: %v %v", msg, ok, a)
+		}
+	}
+	if logs.len() != 2 {
+		t.Errorf("records = %v, want the two warnings only", logs.records)
+	}
+}
+
 func TestWarnVectorBloat_warnsWithoutTouchingTheTable(t *testing.T) {
 	s, _ := newTestStore(t)
 	churnVectors(t, s, 5000, 100)
