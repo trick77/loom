@@ -1,9 +1,11 @@
 package ideas
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -289,6 +291,42 @@ func TestDeleteRestoreAndPurge(t *testing.T) {
 		if got := err == nil; got != want {
 			t.Errorf("%s kept = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// A purge that cannot write (the lock is busy) keeps no list from answering,
+// and what it could not drop stays out of it.
+func TestListsAnswerWhenThePurgeFails(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	kept := f.create(t, Input{Title: "kept", Reason: "r"})
+	old := f.create(t, Input{Title: "old", Reason: "r"})
+	for _, q := range []string{
+		`UPDATE ideas SET deleted_at = datetime('now', '-31 days') WHERE id = '` + old.ID + `'`,
+		`CREATE TRIGGER busy BEFORE DELETE ON ideas BEGIN SELECT RAISE(ABORT, 'database is locked'); END`,
+	} {
+		if _, err := f.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, list := range map[string]func() ([]Idea, error){
+		"list":   func() ([]Idea, error) { return f.store.List(ctx, f.user, StateOpen, today) },
+		"search": func() ([]Idea, error) { return f.store.Search(ctx, f.user, false, "", today) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			if items, err := list(); err != nil || len(items) != 1 || items[0].ID != kept.ID {
+				t.Fatalf("ideas = %+v, %v", items, err)
+			}
+			for _, want := range []string{`msg="purge ideas failed"`, "user_id=" + f.user, "database is locked"} {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log = %q, want %s", logs.String(), want)
+				}
+			}
+		})
 	}
 }
 
