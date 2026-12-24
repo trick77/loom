@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -67,8 +68,12 @@ func serve() error {
 		Handler:           newServer(cfg, exec),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	ln, err := net.Listen("tcp", cfg.addr)
+	if err != nil {
+		return err
+	}
 	slog.Info("started", "addr", cfg.addr, "slots", cfg.slots)
-	return srv.ListenAndServe()
+	return srv.Serve(ln)
 }
 
 func healthcheck(addr, token string) error {

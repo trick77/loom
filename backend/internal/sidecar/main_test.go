@@ -1,6 +1,7 @@
 package sidecar
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -10,7 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/trick77/ship/kit/httpx"
 )
 
 // restoreLogging undoes what dispatch's "serve" installs process-wide.
@@ -57,6 +62,27 @@ func TestDispatchServeLogsECS(t *testing.T) {
 		if got, _ := last["error.message"].(string); got != c.errText {
 			t.Errorf("%s: error.message = %q, want %q", name, got, c.errText)
 		}
+	}
+}
+
+// A bound port logs started, a taken one returns its error and logs none.
+func TestServeLogsStartedOnceBound(t *testing.T) {
+	restoreLogging(t)
+	var logs strings.Builder
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	taken := httptest.NewServer(nil)
+	defer taken.Close()
+	// Ended already: a server that binds shuts down at once.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := Serve(ctx, httpx.NewServer(taken.Listener.Addr().String(), nil), time.Minute, "accounts", 2)
+	if !errors.Is(err, syscall.EADDRINUSE) || logs.Len() != 0 {
+		t.Errorf("taken port: err %v, log %q", err, logs.String())
+	}
+	err = Serve(ctx, httpx.NewServer("127.0.0.1:0", nil), time.Minute, "accounts", 2)
+	if err != nil || !strings.Contains(logs.String(), "msg=started addr=127.0.0.1:0 accounts=2") {
+		t.Errorf("free port: err %v, log %q", err, logs.String())
 	}
 }
 

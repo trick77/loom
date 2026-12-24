@@ -1,11 +1,15 @@
 package sidecar
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/trick77/ship/kit/env"
 	"github.com/trick77/ship/kit/fsx"
@@ -51,6 +55,14 @@ func dispatch(name, addrEnv, defaultAddr string, args []string, getenv func(stri
 		return 1
 	}
 	return 0
+}
+
+// Serve is kit's Serve with the "started" line, logged once the port is bound
+// (a taken port logs none): the address and attrs, key-value pairs.
+func Serve(ctx context.Context, srv *http.Server, shutdownTimeout time.Duration, attrs ...any) error {
+	return httpx.ServeReady(ctx, srv, shutdownTimeout, func(net.Addr) {
+		slog.Info("started", append([]any{"addr", srv.Addr}, attrs...)...)
+	})
 }
 
 // Writable fails the start when dir cannot be written: a host dir Docker
