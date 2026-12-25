@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"testing"
+
+	_ "github.com/trick77/loom/internal/store/wasmcache"
 )
 
 // embeddedMigrationCount returns how many migration files are embedded, so the

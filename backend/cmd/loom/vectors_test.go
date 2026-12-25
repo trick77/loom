@@ -4,20 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/trick77/loom/internal/rag"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func TestReconcileVectorWidth(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "loom.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	s := rag.NewStore(db)
 	ctx := context.Background()
 	width, err := s.VectorWidth(ctx)
@@ -45,11 +40,7 @@ func TestReconcileVectorWidth(t *testing.T) {
 // Two embedding models with the same width still write incompatible vectors:
 // a model change rebuilds the table even when the width matches.
 func TestReconcileVectorWidth_SameWidthModelChangeRebuilds(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "loom.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	s := rag.NewStore(db)
 	ctx := context.Background()
 	if err := reconcileVectorWidth(ctx, s, rag.EmbedModel{ID: "m1", Width: 8}); err != nil {

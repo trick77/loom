@@ -3,23 +3,18 @@ package turn
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/trick77/loom/internal/chat"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func openProjectDigestStore(t *testing.T) (*chat.Store, string) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	const userID = "user_1"
 	if _, err := db.ExecContext(context.Background(), `
 INSERT INTO users (id, oidc_subject, username, role)

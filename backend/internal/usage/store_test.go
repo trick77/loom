@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"testing"
 
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 	"github.com/trick77/loom/internal/usage"
 )
 
@@ -34,11 +33,7 @@ func TestRecordSkipsANilStoreAndSwallowsErrors(t *testing.T) {
 // 0005 and the foreign key to users) and seeds one user the counters can target.
 func newTestStore(t *testing.T) (*usage.Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "usage_test.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	if _, err := db.Exec(
 		`INSERT INTO users (id, oidc_subject, username, role) VALUES (?, ?, ?, 'user')`,
 		"u1", "subject-u1", "u1",

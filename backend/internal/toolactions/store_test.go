@@ -5,20 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/trick77/loom/internal/mcp"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func newStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "actions.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	for _, q := range []string{
 		`INSERT INTO users (id, oidc_subject, username, role) VALUES ('u1', 's1', 'alice', 'user'), ('u2', 's2', 'bob', 'user')`,
 		`INSERT INTO threads (id, user_id, title) VALUES ('t1', 'u1', 'Videos'), ('tb', 'u2', 'Bob')`,
