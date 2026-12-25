@@ -25,9 +25,12 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
-// jsdom implements no layout, so it has no scrollIntoView at all; a no-op stub lets
+// jsdom (a file marked `@vitest-environment node` has no Element) implements no layout, so it has no scrollIntoView at all; a no-op stub lets
 // components that scroll a selection into view mount and be asserted on.
-if (typeof Element.prototype.scrollIntoView !== "function") {
+if (
+  typeof Element !== "undefined" &&
+  typeof Element.prototype.scrollIntoView !== "function"
+) {
   Element.prototype.scrollIntoView = function scrollIntoView() {};
 }
 
