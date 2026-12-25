@@ -69,7 +69,10 @@ type tokenInfo struct {
 	expires time.Time
 }
 
+// It makes the test parallel: each has its own server and data directory, and
+// one after the other they were the slowest package of the gate.
 func newFakeStrava(t *testing.T) *fakeStrava {
+	t.Parallel()
 	f := &fakeStrava{
 		t: t, now: time.Date(2026, 11, 3, 10, 2, 0, 0, time.UTC),
 		codes: map[string]int64{}, access: map[string]tokenInfo{}, refresh: map[string]int64{}, dead: map[string]bool{},
