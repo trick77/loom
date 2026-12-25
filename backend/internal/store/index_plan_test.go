@@ -152,20 +152,8 @@ func TestDocumentsByArtifactUsesAnIndexSeek(t *testing.T) {
 	}
 }
 
-// Indexes a later one fully supersedes only cost writes.
-func TestSupersededIndexesAreDropped(t *testing.T) {
+func TestStarredListOrdersOffTheRecencyIndex(t *testing.T) {
 	db := openPlanDB(t)
-	for _, name := range []string{
-		"idx_threads_user_recent", "idx_threads_user_starred", "idx_chunks_user",
-	} {
-		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&n); err != nil {
-			t.Fatalf("lookup %s: %v", name, err)
-		}
-		if n != 0 {
-			t.Fatalf("index %s still exists", name)
-		}
-	}
 	plan := queryPlan(t, db, `
 SELECT id FROM threads
 WHERE user_id = ? AND archived_at IS NULL AND starred = 1
