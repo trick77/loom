@@ -139,28 +139,30 @@ func TestThumbnail_doesNotUpscaleSmallImage(t *testing.T) {
 }
 
 func TestThumbnail_rejectsDecompressionBomb(t *testing.T) {
-	// A tiny PNG header declaring 20000×20000 (400 MP, over the 100 MP cap). Its
-	// dimensions are read via DecodeConfig and rejected before the full decode would
-	// allocate gigabytes; the caller treats the error as "no thumbnail".
-	bomb := pngHeaderWithDimensions(20000, 20000)
-	if _, err := Thumbnail(bomb, 320, 768); err == nil {
+	if _, err := Thumbnail(bombPNG(t), 320, 768); err == nil {
 		t.Fatal("Thumbnail accepted an oversized image; want rejection before decode")
 	}
 }
 
 func TestDownscaleForModel_skipsDecompressionBomb(t *testing.T) {
-	// A real, decodable gray PNG just over the 100 MP cap. All-zero rows deflate
-	// to ~13 KB, so it passes any upload size limit, yet a full decode would
-	// allocate the whole pixel buffer (gigabytes at e.g. 60000×60000).
-	bomb := zeroGrayPNG(t, 10241, 10241)
+	bomb := bombPNG(t)
 	out, mime := DownscaleForModel(bomb, "image/png")
 	if mime != "image/png" || !bytes.Equal(out, bomb) {
 		t.Fatalf("DownscaleForModel decoded an oversized image (mime %q); want it passed through undecoded", mime)
 	}
 }
 
+// bombPNG is a real, decodable PNG just over the 100 MP cap, a few hundred KB
+// on disk: without the cap it decodes and scales, so both tests above fail. A
+// bare header would fail to decode either way.
+func bombPNG(t *testing.T) []byte {
+	t.Helper()
+	return zeroGrayPNG(t, 10241, 10241)
+}
+
 // zeroGrayPNG streams an all-black 1-bit grayscale PNG of w×h without building
-// the image in memory.
+// the image in memory. A text chunk keeps the file larger than its downscaled
+// JPEG, which is dropped when it is no smaller than its source.
 func zeroGrayPNG(t *testing.T, w, h uint32) []byte {
 	t.Helper()
 	var idat bytes.Buffer
@@ -184,35 +186,11 @@ func zeroGrayPNG(t *testing.T, w, h uint32) []byte {
 	for _, c := range []struct {
 		name string
 		data []byte
-	}{{"IHDR", ihdr}, {"IDAT", idat.Bytes()}, {"IEND", nil}} {
+	}{{"IHDR", ihdr}, {"tEXt", append([]byte("Comment\x00"), make([]byte, 256<<10)...)}, {"IDAT", idat.Bytes()}, {"IEND", nil}} {
 		_ = binary.Write(&buf, binary.BigEndian, uint32(len(c.data)))
 		buf.WriteString(c.name)
 		buf.Write(c.data)
 		_ = binary.Write(&buf, binary.BigEndian, crc32.ChecksumIEEE(append([]byte(c.name), c.data...)))
 	}
-	return buf.Bytes()
-}
-
-// pngHeaderWithDimensions builds the PNG signature plus a single valid IHDR chunk
-// declaring the given dimensions — enough for image.DecodeConfig to report the size
-// without any pixel data, so we can exercise the dimension guard cheaply.
-func pngHeaderWithDimensions(w, h uint32) []byte {
-	var buf bytes.Buffer
-	buf.Write([]byte("\x89PNG\r\n\x1a\n"))
-	ihdr := make([]byte, 13)
-	binary.BigEndian.PutUint32(ihdr[0:4], w)
-	binary.BigEndian.PutUint32(ihdr[4:8], h)
-	ihdr[8] = 8 // bit depth
-	ihdr[9] = 2 // color type: truecolor
-	var chunk bytes.Buffer
-	length := make([]byte, 4)
-	binary.BigEndian.PutUint32(length, uint32(len(ihdr)))
-	chunk.Write(length)
-	chunk.WriteString("IHDR")
-	chunk.Write(ihdr)
-	crc := make([]byte, 4)
-	binary.BigEndian.PutUint32(crc, crc32.ChecksumIEEE(append([]byte("IHDR"), ihdr...)))
-	chunk.Write(crc)
-	buf.Write(chunk.Bytes())
 	return buf.Bytes()
 }
