@@ -3,22 +3,17 @@ package commute_test
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/trick77/loom/internal/commute"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func openStore(t *testing.T) (*commute.Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	for _, id := range []string{"u1", "u2"} {
 		if _, err := db.Exec(`INSERT INTO users (id, oidc_subject, username, role) VALUES (?, ?, ?, 'user')`, id, "sub-"+id, id); err != nil {
 			t.Fatal(err)

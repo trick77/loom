@@ -5,10 +5,9 @@ package rag
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 // TestLiveEmbedAndRetrieve exercises the real embeddings endpoint + real
@@ -40,11 +39,7 @@ func TestLiveEmbedAndRetrieve(t *testing.T) {
 		t.Fatalf("embedding dim = %d, want 1536 (vec_chunks is float[1536])", len(vecs[0]))
 	}
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "live.db"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer db.Close()
+	db := storetest.Open(t)
 	if _, err := db.Exec(`INSERT INTO users (id, oidc_subject, username, role) VALUES ('u','s','u','user')`); err != nil {
 		t.Fatal(err)
 	}

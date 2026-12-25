@@ -3,12 +3,11 @@ package artifact
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func TestStoreCreatesAndFindsArtifactByUser(t *testing.T) {
@@ -305,11 +304,7 @@ func TestStoreRenameUpdatesDisplayFilename(t *testing.T) {
 // and returns the handle plus a Store.
 func newArtifactTestStore(t *testing.T) (*sql.DB, *Store) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	if _, err := db.ExecContext(context.Background(), `
 INSERT INTO users (id, oidc_subject, username, role)
 VALUES ('user_1', 'subject-user_1', 'user_1', 'user'),

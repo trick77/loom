@@ -10,7 +10,7 @@ import (
 
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/rag"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 // newThreadDeleteFixture builds the two kinds of upload a project thread can hold
@@ -18,11 +18,7 @@ import (
 func newThreadDeleteFixture(t *testing.T) (*Service, *artifact.Store, *sql.DB, string) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "db.sqlite"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	if _, err := db.Exec(`
 INSERT INTO users (id, oidc_subject, username, role) VALUES ('u','s','u','user');
 INSERT INTO projects (id, user_id, name) VALUES ('prj_1','u','Project');

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,7 @@ import (
 	"github.com/trick77/loom/internal/imagegen"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/mcp"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 	"github.com/trick77/loom/internal/turn/turntest"
 )
 
@@ -58,11 +57,7 @@ func strPtr(value string) *string {
 // newUserDB opens a migrated test database holding testUser's row.
 func newUserDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	if _, err := db.ExecContext(context.Background(), `
 INSERT INTO users (id, oidc_subject, username, role)
 VALUES ('user_1', 'subject-user_1', 'user_1', 'user')`); err != nil {

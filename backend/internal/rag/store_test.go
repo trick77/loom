@@ -3,19 +3,14 @@ package rag
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"testing"
 
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func newTestStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "rag.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 
 	if _, err := db.Exec(`INSERT INTO users (id, oidc_subject, username, role) VALUES ('u1','s1','u1','user'), ('u2','s2','u2','user')`); err != nil {
 		t.Fatalf("seed users: %v", err)

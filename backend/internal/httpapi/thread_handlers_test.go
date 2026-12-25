@@ -17,7 +17,7 @@ import (
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/auth"
 	"github.com/trick77/loom/internal/chat"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 func TestCreateThreadReturnsThread(t *testing.T) {
@@ -98,11 +98,7 @@ func TestSearchThreadContentReturnsSnippetsAndClampsLimit(t *testing.T) {
 
 func TestGetThreadReturns404ForAnotherUsersThread(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := storetest.Open(t)
 	for _, userID := range []string{"alice", "bob"} {
 		_, err := db.ExecContext(ctx, `
 INSERT INTO users (id, oidc_subject, username, role)

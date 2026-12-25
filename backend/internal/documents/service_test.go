@@ -12,7 +12,7 @@ import (
 	"github.com/trick77/loom/internal/artifact"
 	"github.com/trick77/loom/internal/llm"
 	"github.com/trick77/loom/internal/rag"
-	"github.com/trick77/loom/internal/store"
+	"github.com/trick77/loom/internal/store/storetest"
 )
 
 type fakeIndexer struct {
@@ -58,11 +58,7 @@ func (fakeEmbedder) Embed(_ context.Context, inputs []string) (rag.EmbedResult, 
 func newTestService(t *testing.T) (*Service, *fakeIndexer, string) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "db.sqlite"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := storetest.Open(t)
 	if _, err := db.Exec(`INSERT INTO users (id, oidc_subject, username, role) VALUES ('u','s','u','user')`); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
