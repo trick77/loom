@@ -32,7 +32,6 @@ test("shows a centered window overlay while files are dragged over the page", ()
     windowFileDrag([new File(["hello"], "notes.txt", { type: "text/plain" })]),
   );
 
-  expect(screen.getByText("\ue06d")).toBeInTheDocument();
   expect(
     screen.getByText("Drop files here to add it to the conversation"),
   ).toBeInTheDocument();

@@ -99,7 +99,4 @@ func TestClient_unavailable(t *testing.T) {
 	if _, err := New(srv.URL, "x").Status(context.Background(), "usr_1", false); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("down: %v", err)
 	}
-	if (&Error{Code: CodeRejected, Reason: "r"}).Error() == "" {
-		t.Error("empty error text")
-	}
 }

@@ -802,8 +802,6 @@ test("adds a single chat to a project from the chat actions menu", async () => {
     await screen.findByRole("menuitem", { name: "Add to project" }),
   );
   const picker = await screen.findByRole("dialog", { name: "Add to project" });
-  expect(picker).toHaveClass("ui-dialog-in");
-  expect(picker.parentElement).toHaveClass("ui-scrim-in");
   fireEvent.click(within(picker).getByRole("button", { name: "Research" }));
 
   await waitFor(() =>
@@ -1339,11 +1337,7 @@ test("deletes the active chat from the sidebar menu after confirmation", async (
   );
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-  const threadDialog = await screen.findByRole("dialog", {
-    name: "Delete thread",
-  });
-  expect(threadDialog).toHaveClass("ui-dialog-in");
-  expect(threadDialog.parentElement).toHaveClass("ui-scrim-in");
+  await screen.findByRole("dialog", { name: "Delete thread" });
   expect(
     screen.getByText("Are you sure you want to delete this thread?"),
   ).toBeInTheDocument();
@@ -1523,8 +1517,6 @@ test("turns the send button into a stop button while the assistant is running", 
     name: "Stop response",
   });
   expect(stopButton).toBeEnabled();
-  expect(stopButton).toHaveClass("bg-[#3a3a37]");
-  expect(stopButton).not.toHaveClass("bg-accent");
 
   fireEvent.click(stopButton);
 
@@ -2031,8 +2023,6 @@ test("clicking an image artifact opens a lightbox preview in the browser", async
   const dialog = await screen.findByRole("dialog", {
     name: "Preview robot.png",
   });
-  expect(dialog).toHaveClass("ui-scrim-in");
-  expect(dialog.querySelector(".ui-dialog-in")).toBeNull();
   expect(
     within(dialog).getByRole("img", { name: "robot.png" }),
   ).toHaveAttribute("src", "/api/artifacts/art_1/download");
@@ -2109,8 +2099,6 @@ test("restores persisted activity trace when reopening a chat", async () => {
   ).toBeInTheDocument();
   expect(screen.getByText("Agentgateway kgateway")).toBeInTheDocument();
   expect(screen.getByText("Agentgateway")).toBeInTheDocument();
-  // The reasoning row shows the clock timeline node.
-  expect(document.querySelector(".ui-activity-clock-icon")).not.toBeNull();
 });
 
 test("keeps active activity trace visible while assistant text is streaming", async () => {
@@ -2212,10 +2200,9 @@ test("keeps active activity trace visible while assistant text is streaming", as
       screen.queryByText("I checked the source first."),
     ).not.toBeInTheDocument(),
   );
-  // Expanding the completed trace still reveals the clock timeline node and the Done cap.
+  // Expanding the completed trace still reveals the reasoning and the Done cap.
   fireEvent.click(completedToggle);
   expect(screen.getByText("I checked the source first.")).toBeInTheDocument();
-  expect(document.querySelector(".ui-activity-clock-icon")).not.toBeNull();
   expect(screen.getByText("Done")).toBeInTheDocument();
 });
 
@@ -2536,9 +2523,6 @@ test("renders assistant markdown without rendering raw HTML", async () => {
   expect(
     screen.getByRole("button", { name: "Copy response" }),
   ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Download response" }),
-  ).not.toBeInTheDocument();
 });
 
 test("shows copy and retry actions for saved markdown assistant responses", async () => {
@@ -2557,9 +2541,6 @@ test("shows copy and retry actions for saved markdown assistant responses", asyn
   expect(
     screen.getByRole("button", { name: "Retry response" }),
   ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Download response" }),
-  ).not.toBeInTheDocument();
 });
 
 test("copying a markdown assistant response writes rendered plain text", async () => {

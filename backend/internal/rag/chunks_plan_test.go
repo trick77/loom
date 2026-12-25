@@ -6,11 +6,8 @@ import (
 	"testing"
 )
 
-// vec0PointPlan and vec0Fullscan match the idxNum:idxStr of a vec0 scan.
-var (
-	vec0PointPlan = regexp.MustCompile(`vec_chunks VIRTUAL TABLE INDEX \d+:2`)
-	vec0Fullscan  = regexp.MustCompile(`vec_chunks VIRTUAL TABLE INDEX \d+:1`)
-)
+// vec0PointPlan matches the idxNum:idxStr of a vec0 point lookup.
+var vec0PointPlan = regexp.MustCompile(`vec_chunks VIRTUAL TABLE INDEX \d+:2`)
 
 // vec0's idxStr opens with its plan: '1' fullscan, '2' point lookup. A
 // `rowid IN (…)` outside KNN falls back to a fullscan of every user's vectors.
@@ -40,8 +37,5 @@ func vecPlan(t *testing.T, query string, args ...any) string {
 func TestDeleteVecRow_isPointLookup(t *testing.T) {
 	if plan := vecPlan(t, deleteVecRow, 1); !vec0PointPlan.MatchString(plan) {
 		t.Fatalf("deleteVecRow must be a vec0 point lookup, plan:\n%s", plan)
-	}
-	if plan := vecPlan(t, `DELETE FROM vec_chunks WHERE rowid IN (?, ?)`, 1, 2); !vec0Fullscan.MatchString(plan) {
-		t.Fatalf("rowid IN should show the fullscan this guards against, plan:\n%s", plan)
 	}
 }

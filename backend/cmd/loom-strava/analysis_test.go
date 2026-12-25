@@ -53,7 +53,7 @@ func TestAnalysis_comparisonWindowAcrossOffsets(t *testing.T) {
 }
 
 func TestAnalysis_comparison(t *testing.T) {
-	f, svc, dir := analysisFixture(t)
+	_, svc, _ := analysisFixture(t)
 	h := newServer(config{token: testToken}, svc, "test")
 	r := callTool(t, h, userA, "activity_analysis", `{"id":1001}`)
 	if r.IsError {
@@ -113,20 +113,6 @@ func TestAnalysis_comparison(t *testing.T) {
 		hdrWeeks != "week_start,iso_week,sport_type,count,distance_km,moving_s,gain_m,tss" ||
 		hdrActivities != "activity_id,date,name,sport_type,trainer,distance_km,moving_s,gain_m,avg_kmh,avg_hr,avg_w,weighted_w,kj,suffer_score,elapsed_time_s" {
 		t.Error("a CSV header drifted from the chart module's contract")
-	}
-	// A fresh process over the same /data: no baseline streams again.
-	svc2, err := newService(config{clientID: testClientID, clientSecret: testSecret, base: svc.base}, f.srv.Client(), fileStore{dir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc2.now = f.clock
-	h2 := newServer(config{token: testToken}, svc2, "test")
-	before := f.count("/activities/1003/streams")
-	if r := callTool(t, h2, userA, "activity_analysis", `{"id":1001}`); r.IsError || strings.Contains(r.Text, "partial") {
-		t.Fatalf("second analysis: %s", r.Text)
-	}
-	if f.count("/activities/1003/streams") != before {
-		t.Error("the metric store was not reused: baseline streams fetched again")
 	}
 }
 

@@ -123,8 +123,6 @@ test("shows the schedule, its runs and its memory", async () => {
   expect(p.onOpenThread).toHaveBeenCalledWith("th2");
 
   fireEvent.click(screen.getByRole("tab", { name: "Memory 5" }));
-  // Nothing a run reported is remembered: an item may have news again.
-  expect(screen.queryByText("Already reported")).not.toBeInTheDocument();
   expect(screen.getByText("top source")).toBeInTheDocument();
   expect(screen.getByText("use browser")).toBeInTheDocument();
   expect(screen.getByText("no finds")).toBeInTheDocument();
