@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 	"image"
-	"image/color"
 	"image/png"
 	"testing"
 )
@@ -22,10 +21,8 @@ func pngBytes(t *testing.T, w, h int) []byte {
 		seed = seed*1664525 + 1013904223
 		return uint8(seed >> 16)
 	}
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.Set(x, y, color.RGBA{R: next(), G: next(), B: next(), A: 255})
-		}
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = next(), next(), next(), 255
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -36,7 +33,7 @@ func pngBytes(t *testing.T, w, h int) []byte {
 
 func TestDownscaleForModel_resizesAndReencodesLargeImage(t *testing.T) {
 	// Given: an image whose longest side far exceeds MaxDimension.
-	in := pngBytes(t, 3000, 2000)
+	in := pngBytes(t, 1650, 1100)
 
 	// When
 	out, mime := DownscaleForModel(in, "image/png")
@@ -78,13 +75,13 @@ func TestDownscaleForModel_leavesSmallImageUntouched(t *testing.T) {
 }
 
 func TestThumbnail_scalesTheShorterSideToJPEG(t *testing.T) {
-	// Given: images far larger than the thumbnail. A square crop fills from the
+	// Given: images larger than the thumbnail. A square crop fills from the
 	// shorter side, so that side lands on 320, whatever the aspect.
 	for name, tc := range map[string]struct {
 		w, h, wantW, wantH int
 	}{
-		"16:9": {1920, 1080, 569, 320},
-		"9:16": {1080, 1920, 320, 569},
+		"16:9": {720, 405, 569, 320},
+		"9:16": {405, 720, 320, 569},
 	} {
 		in := pngBytes(t, tc.w, tc.h)
 
@@ -113,7 +110,7 @@ func TestThumbnail_scalesTheShorterSideToJPEG(t *testing.T) {
 
 func TestThumbnail_capsTheLongerSideOfAPanorama(t *testing.T) {
 	// 6:1: a 320 shorter side would make it 1920 wide; the cap holds it at 768.
-	out, err := Thumbnail(pngBytes(t, 3000, 500), 320, 768)
+	out, err := Thumbnail(pngBytes(t, 2400, 400), 320, 768)
 	if err != nil {
 		t.Fatalf("Thumbnail: %v", err)
 	}
@@ -153,7 +150,7 @@ func TestThumbnail_rejectsDecompressionBomb(t *testing.T) {
 
 func TestDownscaleForModel_skipsDecompressionBomb(t *testing.T) {
 	// A real, decodable gray PNG just over the 100 MP cap. All-zero rows deflate
-	// to ~100 KB, so it passes any upload size limit, yet a full decode would
+	// to ~13 KB, so it passes any upload size limit, yet a full decode would
 	// allocate the whole pixel buffer (gigabytes at e.g. 60000×60000).
 	bomb := zeroGrayPNG(t, 10241, 10241)
 	out, mime := DownscaleForModel(bomb, "image/png")
@@ -162,13 +159,13 @@ func TestDownscaleForModel_skipsDecompressionBomb(t *testing.T) {
 	}
 }
 
-// zeroGrayPNG streams an all-black 8-bit grayscale PNG of w×h without building
+// zeroGrayPNG streams an all-black 1-bit grayscale PNG of w×h without building
 // the image in memory.
 func zeroGrayPNG(t *testing.T, w, h uint32) []byte {
 	t.Helper()
 	var idat bytes.Buffer
 	zw := zlib.NewWriter(&idat)
-	row := make([]byte, 1+w) // filter byte + pixels, all zero
+	row := make([]byte, 1+(w+7)/8) // filter byte + pixels, all zero
 	for range h {
 		if _, err := zw.Write(row); err != nil {
 			t.Fatalf("deflate: %v", err)
@@ -180,7 +177,7 @@ func zeroGrayPNG(t *testing.T, w, h uint32) []byte {
 	ihdr := make([]byte, 13)
 	binary.BigEndian.PutUint32(ihdr[0:4], w)
 	binary.BigEndian.PutUint32(ihdr[4:8], h)
-	ihdr[8] = 8 // bit depth
+	ihdr[8] = 1 // bit depth
 	ihdr[9] = 0 // color type: grayscale
 	var buf bytes.Buffer
 	buf.WriteString("\x89PNG\r\n\x1a\n")
