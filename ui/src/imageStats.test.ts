@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, test } from "vitest";
 import { buildImageStats } from "./chat/artifacts";
 import type { Artifact } from "./api";

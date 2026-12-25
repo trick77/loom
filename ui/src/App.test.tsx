@@ -813,9 +813,11 @@ test("adds a single chat to a project from the chat actions menu", async () => {
       }),
     ),
   );
-  expect(
-    screen.queryByRole("dialog", { name: "Add to project" }),
-  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Add to project" }),
+    ).not.toBeInTheDocument(),
+  );
 });
 
 test("new chat navigation does not create a thread or sidebar entry", async () => {
@@ -1231,9 +1233,11 @@ test("stars and unstars a chat from the sidebar action menu and closes the menu"
       method: "POST",
     }),
   );
-  expect(
-    screen.queryByRole("menu", { name: "Thread actions" }),
-  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Thread actions" }),
+    ).not.toBeInTheDocument(),
+  );
 
   fireEvent.click(
     screen.getAllByRole("button", { name: "Open thread actions" })[0],
@@ -1244,9 +1248,11 @@ test("stars and unstars a chat from the sidebar action menu and closes the menu"
       method: "POST",
     }),
   );
-  expect(
-    screen.queryByRole("menu", { name: "Thread actions" }),
-  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Thread actions" }),
+    ).not.toBeInTheDocument(),
+  );
 });
 
 test("renames a chat from the sidebar menu", async () => {
