@@ -91,7 +91,7 @@ test("renders signed-out screen when /api/me returns 401", async () => {
 
   render(<App />);
 
-  expect(await screen.findByRole("link", { name: /sign in/i })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: /log in/i })).toHaveAttribute(
     "href",
     "/api/auth/login",
   );
@@ -3530,7 +3530,7 @@ test("a failed admin user list is shown as an error, not as a sign-out", async (
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Users failed to load.",
   );
-  expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+  expect(screen.queryByRole("link", { name: /log in/i })).toBeNull();
 });
 
 test("an expired session on the admin user list signs out", async () => {
@@ -3553,7 +3553,7 @@ test("an expired session on the admin user list signs out", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /admin/i }));
 
   expect(
-    await screen.findByRole("link", { name: /sign in/i }),
+    await screen.findByRole("link", { name: /log in/i }),
   ).toBeInTheDocument();
   expect(screen.queryByText("Users failed to load.")).toBeNull();
 });

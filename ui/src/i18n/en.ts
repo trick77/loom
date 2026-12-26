@@ -11,7 +11,7 @@ export const en = {
   app: {
     adminUsersLoadFailed: "Users failed to load.",
     loading: "Loading",
-    signIn: "Sign in",
+    signIn: "Log in",
     serviceUnavailable: "Service unavailable",
     admin: "Admin",
     taglines: [
@@ -279,7 +279,7 @@ export const en = {
       usage: "Your token and quota usage",
       help: "List the available slash commands",
     },
-    sessionExpired: "Your session expired. Reload to sign in.",
+    sessionExpired: "Your session expired. Reload to log in.",
     loading: "Loading…",
     noServers: "No MCP servers configured.",
     noTools: "No tools are currently exposed.",
@@ -662,7 +662,7 @@ export const en = {
       testGone:
         "This device is no longer subscribed. Turn notifications off and on again.",
       privacy:
-        "The title and the start of the answer show on the lock screen. Signing out turns notifications off on this device.",
+        "The title and the start of the answer show on the lock screen. Logging out turns notifications off on this device.",
     },
   },
   chats: {
