@@ -8,8 +8,8 @@ import {
   escapeAngles,
   fits,
   ownKinds,
+  readIR,
   repair,
-  toIR,
 } from "@trick77/diagram/mermaid";
 
 /**
@@ -100,8 +100,7 @@ describe("the diagram corpus", () => {
       const svg = await editorial(mermaid, src, "corpus");
       if (ownKinds.has(diagramKind(fences[0])) && !declined.has(name)) {
         expect(svg, "the package declined a kind it draws").toMatch(/^<svg /);
-        const d = await mermaid.mermaidAPI.getDiagramFromText(src);
-        const ir = toIR(d.type, d.db);
+        const ir = await readIR(mermaid, src);
         expect(ir).not.toBeNull();
         if (ir !== null && fits(ir)) expect(await checkIR(ir)).toEqual([]);
       } else {
