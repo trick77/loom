@@ -10,8 +10,8 @@ import {
   editorial,
   escapeAngles,
   fits,
+  readIR,
   repair,
-  toIR,
 } from "@trick77/diagram/mermaid";
 
 /**
@@ -58,8 +58,7 @@ test.skipIf(dir === "")(
           continue;
         }
         own++;
-        const d = await mermaid.mermaidAPI.getDiagramFromText(src);
-        const ir = toIR(d.type, d.db);
+        const ir = await readIR(mermaid, src);
         const broken = ir !== null && fits(ir) ? await checkIR(ir) : [];
         lines.push(
           `own      ${file} (${kind})${broken.length ? ` RULES: ${broken.join("; ")}` : ""}`,
