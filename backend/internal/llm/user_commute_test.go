@@ -32,6 +32,8 @@ func TestParseUserCommuteDropsWhatItCannotTrust(t *testing.T) {
 	places := `"from":{"place":"Rotkreuz"},"to":{"place":"Luzern"},"days":[1],`
 	for reply, want := range map[string]bool{
 		`{"commute":null}`: false,
+		"null":             false,
+		" null\n":          false,
 		`{"commute":{` + places + `"out":{"start":"07:00","end":"08:00"},"fact":"f1"}}`:                                             true,
 		`{"commute":{` + places + `"back":{"start":"17:00","end":"18:00"},"fact":"f1"}}`:                                            true,
 		`{"commute":{` + places + `"out":{"start":"07:00","end":"08:00"},"fact":"f9"}}`:                                             false,
@@ -48,5 +50,16 @@ func TestParseUserCommuteDropsWhatItCannotTrust(t *testing.T) {
 	}
 	if _, ok := parseUserCommute("no json", facts); ok {
 		t.Error("prose read as a commute")
+	}
+}
+
+func TestResolveUserCommuteKeepsAnUnreadableReplyOutOfTheError(t *testing.T) {
+	var body string
+	srv := intentServer(t, "They drive from Rotkreuz", &body)
+	defer srv.Close()
+	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
+	_, err := c.ResolveUserCommute(context.Background(), []FactInput{{ID: "f1"}})
+	if err == nil || !strings.Contains(err.Error(), "finish_reason=") || strings.Contains(err.Error(), "Rotkreuz") {
+		t.Fatalf("err = %v", err)
 	}
 }

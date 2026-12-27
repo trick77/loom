@@ -38,7 +38,7 @@ const userLocationSystemPrompt = `You read the facts known about a user and say 
 - home: where the user lives. When facts disagree, the one seen last wins. place: the town or city as a map search finds it (no street, no district unless it is how the town is named). country: its ISO 3166-1 alpha-2 code only when the facts state the country, else "".
 - current: only when a fact says the user stays somewhere else for a while (a trip, a stay, a temporary move), ongoing or planned, that has not ended before today. since: its first day; until: its last day, both reckoned from the fact's last_seen date ("this week" seen on a Tuesday runs from that Tuesday to Sunday, "on the 20th for a week" from the 20th to the 26th). Already begun with no start given: since is last_seen. No end given: until is 7 days after since.
 - fact: the id of the fact the place comes from.
-- No place known: null.`
+- No place known: {"home":null,"current":null}.`
 
 var datePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
@@ -73,15 +73,19 @@ func (c *Client) ResolveUserLocation(ctx context.Context, facts []FactInput, tod
 	}
 	loc, ok := parseUserLocation(reply.Content, facts)
 	if !ok {
-		return UserLocation{}, fmt.Errorf("location reply is not a location object")
+		return UserLocation{}, fmt.Errorf("location reply is not a location object (finish_reason=%q completion_tokens=%d)", reply.FinishReason, reply.Usage.CompletionTokens)
 	}
 	slog.Debug("user location read", "home", loc.Home != nil, "current", loc.Current != nil)
 	return loc, nil
 }
 
 // parseUserLocation reads the reply; a place without a name, from a fact not
-// in the list, or a stay without a valid end is dropped rather than trusted.
+// in the list, or a stay without a valid end is dropped rather than trusted. A
+// bare null is no place: an error would ask again at every sweep.
 func parseUserLocation(reply string, facts []FactInput) (UserLocation, bool) {
+	if strings.TrimSpace(reply) == "null" {
+		return UserLocation{}, true
+	}
 	raw, found := llmwire.JSONObject(reply)
 	if !found {
 		return UserLocation{}, false
