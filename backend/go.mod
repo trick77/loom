@@ -7,9 +7,9 @@ require (
 	github.com/asg017/sqlite-vec-go-bindings v0.1.7-alpha.2
 	github.com/ncruces/go-sqlite3 v0.23.3
 	github.com/tetratelabs/wazero v1.12.0
-	github.com/trick77/ship/kit v0.27.0
-	github.com/trick77/ship/kit/auth v0.4.7
-	github.com/trick77/toolkit v0.19.0
+	github.com/trick77/ship/kit v0.28.4
+	github.com/trick77/ship/kit/auth v0.4.10
+	github.com/trick77/toolkit v0.22.2
 	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark-highlighting/v2 v2.0.0-20230729083705-37449abec8cc
 	golang.org/x/image v0.49.0
