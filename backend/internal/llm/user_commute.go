@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,7 +43,7 @@ const userCommuteMaxCompletionTokens = 400
 
 const userCommuteSystemPrompt = `You read the facts known about a user and say how they drive to work by car. Reply with ONLY a JSON object: {"commute":{"road":"...","from":{"place":"...","country":".."},"to":{"place":"...","country":".."},"days":[1,2,3,4,5],"out":{"start":"HH:MM","end":"HH:MM"} or null,"back":{"start":"HH:MM","end":"HH:MM"} or null,"fact":"<id>"} or null}.
 
-- Only a regular drive to work by car that the facts state. By train, bus, bike or on foot, a single trip, or no word of how: null. Never guess one from a home and an employer.
+- Only a regular drive to work by car that the facts state. By train, bus, bike or on foot, a single trip, or no word of how: {"commute":null}. Never guess one from a home and an employer.
 - road: the motorway they take, as its number ("A14"), only when the facts name it, else "".
 - from: where the drive to work starts, to: where it ends. place: the town as a map search finds it, no street. The start is not stated but the home is: the home. country: its ISO 3166-1 alpha-2 code only when the facts state it, else "".
 - days: ISO weekdays, 1 is Monday. Not stated: Monday to Friday.
@@ -69,7 +70,7 @@ func (c *Client) ResolveUserCommute(ctx context.Context, facts []FactInput) (*Us
 	}
 	out, ok := parseUserCommute(reply.Content, facts)
 	if !ok {
-		return nil, errors.New("commute reply is not a commute object")
+		return nil, fmt.Errorf("commute reply is not a commute object (finish_reason=%q completion_tokens=%d)", reply.FinishReason, reply.Usage.CompletionTokens)
 	}
 	return out, nil
 }
@@ -80,8 +81,12 @@ var clockPattern = regexp.MustCompile(`^\d{2}:\d{2}$`)
 const maxCommuteWindow = 5 * time.Hour
 
 // parseUserCommute reads the reply; one without both places, a time or a fact
-// in the list is no commute rather than trusted.
+// in the list is no commute rather than trusted. A bare null is none too: an
+// error would ask again at every sweep.
 func parseUserCommute(reply string, facts []FactInput) (*UserCommute, bool) {
+	if strings.TrimSpace(reply) == "null" {
+		return nil, true
+	}
 	raw, found := llmwire.JSONObject(reply)
 	if !found {
 		return nil, false

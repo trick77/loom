@@ -33,7 +33,9 @@ func TestResolveUserLocation(t *testing.T) {
 func TestParseUserLocationDropsWhatItCannotTrust(t *testing.T) {
 	facts := []FactInput{{ID: "f1"}, {ID: "f2"}}
 	for reply, want := range map[string]string{
-		`{"home":{"place":"Bern","fact":"f9"}}`:                                                "none",
+		"null":                                  "none",
+		" null\n":                               "none",
+		`{"home":{"place":"Bern","fact":"f9"}}`: "none",
 		`{"home":{"place":"Bern","country":"Switzerland","fact":"f1","until":"x"}}`:            "home",
 		`{"current":{"place":"Lisbon","fact":"f2"}}`:                                           "none",
 		`{"current":{"place":"Lisbon","fact":"f2","since":"2026-11-20","until":"2026-11-15"}}`: "none",
@@ -59,5 +61,16 @@ func TestParseUserLocationDropsWhatItCannotTrust(t *testing.T) {
 	}
 	if _, ok := parseUserLocation("no json", facts); ok {
 		t.Error("prose read as a location")
+	}
+}
+
+func TestResolveUserLocationKeepsAnUnreadableReplyOutOfTheError(t *testing.T) {
+	var body string
+	srv := intentServer(t, "They live in Bern", &body)
+	defer srv.Close()
+	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "k"}, srv.Client())
+	_, err := c.ResolveUserLocation(context.Background(), []FactInput{{ID: "f1"}}, "2026-11-11")
+	if err == nil || !strings.Contains(err.Error(), "finish_reason=") || strings.Contains(err.Error(), "Bern") {
+		t.Fatalf("err = %v", err)
 	}
 }
