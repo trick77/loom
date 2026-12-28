@@ -78,11 +78,6 @@ updates:
         update-types:
           - major
     ignore:
-      # typescript-eslint's peer dependency takes typescript <6.1.0: any newer
-      # one, minor included, fails npm ci on ERESOLVE. Lift this (and
-      # conform's typescriptCap) once typescript-eslint supports newer TS.
-      - dependency-name: "typescript"
-        versions: [">=6.1.0"]
       # only its stylesheet is imported, over the markup rehype-katex's katex (^0.16) builds; 0.18 renamed the structural classes and collapses every fraction
       - dependency-name: "katex"
         versions: [">=0.17.0"]

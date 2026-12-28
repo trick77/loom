@@ -41,6 +41,7 @@ export function useInfiniteList<T>(
   // previous filter cannot apply its results over the newer list.
   const requestSeq = useRef(0);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's resetKeys, passed in
   useEffect(() => {
     const seq = ++requestSeq.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a reset keyed on resetKeys before the fetch

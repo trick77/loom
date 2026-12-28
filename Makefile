@@ -9,7 +9,7 @@ test:
 fe-test:
 	cd ui && npm run test
 
-# ESLint (react-hooks) and prettier, as ship checks them.
+# Oxlint and prettier, as ship checks them.
 fe-lint:
 	cd ui && npm run lint
 
