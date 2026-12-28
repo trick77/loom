@@ -5,7 +5,7 @@ import { useModelInfo } from "./useModelInfo";
 
 // Between the model name and the metrics: the trailing half of the line's own
 // separator (metrics DOT_SEPARATOR), the flex gap standing in for the leading
-// half. Built from char codes: a literal no-break space trips eslint.
+// half. Built from char codes: a literal no-break space trips oxlint.
 const NAME_SEPARATOR = String.fromCharCode(0xb7, 0xa0, 0x20);
 
 /**
