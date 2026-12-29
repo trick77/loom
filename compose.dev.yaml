@@ -197,7 +197,7 @@ services:
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     ports:
       - "127.0.0.1:8070:8070"
     healthcheck:
@@ -217,7 +217,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_TUNEWIRE_TOKEN above.
       TUNEWIRE_TOKEN: dev-tunewire-token-please-change-0123456789
@@ -242,7 +242,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_SEARCH_TOKEN above.
       SEARCH_TOKEN: dev-search-token-please-change-0123456789
@@ -265,7 +265,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_WEATHER_TOKEN above.
       WEATHER_TOKEN: dev-weather-token-please-change-012345678
@@ -287,7 +287,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_SHOP_TOKEN above.
       SHOP_TOKEN: dev-shop-token-please-change-0123456789ab
@@ -309,7 +309,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_TRAFFIC_TOKEN above.
       TRAFFIC_TOKEN: dev-traffic-token-please-change-01234567
@@ -333,7 +333,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_TRANSIT_TOKEN above.
       TRANSIT_TOKEN: dev-transit-token-please-change-01234567
@@ -356,7 +356,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_DOCGEN_TOKEN above.
       DOCGEN_TOKEN: dev-docgen-token-please-change-0123456789
@@ -384,7 +384,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_IMAGE_GEN_TOKEN above.
       IMAGEGEN_TOKEN: dev-imagegen-token-please-change-0123456789
@@ -412,7 +412,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       # Same value as loom's BACKEND_STRAVA_TOKEN above.
       STRAVA_TOKEN: dev-strava-token-please-change-0123456789
