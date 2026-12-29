@@ -271,7 +271,7 @@ services:
     # uid's job (KILL, CHOWN, DAC_OVERRIDE, FOWNER). Nothing else.
     cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       SANDBOX_TOKEN: "${BACKEND_SANDBOX_TOKEN:-}"
@@ -306,7 +306,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "230MiB" # ~90% of mem_limit, see loom
@@ -349,7 +349,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
@@ -393,7 +393,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "230MiB" # ~90% of mem_limit, see loom
@@ -427,7 +427,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
@@ -460,7 +460,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
@@ -493,7 +493,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
@@ -529,7 +529,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "115MiB" # ~90% of mem_limit, see loom
@@ -564,7 +564,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom
@@ -604,7 +604,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     environment:
       TZ: ${TIMEZONE}
       GOMEMLIMIT: "460MiB" # ~90% of mem_limit, see loom

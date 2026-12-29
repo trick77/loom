@@ -76,7 +76,7 @@ func TestProductionComposeIsolatesTheSandbox(t *testing.T) {
 		"image: ghcr.io/trick77/loom-sandbox:latest",
 		"read_only: true",
 		"cap_drop: [ALL]",
-		"- no-new-privileges:true",
+		"- no-new-privileges=true",
 		"mem_limit: 4g",
 	} {
 		if !strings.Contains(service, want) {

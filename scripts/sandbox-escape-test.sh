@@ -36,7 +36,7 @@ docker run -d --rm --name "$name" \
   --cap-drop ALL \
   --cap-add SETUID --cap-add SETGID --cap-add KILL \
   --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-  --security-opt no-new-privileges:true \
+  --security-opt no-new-privileges=true \
   -e SANDBOX_TOKEN="$token" \
   -p "127.0.0.1:$port:8070" "$image" >/dev/null
 
