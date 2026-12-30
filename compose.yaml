@@ -192,6 +192,9 @@ services:
     environment:
       # The host's zone, from TIMEZONE in .env (the container's TZ).
       TZ: ${TIMEZONE}
+      # A Markdown image in a PDF makes Chromium fetch its URL: without this it
+      # reaches the services on this network and the LAN.
+      OUTBOUND_DENY: private
     networks:
       - loom
     healthcheck:
