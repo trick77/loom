@@ -134,9 +134,9 @@ services:
 
   gotenberg:
     # Chromium-based HTML→PDF renderer for the docgen sidecar, which reaches
-    # it on the compose network. Published on a localhost port for
-    # docgen's gated render test (internal/docgen/verify_test.go).
-    image: gotenberg/gotenberg:9
+    # it on the compose network. Published on a localhost port for a
+    # loom-docgen started outside compose. -chromium as in compose.yaml.
+    image: gotenberg/gotenberg:9-chromium
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:
