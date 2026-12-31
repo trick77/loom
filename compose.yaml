@@ -185,7 +185,7 @@ services:
     # Chromium-based HTML→PDF renderer for the docgen sidecar's PDFs (Noto Color Emoji bundled).
     # -chromium: only the Chromium route is used, and LibreOffice in the full
     # image is an attack surface of its own (GHSA-84jm-m229-j23p).
-    image: gotenberg/gotenberg:9-chromium
+    image: gotenberg/gotenberg:9.19.1-chromium
     restart: unless-stopped
     # Chromium per render.
     mem_limit: 1g
