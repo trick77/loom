@@ -17,6 +17,13 @@ if [ ! -f compose.yaml ]; then
   exit 1
 fi
 
+# Master's file has no marker line: replacing would end the managed stack
+# unnoticed.
+if grep -q '^# ship-agent:' compose.yaml; then
+  printf 'compose.yaml is managed by the ship agent, a deploy updates it; nothing replaced\n' >&2
+  exit 1
+fi
+
 # In this directory: the check below reads its .env, and the move is atomic.
 new=$(mktemp ./compose.yaml.new.XXXXXX)
 trap 'rm -f "$new"' EXIT
