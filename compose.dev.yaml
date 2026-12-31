@@ -20,7 +20,7 @@ x-sidecar-image: &sidecar-image
 services:
   # Pre-creates the data volume with the right ownership for the distroless nonroot user (uid 65532).
   loom-init:
-    image: alpine
+    image: alpine:3.25.1
     command: chown -R 65532:65532 /data
     volumes:
       - loom-dev-data:/data
@@ -136,7 +136,7 @@ services:
     # Chromium-based HTML→PDF renderer for the docgen sidecar, which reaches
     # it on the compose network. Published on a localhost port for a
     # loom-docgen started outside compose. -chromium as in compose.yaml.
-    image: gotenberg/gotenberg:9-chromium
+    image: gotenberg/gotenberg:9.19.1-chromium
     environment:
       # As in compose.yaml: no fetches of private addresses.
       OUTBOUND_DENY: private
