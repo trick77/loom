@@ -20,8 +20,8 @@ import (
 // bind to them, and their shape is loom's business. llmwire owns the wire:
 // request rendering (which output-cap spelling, the thinking toggle,
 // stream_options), SSE parsing, the header / idle / call bounds, inline
-// tool-call recovery, the opencode identity and per-call pricing. Everything
-// that crosses the seam is converted here and nowhere else.
+// tool-call recovery and per-call pricing. Everything that crosses the seam is
+// converted here and nowhere else.
 
 func toWireMessages(messages []Message) []llmwire.Message {
 	out := make([]llmwire.Message, 0, len(messages))

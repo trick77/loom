@@ -96,9 +96,7 @@ type MessageImageURL struct {
 // Client calls the chat models through llmwire.
 type Client struct {
 	// wire is the one llmwire client every call goes through, routing each
-	// request to its model's provider. One, not one per call: when it presents
-	// as opencode (LLMWIRE_EMULATE_OPENCODE), that identity carries a session
-	// id llmwire mints and rotates itself.
+	// request to its model's provider.
 	wire        *llmwire.Client
 	model       string
 	visionModel string

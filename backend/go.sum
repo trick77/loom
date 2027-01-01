@@ -54,8 +54,8 @@ github.com/trick77/ship/kit v0.28.4 h1:q0wmQ3754JIddLz/PUseaq6iRxoMnHQH1Vh1x87mb
 github.com/trick77/ship/kit v0.28.4/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
 github.com/trick77/ship/kit/auth v0.4.10 h1:GBMeo7DFNhPNS+EIbvu4x3naw4gTLaA+slccdINm/ro=
 github.com/trick77/ship/kit/auth v0.4.10/go.mod h1:2WOCcm9KTWaPlqVA5TiGaduaRwQTsOLNbMubaVJn9Tk=
-github.com/trick77/toolkit v0.22.2 h1:YxO4GkXgVPp/fOc2SPdHeHMCZ4ZCxt0katxKElv588o=
-github.com/trick77/toolkit v0.22.2/go.mod h1:ypJ3KOGv9/ULNdt5msELbYxpLSeBy4r+sGAJfmZn7Ic=
+github.com/trick77/toolkit v0.23.0 h1:QJUW0TRXlCOzDxQyOmMSa2LpoKsmtkTP5xR0F+WE7T0=
+github.com/trick77/toolkit v0.23.0/go.mod h1:ypJ3KOGv9/ULNdt5msELbYxpLSeBy4r+sGAJfmZn7Ic=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 github.com/yuin/goldmark v1.4.15/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 github.com/yuin/goldmark v1.7.1/go.mod h1:uzxRWxtg69N339t3louHJ7+O03ezfj6PlliRlaOzY1E=
